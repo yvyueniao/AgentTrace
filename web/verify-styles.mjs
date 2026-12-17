@@ -1,0 +1,68 @@
+import { readFileSync, readdirSync } from 'node:fs'
+import postcss from 'postcss'
+
+const root = new URL('./src/', import.meta.url)
+const problems = []
+const pages = new Map([['features/settings/settings.css', '/settings']])
+for (const file of readdirSync(root, { recursive: true })) {
+  const path = file.replaceAll('\\', '/')
+  if (!path.endsWith('.css') || path.endsWith('.generated.css')) continue
+  const sheet = postcss.parse(readFileSync(new URL(path, root), 'utf8'), { from: path })
+  const report = (node, msg) => problems.push(path + ':' + node.source.start.line + ' ' + msg)
+  const page = pages.get(path)
+  const scopes = page
+    ? [':where([data-astra-page="' + page + '"])']
+    : [':where([data-astra-document])', ':where([data-astra-page])', ':where([data-astra-ui])']
+  sheet.each((node) => {
+    if (node.type === 'comment') return
+    if (
+      path === 'style.css' &&
+      node.type === 'atrule' &&
+      node.name === 'layer' &&
+      node.params === 'astra-reset, antd' &&
+      !node.nodes
+    )
+      return
+    if (node.type === 'atrule' && node.name === 'keyframes' && /^astra[A-Z]/.test(node.params)) return
+    if (path === 'style.css' && node.type === 'rule' && /^:where\(\s*\[data-astra-ui\],/.test(node.selector)) return
+    if (node.type !== 'rule' || !scopes.includes(node.selector))
+      report(node, 'Place rules inside the document, UI or page scope')
+  })
+  sheet.walkRules((rule) => {
+    if (rule.selectors.some((selector) => /^:root\b/.test(selector)))
+      report(rule, 'Use &:root inside the document scope. A descendant cannot be the root')
+  })
+  sheet.walkDecls((decl) => {
+    if (
+      /^border(?:-[\w-]+)?-radius$/.test(decl.prop) &&
+      !decl.value.split(/\s+/).every((v) => /^(?:0|50%|inherit|var\(--radius-(?:sm|md|lg|pill)\))$/.test(v))
+    )
+      report(decl, 'Use a design radius token for ' + decl.prop)
+    if (
+      /(?:#[a-f\d]{3,8}\b|\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color)\()/i.test(decl.value) &&
+      !(
+        path === 'theme/surfaces.css' &&
+        /^--(?:tile-(?:blue|purple|teal|orange)|status-(?:success|info|neutral|warning|error)(?:-bg)?|shadow-(?:card|drag|popup|sidebar)-ink|chart-check-dark)$/.test(
+          decl.prop,
+        )
+      )
+    )
+      report(decl, 'Use theme variables for ' + decl.prop)
+    if (!decl.important) return
+    const rule = decl.parent
+    if (rule.selector?.includes('data-reduce-motion') || rule.parent.params === '(prefers-reduced-motion: reduce)')
+      return
+    // Narrow viewports override inline geometry from the table and calendar.
+    if (path === 'components/patterns/data-table.css' && rule.selector === '.dtScroll table' && decl.prop === 'width')
+      return
+    if (
+      path === 'components/primitives/date-picker.css' &&
+      rule.selector === '.ant-picker-dropdown:has(.ant-picker-panel-container)' &&
+      ['position', 'inset', 'min-width'].includes(decl.prop)
+    )
+      return
+    report(decl, 'Unexpected !important on ' + decl.prop)
+  })
+}
+if (problems.length) throw new Error(problems.join('\n'))
+console.log('PASS Astra stylesheet scopes and color sources')

@@ -1,0 +1,44 @@
+/* Astra UI palette. Business statuses stay independent of the selected accent. */
+:where([data-astra-document]) {
+  --record-tone: color-mix(in srgb, var(--accent) 66%, var(--color-text-tertiary));
+  --record-symbol: color-mix(in srgb, var(--link) 74%, var(--muted));
+  --record-icon-bg: color-mix(in srgb, var(--record-tone) 13%, transparent);
+  /* The monitor uses stable metric colors across theme accents. */
+  --tile-blue: #2563eb;
+  --tile-purple: #7954d5;
+  --tile-teal: #098474;
+  --tile-orange: #bd6306;
+  --status-success: #047857;
+  --status-success-bg: #ecfdf5;
+  --status-info: #1d4ed8;
+  --status-info-bg: #eff6ff;
+  --status-warning: #92400e;
+  --status-warning-bg: #fffbeb;
+  --status-neutral: #475569;
+  --status-neutral-bg: #f1f5f9;
+  --status-error: #be123c;
+  --status-error-bg: #fff1f2;
+  --shadow-card-ink: rgba(15, 23, 42, 0.045);
+  --shadow-sidebar-ink: rgba(28, 44, 82, 0.06);
+  --shadow-drag-ink: #0f172a24;
+  --shadow-popup-ink: rgb(0 0 0 / 18%);
+  --chart-check-dark: #102031;
+  &[data-dark='true'] {
+    --record-tone: color-mix(in srgb, var(--accent) 43%, var(--color-text-tertiary));
+    --record-symbol: color-mix(in srgb, var(--link) 52%, var(--muted));
+    --tile-blue: #80b4ff;
+    --tile-purple: #b7a3ff;
+    --tile-teal: #52dfc7;
+    --tile-orange: #ffbd69;
+    --status-success: #6ee7b7;
+    --status-success-bg: #064e3b;
+    --status-info: #bfdbfe;
+    --status-info-bg: #1e3a8a;
+    --status-warning: #fde68a;
+    --status-warning-bg: #78350f;
+    --status-neutral: #cbd5e1;
+    --status-neutral-bg: #334155;
+    --status-error: #fda4af;
+    --status-error-bg: #881337;
+  }
+}

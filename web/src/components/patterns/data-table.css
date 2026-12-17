@@ -1,0 +1,1023 @@
+@keyframes astraTableShow {
+  to {
+    visibility: visible;
+  }
+}
+:where([data-astra-document]) {
+  .dataExamples {
+    max-width: 1500px;
+    margin: auto;
+  }
+  .dataExamples h2 {
+    font: var(--font-title-card);
+  }
+  .dtHeading,
+  .dtToolbar,
+  .dtToolbar > .dtButtons,
+  .dtPager,
+  .dtPager form,
+  .dtActions,
+  .dtSort,
+  .dtMobileTools label,
+  .dtPair,
+  .dtDetails > div {
+    display: flex;
+    align-items: center;
+    gap: var(--gap);
+  }
+  .dtSort:hover,
+  .dtActions button:hover {
+    color: var(--link);
+  }
+  .dtPair {
+    justify-content: space-between;
+  }
+  .dtHeading {
+    margin: var(--space-4) 0;
+    min-height: var(--control);
+    gap: var(--space-4);
+  }
+  .dtHeading .dtReset.ant-btn {
+    margin-left: auto;
+    color: var(--muted);
+    padding-inline: var(--space-2);
+  }
+  .dtHiddenSort {
+    color: var(--muted);
+    font: var(--font-text-meta);
+  }
+  @container (width < 820px) {
+    .dtHiddenSort {
+      display: none;
+    }
+  }
+  .dtHeading:has(.dtHiddenSort) {
+    flex-wrap: wrap;
+  }
+  .dtRefreshStatus {
+    font: var(--font-text-meta);
+    color: var(--muted);
+    display: inline-flex;
+    gap: var(--space-2);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtRefreshStatus:empty {
+    display: none;
+  }
+  .dtRefreshStatus[data-phase="failed"] {
+    color: var(--status-error);
+  }
+  .dtRefreshStatus time {
+    color: var(--muted);
+  }
+  @container (width < 680px) {
+    .dtHeading .dtRefreshStatus {
+      margin-left: auto;
+    }
+    .dtHeading:has(.dtBatch) .dtRefreshStatus,
+    .dtHeading .dtRefreshStatus:not([data-phase="idle"]) time {
+      display: none;
+    }
+  }
+  .dtToolbar,
+  .dtPager {
+    flex-wrap: wrap;
+  }
+  .dtToolbar {
+    margin-bottom: var(--space-4);
+  }
+  .dtToolbar .dtSearch {
+    width: clamp(204px, 31cqw, 320px);
+  }
+  .dtToolbar .ant-select {
+    width: 10rem;
+  }
+  .dtToolbar > .dtButtons {
+    margin-left: auto;
+    gap: var(--gap);
+  }
+  .dtToolbar .ant-btn-icon-only {
+    width: var(--control);
+  }
+  .dtUtilities,
+  .dtCommands {
+    display: flex;
+    align-items: center;
+    gap: var(--gap);
+  }
+  .dtButtons:has(.dtBatchTrigger) {
+    gap: var(--gap);
+  }
+  .dtCommands:has(.dtBatchTrigger)::before {
+    content: '';
+    height: 20px;
+    background: var(--color-border);
+    width: 1px;
+    margin-right: 0;
+  }
+  .dtCommands .dtBatchTrigger {
+    gap: var(--space-2);
+    padding-inline: var(--space-4);
+  }
+  .dtCommands .dtBatchTrigger:is([data-selected='true'], :hover, .ant-dropdown-open) {
+    border-color: color-mix(in srgb, var(--accent) 54%, var(--color-border));
+    color: var(--link);
+    background: var(--selected);
+  }
+  .dtBatchTrigger.ant-dropdown-open > svg:last-child {
+    transform: rotate(180deg);
+  }
+  .dtBatchActive.ant-dropdown-menu,
+  .dtBatchPreview.ant-dropdown-menu {
+    min-width: 192px;
+    padding: var(--space-2);
+  }
+  .dtBatchActive .ant-dropdown-menu-item-group-title,
+  .dtBatchPreview .ant-dropdown-menu-item-group-title {
+    font: var(--font-text-control);
+    color: var(--muted);
+  }
+  .dtBatchPreview .ant-dropdown-menu-item-group-list .ant-dropdown-menu-item-disabled {
+    color: var(--muted);
+    cursor: default;
+  }
+  .dtBatchPreview .ant-dropdown-menu-item:not(.ant-dropdown-menu-item-disabled) {
+    color: var(--link);
+    font-weight: var(--text-control-weight);
+  }
+  .dtBatch {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+    gap: var(--space-2);
+    color: var(--muted);
+    font: var(--font-text-control);
+  }
+  .dtBatch [role='status'] {
+    margin-right: var(--space-1);
+  }
+  .dtBatch .ant-btn {
+    height: var(--target-min);
+    gap: var(--space-1);
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-sm);
+    font: var(--font-text-control);
+  }
+  .dtBatch .dtClear {
+    color: var(--muted);
+    background: color-mix(in srgb, var(--color-surface) 60%, transparent);
+  }
+  @container (820px <= width < 980px) {
+    .dtToolbar:has(.dtBatchTrigger) .dtSearch {
+      width: clamp(186px, calc(100cqw - 640px), 280px);
+    }
+    .dtToolbar:has(.dtBatchTrigger) .ant-select {
+      width: 8.5rem;
+    }
+  }
+  @container (width < 680px) {
+    .dtHeading:has(.dtBatch) .dtReset {
+      display: none;
+    }
+    .dtHeading:has(.dtBatch) {
+      gap: var(--space-1);
+      justify-content: space-between;
+    }
+    .dtBatch .ant-btn {
+      height: var(--target-min);
+      padding-inline: var(--space-2);
+    }
+    .dtBatch [role='status'] {
+      margin: 0;
+    }
+  }
+  @container (width < 340px) {
+    .dtHeading .dtBatch {
+      gap: var(--space-1);
+      font: var(--font-text-control);
+    }
+  }
+  .dtViewport {
+    min-width: 0;
+  }
+  .dtScroll {
+    overflow: auto;
+    scrollbar-width: thin;
+    isolation: isolate;
+    outline-offset: -2px;
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  }
+  .dtScroll table {
+    table-layout: fixed;
+  }
+  .dtScroll th,
+  .dtScroll td {
+    padding: var(--cell-y) var(--space-4);
+    text-align: left;
+  }
+  .dtScroll th {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--soft);
+    padding-block: var(--space-1);
+  }
+  .dtScroll th[aria-sort] {
+    color: var(--link);
+  }
+  .dtSort {
+    gap: var(--space-1);
+  }
+  .dtScroll tr {
+    --row-fill: var(--card-bg);
+  }
+  .dtScroll tbody tr:hover {
+    --row-fill: color-mix(in srgb, var(--color-text) 4%, var(--card-bg));
+  }
+  .dtScroll tbody tr[data-checked='true'] {
+    --row-fill: color-mix(in srgb, var(--accent) 8%, var(--card-bg));
+  }
+  .dtScroll tbody tr[data-checked='true']:hover {
+    --row-fill: color-mix(in srgb, var(--accent) 14%, var(--card-bg));
+  }
+  .dtScroll tr td,
+  .dtScroll tr:hover td {
+    background: var(--row-fill);
+  }
+  .dtScroll[data-lines='false'] td {
+    border-color: transparent;
+  }
+  .dtScroll .dtCheck {
+    width: var(--space-12);
+    text-align: center;
+    padding-inline: 0;
+  }
+  .dtScroll .dtCheck + .dtFirst {
+    padding-left: var(--space-1);
+  }
+  .dtScroll .dtLast {
+    text-align: right;
+    padding-inline: var(--space-2) var(--space-3);
+  }
+  .dtActions {
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+  .dtActions .link {
+    color: var(--muted);
+  }
+  .dtActions .link:is(:hover, :focus-visible) {
+    color: var(--link);
+    text-decoration: underline;
+  }
+  .dtActions button:last-child:has(svg) {
+    color: var(--muted);
+    display: grid;
+    place-items: center;
+    height: var(--target-min);
+    width: var(--target-min);
+    border-radius: var(--radius-sm);
+  }
+  .dtActions button:last-child:has(svg):hover {
+    background: var(--selected);
+    color: var(--link);
+  }
+  .dtScroll time {
+    white-space: nowrap;
+    color: var(--muted);
+    font: var(--font-text-meta);
+    font-variant-numeric: tabular-nums;
+  }
+  .dtScroll [data-numeric='true'] .dtSort {
+    margin-left: auto;
+  }
+  .dtScroll .progress {
+    justify-content: flex-end;
+    white-space: nowrap;
+  }
+  .dtScroll .progress span {
+    flex: 1;
+    min-width: var(--space-6);
+    max-width: 108px;
+  }
+  .dtOpen {
+    display: block;
+    width: 100%;
+    text-align: left;
+    min-width: 0;
+  }
+  .dtOpen:hover .identity > span:last-child {
+    color: var(--link);
+  }
+  .dtScroll .identity > span:last-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .dtScroll .identity small,
+  .dtDetails small {
+    color: var(--muted);
+    font: var(--font-text-meta);
+  }
+  .dtScroll[data-pinned='true'] :is(.dtCheck, .dtFirst, .dtLast) {
+    position: sticky;
+    z-index: 1;
+  }
+  .dtScroll[data-pinned='true'] th:is(.dtCheck, .dtFirst, .dtLast) {
+    z-index: 4;
+  }
+  .dtScroll[data-pinned='true'] .dtCheck,
+  .dtScroll[data-pinned='true'] .dtFirst {
+    left: 0;
+  }
+  .dtScroll[data-pinned='true'] .dtCheck + .dtFirst {
+    left: 48px;
+  }
+  .dtScroll[data-pinned='true'] .dtLast {
+    right: 0;
+  }
+  .dtPager {
+    justify-content: center;
+    column-gap: var(--gap);
+    row-gap: var(--space-1);
+    margin-top: var(--gap);
+    font: var(--font-text-body);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .dtPager .ant-select {
+    width: 6.25rem;
+  }
+  .dtPager button:not(:disabled):hover {
+    background: var(--selected);
+    color: var(--link);
+  }
+  .dtPager .ant-pagination {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding-inline: var(--space-2);
+    margin: 0;
+    position: relative;
+    font-size: inherit;
+  }
+  .dtPager .ant-pagination:before,
+  .dtPager .ant-pagination:after {
+    content: '';
+    position: absolute;
+    height: 14px;
+    width: 1px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: var(--line);
+  }
+  .dtPager .ant-pagination:before {
+    left: 0;
+  }
+  .dtPager .ant-pagination:after {
+    right: 0;
+    display: block;
+    visibility: visible;
+  }
+  .dtPager .ant-pagination > li,
+  .dtPager .ant-pagination > li button.ant-pagination-item-link,
+  .dtPager .ant-pagination > li a,
+  .dtPager form button {
+    margin: 0;
+    border: 0;
+    color: var(--muted);
+    background: transparent;
+    border-radius: var(--radius-sm);
+    display: grid;
+    place-items: center;
+    min-width: var(--target-min);
+    height: var(--target-min);
+    line-height: var(--text-control-line);
+    font-size: inherit;
+    transition:
+      background-color 0.15s,
+      color 0.15s;
+  }
+  .dtPager .ant-pagination .ant-pagination-item:not(.ant-pagination-item-active):hover a,
+  .dtPager .ant-pagination li:not(.ant-pagination-disabled) button.ant-pagination-item-link:hover {
+    color: var(--link);
+    background: var(--selected);
+  }
+  .dtPager .ant-pagination .ant-pagination-item-active a {
+    color: var(--link);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    font-weight: var(--title-card-weight);
+  }
+  .dtPager .ant-pagination li.ant-pagination-disabled button.ant-pagination-item-link {
+    opacity: 0.38;
+    background: transparent;
+  }
+  .dtPager form button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .dtPager .ant-select,
+  .dtPager .ant-input-number {
+    height: var(--target-min);
+    font-size: inherit;
+    border-radius: var(--radius-sm);
+    box-shadow: none;
+  }
+  .dtPager form {
+    gap: var(--space-1);
+  }
+  .dtPager .ant-input-number {
+    width: max(var(--target-min), var(--space-12));
+  }
+  .dtPager .ant-input-number input {
+    height: calc(var(--target-min) - 2px);
+    text-align: center;
+  }
+  .dtPager .ant-pagination li:active:not(.ant-pagination-disabled),
+  .dtPager form button:active {
+    transform: scale(0.95);
+  }
+  @container (width < 600px) {
+    .dtPager {
+      gap: var(--space-2);
+    }
+    .dtPager .ant-pagination {
+      order: 3;
+      width: 100%;
+      justify-content: center;
+    }
+    .dtPager .ant-pagination:before,
+    .dtPager .ant-pagination:after {
+      display: none;
+    }
+  }
+  .dtMobileTools {
+    display: none;
+  }
+  .dtLayout,
+  .dtEdit {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+    padding-top: var(--space-3);
+    overflow-wrap: anywhere;
+  }
+  .dtLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dtDetails {
+    max-width: 760px;
+    overflow-wrap: anywhere;
+  }
+  .dtDetails > div {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .dtDetails h3 {
+    font: var(--font-title-card);
+    margin: var(--space-6) 0 var(--space-2);
+  }
+  .dtDetails dl > div {
+    grid-template-columns: 94px minmax(0, 1fr);
+  }
+  .dtBlank {
+    display: flex;
+    align-items: center;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--space-3);
+    min-height: 300px;
+    background: var(--soft);
+    border-radius: var(--radius-md);
+    padding: var(--space-6);
+    overflow-wrap: anywhere;
+  }
+  .dtBlank svg,
+  .dtBlank p {
+    color: var(--muted);
+    max-width: 100%;
+  }
+  .dtBlank .ant-skeleton {
+    visibility: hidden;
+    animation: astraTableShow 0s 300ms forwards;
+  }
+  @container (width < 820px) {
+    .dtScroll {
+      max-height: none;
+      overflow: visible;
+      border-bottom: 0;
+    }
+    .dtScroll table {
+      width: 100% !important;
+      min-width: 0;
+    }
+    .dtScroll colgroup,
+    .dtScroll thead {
+      display: none;
+    }
+    .dtScroll[data-pinned] :is(.dtCheck, .dtFirst, .dtLast) {
+      position: static;
+    }
+    .dtScroll tbody tr {
+      padding: var(--gap) var(--space-1);
+      row-gap: var(--cell-y);
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      column-gap: var(--space-2);
+      background: var(--row-fill);
+    }
+    .dtScroll tbody tr:not(:has(.dtCheck)) {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .dtScroll[data-lines='false'] tr {
+      border: 0;
+    }
+    .dtScroll tbody tr td {
+      padding: 0;
+      height: auto;
+    }
+    .dtScroll .dtCheck {
+      width: auto;
+      grid-column: 1;
+      grid-row: 1;
+    }
+    .dtScroll td.dtFirst {
+      grid-column: 1;
+      grid-row: 1;
+      min-width: 0;
+    }
+    .dtScroll td.dtFirst:not(:first-child) {
+      grid-column: 2;
+    }
+    .dtScroll td.dtLast {
+      grid-column: -2;
+      grid-row: 1;
+    }
+    .dtScroll td.dtField {
+      grid-column: 1/-1;
+      justify-content: space-between;
+      font: var(--font-text-body);
+      color: var(--color-text);
+    }
+    .dtScroll td.dtField:before {
+      content: attr(data-label);
+      color: var(--muted);
+      font: var(--font-text-meta);
+    }
+    .dtScroll td.dtFirst:before {
+      display: none;
+    }
+    .dtScroll td.dtField .progress {
+      width: 140px;
+    }
+    .dtScroll td.dtField:last-child {
+      grid-row: auto;
+    }
+    .dtMobileTools {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: var(--space-2);
+      gap: var(--space-2);
+      font: var(--font-text-control);
+    }
+    .dtMobileTools label {
+      gap: var(--space-2);
+      padding-left: var(--space-2);
+    }
+    .dtMobileTools .ant-select {
+      margin-left: auto;
+      min-width: 120px;
+    }
+    .dtToolbar .dtSearch {
+      width: 100%;
+    }
+    .dtPager .ant-pagination {
+      margin: 0;
+    }
+
+    .dtPager form .ant-input-number {
+      width: max(54px, var(--target-min));
+    }
+  }
+  @container (width < 680px) {
+    .dtHeading h2 {
+      display: none;
+    }
+    .dtScroll td.dtLast {
+      grid-column: 1/-1;
+      grid-row: auto;
+    }
+    .dtScroll tbody tr,
+    .dtScroll tbody tr:has(.dtCheck) {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+    .dtScroll tbody tr:not(:has(.dtCheck)) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .dtToolbar {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--space-2);
+    }
+    .dtToolbar .dtSearch,
+    .dtToolbar .dtCommands {
+      grid-column: 1/-1;
+    }
+    .dtToolbar > .dtButtons {
+      display: contents;
+    }
+    .dtToolbar .ant-select {
+      width: 100%;
+      min-width: 0;
+    }
+    .dtCommands:has(.dtBatchTrigger)::before {
+      display: none;
+    }
+    .dtCommands .ant-btn {
+      flex: 1;
+      min-width: 0;
+      padding-inline: var(--space-2);
+    }
+    .dtHeading {
+      margin: 0 0 var(--space-4);
+    }
+  }
+  @container (width < 320px) {
+    .dtUtilities .ant-btn-icon-only {
+      width: var(--control);
+    }
+    .dtPager {
+      gap: var(--space-2);
+    }
+    .dtDetails dl > div {
+      grid-template-columns: 76px minmax(0, 1fr);
+    }
+  }
+  @container (width < 300px) {
+    .dtToolbar .ant-select {
+      grid-column: 1/-1;
+    }
+    .dtToolbar .dtUtilities {
+      grid-column: 1/-1;
+      justify-content: flex-end;
+    }
+    .dtMobileTools label {
+      padding: 0;
+      white-space: nowrap;
+    }
+    .dtMobileTools .ant-select {
+      min-width: 0;
+      flex: 1;
+    }
+    .dtPager .ant-pagination {
+      padding-inline: 0;
+      flex-wrap: wrap;
+    }
+  }
+  @media (pointer: coarse) {
+    .dtActions button,
+    .dtActions button:last-child:has(svg) {
+      min-width: var(--touch-height);
+      min-height: var(--touch-height);
+    }
+    .dtScroll .dtCheck .ant-checkbox-wrapper,
+    .dtMobileTools > label {
+      min-height: var(--touch-height);
+      align-items: center;
+      justify-content: center;
+    }
+    .dtScroll .dtCheck .ant-checkbox-wrapper {
+      min-width: var(--touch-height);
+    }
+  }
+  .dtOrder {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+  }
+  .dtOrderRow {
+    display: flex;
+    align-items: center;
+    height: var(--row);
+    padding: 0 var(--space-2);
+    gap: var(--space-2);
+    background: var(--color-surface-elevated);
+    border-radius: var(--radius-sm);
+    position: relative;
+    transition: transform 150ms;
+  }
+  .dtOrderRow:not(:last-child):after {
+    content: '';
+    height: 1px;
+    background: var(--line);
+    position: absolute;
+    bottom: 0;
+    left: 12px;
+    right: 12px;
+  }
+  .dtOrderRow .ant-checkbox-wrapper {
+    flex: 1;
+  }
+  .dtOrderRow .ant-checkbox-wrapper-disabled span:last-child {
+    color: var(--muted);
+  }
+  .dtOrderRow button {
+    display: grid;
+    place-items: center;
+    width: var(--target-min);
+    height: var(--target-min);
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+  }
+  .dtOrderRow button:disabled {
+    opacity: 0.25;
+    cursor: default;
+  }
+  .dtOrderRow button:hover:not(:disabled) {
+    color: var(--link);
+    background: var(--selected);
+  }
+  .dtOrderRow .dtGrip {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  .dtOrderRow[data-dragging='true'] {
+    z-index: 2;
+    transition: none;
+    box-shadow: 0 6px 24px var(--shadow-drag-ink);
+    outline: 1px solid var(--accent);
+  }
+  .dtOrderRow[data-dragging='true'] .dtGrip {
+    cursor: grabbing;
+    color: var(--link);
+  }
+  .dtAnnounce {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .dtLayout .dtPair {
+    font-weight: var(--text-control-weight);
+  }
+  .dtLayout > p {
+    font: var(--font-text-body);
+    color: var(--muted);
+  }
+  .dtLayout > .ant-btn {
+    justify-self: start;
+  }
+  .dtResize {
+    position: absolute;
+    right: 0;
+    top: 0;
+    height: 100%;
+    width: 12px;
+    touch-action: none;
+    cursor: col-resize;
+    display: grid;
+    place-items: center;
+    user-select: none;
+  }
+  .dtResize:before {
+    content: '';
+    display: block;
+    transform: translateX(5px);
+    width: 1px;
+    height: 40%;
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--muted) 33%, transparent);
+  }
+  .dtResize:hover:before,
+  .dtResize[data-active='true']:before,
+  .dtResize:focus-visible:before {
+    background: var(--accent);
+    height: 90%;
+  }
+  .dtResize[data-active='true']:after {
+    content: '';
+    transform: translateX(5px);
+    width: 1px;
+    height: calc(var(--guide-height) - 100%);
+    top: 100%;
+    position: absolute;
+    background: var(--accent);
+    pointer-events: none;
+  }
+  .dtResize > span {
+    position: absolute;
+    right: 10px;
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    color: var(--color-onAccent);
+    background: var(--accent);
+    white-space: nowrap;
+    font: var(--font-text-body);
+  }
+  .dtScroll[data-resizing='true'] {
+    user-select: none;
+    cursor: col-resize;
+  }
+  .dtRefreshing {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    z-index: 5;
+    pointer-events: none;
+  }
+  .dtViewport {
+    position: relative;
+    isolation: isolate;
+  }
+  .dtTable {
+    min-width: 0;
+    container-type: inline-size;
+  }
+  .dtViewport > .dtTable {
+    /* A boxless wrapper cannot measure width. Query the enclosing list card instead. */
+    container-type: normal;
+    display: contents;
+  }
+  @container (width >= 820px) {
+    .dtBody {
+      display: flex;
+      flex-direction: column;
+      flex: 1 0 auto;
+    }
+    .dtViewport,
+    .dtTable > .dtScroll {
+      --dt-base: color-mix(in srgb, var(--card-bg) 60%, var(--color-surface));
+      --dt-border: color-mix(in srgb, var(--muted) 14%, var(--dt-base));
+      --dt-head: color-mix(in srgb, var(--muted) 6%, var(--card-bg));
+      background: var(--dt-base);
+      border: 1px solid color-mix(in srgb, var(--muted) 18%, var(--card-bg));
+      border-radius: var(--radius-md);
+    }
+    .dtViewport {
+      overflow: hidden;
+      flex: 1 0 206px;
+    }
+    .dtViewport .dtScroll,
+    .dtViewport .dtBlank {
+      border: 0;
+      position: absolute;
+      inset: 0;
+      min-height: 0;
+      overflow: auto;
+      border-radius: 0;
+    }
+    .dtBlank {
+      background: var(--dt-base);
+    }
+    .dtScroll table {
+      font: var(--font-text-body);
+      font-variant-numeric: tabular-nums;
+    }
+    .dtScroll .identity {
+      gap: var(--space-2);
+      font-weight: var(--text-control-weight);
+    }
+    .dtScroll .tile {
+      width: 30px;
+      height: 30px;
+    }
+    .dtScroll .avatar {
+      width: 24px;
+      height: 24px;
+    }
+    .dtScroll th {
+      background: var(--dt-head);
+      color: color-mix(in srgb, var(--color-text) 55%, var(--muted));
+      font-weight: var(--text-control-weight);
+      padding-block: var(--space-1);
+      border-bottom: 1px solid var(--dt-border);
+    }
+    .dtScroll th:first-child,
+    .dtScroll th:last-child {
+      width: auto;
+      border-radius: 0;
+    }
+    .dtScroll th[aria-sort] {
+      color: var(--link);
+    }
+    .dtScroll tr {
+      --row-fill: var(--dt-base);
+    }
+    .dtScroll tbody tr:hover {
+      --row-fill: color-mix(in srgb, var(--accent) 4%, var(--dt-base));
+    }
+    .dtScroll tbody tr[data-checked='true'] {
+      --row-fill: color-mix(in srgb, var(--accent) 7%, var(--dt-base));
+    }
+    .dtScroll tbody tr[data-checked='true']:hover {
+      --row-fill: color-mix(in srgb, var(--accent) 11%, var(--dt-base));
+    }
+    .dtScroll td {
+      border-bottom-color: var(--dt-border);
+    }
+    .dtScroll[data-lines='false'] td {
+      border-color: transparent;
+    }
+    .dtScroll .dtFirst {
+      padding-left: var(--space-4);
+    }
+    .dtScroll th:has(.dtResize:focus-visible) {
+      z-index: 5;
+    }
+    .dtScroll .dtFirst > .dtOpen {
+      overflow-wrap: anywhere;
+    }
+    .dtScroll .dtCheck + .dtFirst {
+      padding-left: var(--space-1);
+    }
+    .dtScroll .dtLast {
+      padding-right: var(--space-4);
+    }
+    .dtScroll th[data-numeric='true'] {
+      padding-right: var(--space-4);
+    }
+    .dtScroll .dtSort {
+      white-space: nowrap;
+    }
+    .dtScroll .dtField {
+      overflow-wrap: anywhere;
+    }
+    .dtScroll .person {
+      white-space: nowrap;
+    }
+    .dtScroll .dtFirst > .progress {
+      min-width: 0;
+    }
+    .dtPager {
+      flex: none;
+    }
+  }
+  @container workspace (width >= 820px) {
+    .dataExamples:has(.dtBody) {
+      display: flex;
+      flex-direction: column;
+      min-height: 100%;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dtOrderRow,
+    .dtPager * {
+      transition: none !important;
+    }
+  }
+  .list .dtHeading {
+    margin: 0 0 var(--space-4);
+  }
+  .list .dtHeading h2 {
+    display: block;
+  }
+  @container (width < 360px) {
+    .list .dtHeading h2 {
+      font: var(--font-title-card);
+    }
+  }
+  /* Use text-relative thresholds when the user increases the default font. */
+  @container (width < 17em) {
+    .dtToolbar .ant-select,
+    .dtToolbar .dtUtilities {
+      grid-column: 1/-1;
+    }
+    .dtUtilities {
+      justify-content: flex-end;
+      flex-wrap: wrap;
+    }
+    .dtHeading,
+    .dtBatch,
+    .dtPager {
+      flex-wrap: wrap;
+    }
+    .dtToolbar .dtUtilities .ant-btn-icon-only {
+      width: min(var(--control), (100% - 2 * var(--gap)) / 3);
+    }
+    .dtMobileTools,
+    .dtCommands {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .dtMobileTools .ant-select {
+      margin-left: 0;
+    }
+    .dtCommands .ant-btn {
+      flex: none;
+    }
+    .dtScroll td.dtField,
+    .dtActions,
+    .dtPager .ant-pagination,
+    .dtPager form {
+      flex-wrap: wrap;
+    }
+    .dtScroll .identity .tile {
+      display: none;
+    }
+    .dtScroll .dtCheck .ant-checkbox-wrapper {
+      min-width: min(48px, var(--target-min));
+    }
+  }
+}

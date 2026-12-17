@@ -1,0 +1,49 @@
+/* Generated navigation projection of DESIGN_REFERENCE.md v1.2. Do not edit. */
+@layer theme {
+  :root {
+    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Segoe UI", sans-serif;
+    --space-0: 0rem;
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-6: 1.5rem;
+    --space-8: 2rem;
+    --space-10: 2.5rem;
+    --space-12: 3rem;
+    --space-16: 4rem;
+    --radius-sm: 0.5rem;
+    --radius-md: 0.75rem;
+    --radius-lg: 1rem;
+    --radius-pill: 62.4375rem;
+    --text-meta-size: 0.75rem;
+    --text-meta-line: 1.25rem;
+    --text-meta-weight: 400;
+    --text-body-size: 0.875rem;
+    --text-body-line: 1.375rem;
+    --text-body-weight: 400;
+    --text-control-size: 0.875rem;
+    --text-control-line: 1.375rem;
+    --text-control-weight: 500;
+    --title-card-size: 1rem;
+    --title-card-line: 1.5rem;
+    --title-card-weight: 600;
+    --title-section-size: 1.25rem;
+    --title-section-line: 1.75rem;
+    --title-section-weight: 600;
+    --title-page-size: 1.5rem;
+    --title-page-line: 2rem;
+    --title-page-weight: 600;
+    --header-height: 3.5rem;
+    --sidebar-width: 13.75rem;
+    --rail-width: 4.5rem;
+    --navigation-width: 17.5rem;
+    --navigation-clearance: 3rem;
+    --drawer-width: 30rem;
+    --control-height: 2.5rem;
+    --touch-height: 3rem;
+    --icon-size: 1.25rem;
+    --focus-width: 2px;
+    --focus-gap: 2px;
+  }
+}

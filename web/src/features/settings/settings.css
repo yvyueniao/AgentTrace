@@ -1,0 +1,368 @@
+:where([data-astra-page="/settings"]) {
+  .settingsPage {
+    max-width: 1440px;
+    margin: auto;
+  }
+  .modes,
+  .modes label,
+  .foldChoice,
+  .options footer,
+  .colorDot,
+  .miniSidebar > *,
+  .miniHeader,
+  .miniCard div {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .modes label {
+    padding: var(--space-2) var(--space-4);
+    color: var(--muted);
+    min-height: var(--control);
+    justify-content: center;
+  }
+  .modes label:hover {
+    color: var(--link);
+  }
+  .preferences {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr);
+    gap: var(--unit);
+    margin-bottom: var(--space-6);
+    align-items: start;
+  }
+  .fields {
+    display: grid;
+    gap: var(--unit);
+    min-width: 0;
+  }
+  .fields > * + * {
+    border-top: 1px solid var(--line);
+    padding-top: var(--space-4);
+  }
+  .settingGroup {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .groupHeading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .groupHeading h2 {
+    font: var(--font-title-card);
+  }
+  .groupHeading .ant-btn {
+    color: var(--muted);
+    padding-inline: var(--space-2);
+  }
+  .groupHeading .ant-btn:hover {
+    color: var(--link);
+  }
+  .options fieldset {
+    border: none;
+    min-width: 0;
+  }
+  .options legend,
+  .strength,
+  .foldChoice label {
+    font-weight: var(--title-card-weight);
+    color: var(--muted);
+  }
+  .options legend {
+    margin-bottom: var(--space-2);
+  }
+  .options label {
+    position: relative;
+    cursor: pointer;
+  }
+  .options input[type='radio'] {
+    position: absolute;
+    opacity: 0;
+    height: 1px;
+    width: 1px;
+  }
+  .choices {
+    display: grid;
+    gap: var(--space-2);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .skins {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .accents {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .choices label {
+    border-radius: var(--radius-md);
+    border: 1px solid var(--line);
+    background: var(--color-surface);
+    padding: var(--space-2);
+    font: var(--font-text-control);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    align-items: center;
+    justify-content: center;
+    overflow-wrap: anywhere;
+  }
+  .choices label:hover {
+    border-color: var(--color-border-control);
+  }
+  .choices label:has(:checked) {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--selected);
+    font-weight: var(--title-card-weight);
+    color: var(--link);
+  }
+  .swatch {
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-start;
+    padding: var(--space-2);
+    border-radius: var(--radius-sm);
+    width: 100%;
+    height: var(--space-12);
+    border: 1px solid var(--line);
+  }
+  .swatch svg {
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--color-onAccent);
+    padding: var(--space-1);
+  }
+  .strength {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .strength input {
+    margin: 0;
+    width: 100%;
+    height: var(--target-min);
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .strength input:disabled {
+    cursor: default;
+  }
+  .strength output {
+    color: var(--link);
+  }
+  .colorDot {
+    height: 28px;
+    width: 28px;
+    border-radius: 50%;
+    color: var(--color-onAccent);
+    justify-content: center;
+  }
+  .modes {
+    background: var(--soft);
+    padding: var(--space-1);
+    gap: var(--space-1);
+    width: fit-content;
+    max-width: 100%;
+    border-radius: var(--radius-pill);
+    flex-wrap: wrap;
+  }
+  .modes label {
+    border-radius: var(--radius-pill);
+  }
+  .modes label:has(:checked) {
+    background: var(--color-surface);
+    color: var(--link);
+    box-shadow: var(--shadow);
+    font-weight: var(--title-card-weight);
+  }
+  .options footer {
+    border-top: 1px solid var(--line);
+    padding-top: var(--space-4);
+  }
+  .foldChoice {
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+  .foldChoice .ant-switch {
+    flex-shrink: 0;
+  }
+  .foldChoice p {
+    margin-top: var(--space-1);
+  }
+  .generalChoice .ant-select {
+    flex: 0 0 13em;
+  }
+  .lines {
+    height: var(--space-10);
+    width: 80%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .lines i {
+    height: var(--space-1);
+    background: var(--line);
+    border-radius: var(--radius-pill);
+  }
+  .lines i:first-child {
+    background: var(--accent);
+    width: 62%;
+  }
+  .livePreview {
+    position: sticky;
+    top: var(--unit);
+    margin: 0;
+    border: 1px solid var(--line);
+    background: var(--soft);
+    padding: var(--space-4);
+    border-radius: var(--radius-lg);
+    container-type: inline-size;
+  }
+  .livePreview figcaption {
+    font-weight: var(--title-card-weight);
+    margin-bottom: var(--space-3);
+  }
+  .livePreview p {
+    margin-top: var(--space-3);
+  }
+  .liveCanvas {
+    isolation: isolate;
+    position: relative;
+    display: flex;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--color-canvas);
+    overflow: hidden;
+    font: var(--font-text-meta);
+    color: var(--muted);
+  }
+  .miniSidebar {
+    background: var(--sidebar-bg);
+    border-right: 1px solid var(--line);
+    padding: var(--space-3) var(--space-2);
+  }
+  .miniSidebar > * {
+    padding: var(--space-1) var(--space-2);
+    gap: var(--space-2);
+    border-radius: var(--radius-sm);
+    white-space: nowrap;
+  }
+  .miniSidebar strong {
+    color: var(--color-text);
+    margin-bottom: var(--space-2);
+  }
+  .miniSidebar strong svg {
+    color: var(--accent);
+  }
+  .miniSidebar div:first-of-type {
+    background: var(--selected);
+    color: var(--link);
+  }
+  .miniFolded .miniSidebar span {
+    display: none;
+  }
+  .miniBody {
+    min-width: 0;
+    flex: 1;
+    padding: var(--space-3);
+  }
+  .miniHeader,
+  .miniCard {
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow);
+    padding: var(--space-2) var(--space-2);
+  }
+  .miniHeader {
+    background: var(--header-bg);
+    color: var(--color-text);
+    justify-content: space-between;
+    font-weight: var(--title-card-weight);
+  }
+  .miniHeader span {
+    color: var(--color-onAccent);
+    background: var(--accent);
+    border-radius: var(--radius-pill);
+    padding: var(--space-1) var(--space-2);
+  }
+  .miniCard {
+    background: var(--card-bg);
+    margin-top: var(--space-3);
+  }
+  .miniCard div {
+    justify-content: space-between;
+    padding: calc(var(--gap) - var(--space-1)) 0;
+  }
+  .miniCard div + div {
+    border-top: 1px solid var(--line);
+  }
+  .miniCard i,
+  .miniCard b {
+    display: block;
+    background: var(--line);
+    width: 42%;
+    height: 5px;
+    border-radius: var(--radius-pill);
+  }
+  .miniCard b {
+    background: var(--accent);
+  }
+  @container (width < 900px) {
+    .preferences {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .livePreview {
+      position: static;
+      justify-self: center;
+      max-width: 520px;
+      width: 100%;
+    }
+  }
+  @container (width < 560px) {
+    .generalChoice {
+      flex-direction: column;
+      align-items: stretch;
+      gap: var(--space-2);
+    }
+    .generalChoice .ant-select {
+      flex: none;
+      width: 100%;
+    }
+    .skins,
+    .accents {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .choices label {
+      padding: var(--space-2);
+    }
+    .swatch {
+      height: var(--space-10);
+    }
+    .preferences,
+    .fields {
+      gap: var(--space-4);
+    }
+    .modes label {
+      padding-inline: var(--space-2);
+    }
+    .livePreview {
+      padding: var(--space-2);
+    }
+    .options footer {
+      flex-direction: column;
+      gap: var(--space-4);
+    }
+    .options footer .resetInterface {
+      width: 100%;
+    }
+  }
+  @container (width < 315px) {
+    .miniSidebar span {
+      display: none;
+    }
+    .miniBody {
+      padding: var(--space-2);
+    }
+  }
+}

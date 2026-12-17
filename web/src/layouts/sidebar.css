@@ -1,0 +1,153 @@
+:where([data-astra-document]) {
+  /* The three trial surfaces share navigation markup, sizes and theme inputs. */
+  .sidebar[data-variant]:not([data-variant='original']) {
+    --ink: color-mix(in srgb, var(--color-text) 58%, var(--muted));
+    --quiet: var(--color-text-tertiary);
+    --hairline: color-mix(in srgb, var(--color-text) 9%, transparent);
+    --paper: var(--color-surface);
+    --wash: color-mix(in srgb, var(--sidebar-bg) 48%, var(--paper));
+    --glint: color-mix(in srgb, var(--paper) 90%, transparent);
+    padding-inline: var(--space-2);
+  }
+  .sidebar[data-variant]:not([data-variant='original']) .brand {
+    min-height: var(--header-height);
+    padding-inline: var(--space-2) 0;
+    font: var(--font-title-card);
+    white-space: nowrap;
+    gap: var(--space-2);
+  }
+  .sidebar[data-variant]:not([data-variant='original']) .icon {
+    color: var(--quiet);
+    min-width: var(--control);
+  }
+  .sidebar[data-variant]:not([data-variant='original']) .icon svg {
+    stroke-width: 1.55;
+  }
+  .sidebar[data-variant]:not([data-variant='original']) a {
+    position: relative;
+    gap: var(--space-2);
+    color: var(--ink);
+    font: var(--font-text-control);
+    padding-inline: var(--space-3);
+    transition:
+      background-color 0.14s,
+      color 0.14s;
+  }
+  .sidebar[data-variant]:not([data-variant='original']) a svg {
+    stroke-width: 1.65;
+    color: var(--quiet);
+    width: var(--icon-size);
+    height: var(--icon-size);
+  }
+  .sidebar[data-variant]:not([data-variant='original']) a:not(.active):hover {
+    background: color-mix(in srgb, var(--color-text) 5%, transparent);
+    color: var(--color-text);
+  }
+  .sidebar[data-variant]:not([data-variant='original']) a.active {
+    font-weight: var(--text-control-weight);
+    color: var(--color-text);
+  }
+  .sidebar[data-variant]:not([data-variant='original']) .bottom {
+    padding-block: var(--space-3) var(--space-4);
+    border-color: var(--hairline);
+  }
+  .sidebar[data-variant]:not([data-variant='original']) nav {
+    padding-block: var(--space-2);
+  }
+  .folded .sidebar[data-variant]:not([data-variant='original']) :is(a, .brand) {
+    padding-inline: 0;
+  }
+  .folded .sidebar[data-variant]:not([data-variant='original']) .icon {
+    margin: 0;
+  }
+
+  /* C • inset frosted panel. The outer footprint stays 220 / 72px. */
+  .sidebar[data-variant='C'],
+  .shell[data-sidebar='C'] .miniSidebar {
+    --rim: color-mix(in srgb, var(--color-surface) 70%, var(--line));
+    --veil: color-mix(in srgb, var(--sidebar-bg) 62%, transparent);
+    --bloom: color-mix(in srgb, var(--skin-tone) calc(var(--sidebar-weight) * 1.28), transparent);
+    border: 1px solid var(--rim);
+    background:
+      radial-gradient(130% 42% at -10% 0%, var(--bloom), transparent),
+      radial-gradient(145% 42% at 100% 105%, var(--bloom), transparent), var(--veil);
+    backdrop-filter: blur(18px);
+  }
+  .shell[data-sidebar='C'] .miniSidebar {
+    margin: var(--space-2) 0 var(--space-2) var(--space-2);
+    border-radius: var(--radius-md);
+  }
+  .shell[data-sidebar='C'] .miniSidebar div:first-of-type {
+    background: var(--color-surface);
+    color: var(--color-text);
+    box-shadow: var(--shadow);
+  }
+  .sidebar[data-variant='C'] {
+    margin: var(--space-4) 0 var(--space-4) var(--space-4);
+    width: calc(var(--sidebar-width) - 16px);
+    border-radius: var(--radius-lg);
+    box-shadow:
+      0 6px 26px var(--shadow-sidebar-ink),
+      0 1px 3px var(--hairline),
+      inset 0 1px var(--glint);
+  }
+  .sidebar[data-variant='C'] .brand.brand {
+    padding-inline: var(--space-1) 0;
+    min-height: var(--header-height);
+    gap: var(--space-2);
+  }
+  .sidebar[data-variant='C'] .brand span {
+    color: var(--accent);
+    background: transparent;
+    box-shadow: none;
+    width: 29px;
+    filter: drop-shadow(0 3px 4px var(--selected));
+  }
+  .sidebar[data-variant='C'] nav {
+    gap: var(--space-2);
+  }
+  .sidebar[data-variant='C'] a.active {
+    border-radius: var(--radius-md);
+    background: linear-gradient(115deg, var(--paper), var(--glint));
+    box-shadow:
+      0 2px 6px var(--hairline),
+      0 0 0 1px var(--rim);
+  }
+  .sidebar[data-variant='C'] :is(nav, .bottom) a.active svg {
+    color: var(--link);
+  }
+  .folded .sidebar[data-variant='C'] {
+    margin-left: var(--space-2);
+    width: calc(var(--rail-width) - 8px);
+    padding-inline: var(--space-1);
+  }
+  .sidebar.drawerSidebar[data-variant] {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    padding-top: var(--space-2);
+  }
+  .sidebar.drawerSidebar[data-variant='C'] {
+    background-color: var(--sidebar-bg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sidebar[data-variant] a {
+      transition: none !important;
+    }
+  }
+  &:root[data-reduce-transparency='true'] .sidebar[data-variant='C'],
+  &:root[data-reduce-transparency='true'] .shell[data-sidebar='C'] .miniSidebar {
+    background: var(--sidebar-bg);
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+  @media (forced-colors: active) {
+    .sidebar[data-variant] a.active {
+      outline: 1px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+}

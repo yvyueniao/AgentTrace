@@ -1,0 +1,38 @@
+:where([data-astra-document]) {
+  .formGridHost {
+    container-type: inline-size;
+    min-width: 0;
+  }
+  .formGrid .ant-form-item {
+    min-width: 0;
+  }
+  .formGrid .ant-picker,
+  .formGrid .ant-input-number {
+    width: 100%;
+  }
+  .formGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-6);
+  }
+  .formGrid .ant-checkbox-group {
+    gap: var(--space-2);
+  }
+  .formGrid .ant-checkbox-wrapper,
+  .formGrid .ant-radio-wrapper {
+    margin-inline-end: 0;
+  }
+  @container (width < 720px) {
+    .formGrid .ant-checkbox-group {
+      row-gap: var(--space-2);
+    }
+    .formGrid .formWide {
+      grid-column: 1/-1;
+    }
+  }
+  @container (width < 540px) {
+    .formGrid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

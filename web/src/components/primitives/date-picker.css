@@ -1,0 +1,45 @@
+:where([data-astra-document]) {
+  @media (pointer: fine) {
+    .ant-picker-dropdown .ant-picker-date-panel .ant-picker-cell {
+      padding-block: var(--space-1);
+    }
+  }
+  /* Seven days need 336px for full touch targets. Keep all columns visible on smaller screens. */
+  @media (pointer: coarse) {
+    .ant-picker-dropdown .ant-picker-date-panel {
+      width: min(100vw, calc(7 * var(--touch-height) + 2 * var(--space-2)));
+    }
+    .ant-picker-dropdown .ant-picker-date-panel .ant-picker-body {
+      padding: var(--space-2) max(0px, min(var(--space-2), (100vw - 7 * var(--touch-height)) / 2));
+    }
+    .ant-picker-dropdown .ant-picker-date-panel .ant-picker-content {
+      width: 100%;
+      table-layout: fixed;
+    }
+    .ant-picker-dropdown .ant-picker-date-panel .ant-picker-cell {
+      padding: 0;
+    }
+    .ant-picker-dropdown .ant-picker-date-panel .ant-picker-cell-inner {
+      width: 100%;
+      min-width: 0;
+      height: var(--touch-height);
+      line-height: var(--touch-height);
+    }
+  }
+
+  /* A narrow trigger can leave neither alignment fully inside the viewport. */
+  @media (max-width: 540px), (max-height: 480px) {
+    .ant-picker-dropdown:has(.ant-picker-panel-container) {
+      position: fixed !important;
+      inset: 0 !important;
+      margin: auto;
+      width: fit-content;
+      height: fit-content;
+      min-width: 0 !important;
+      max-height: calc(100dvh - 16px);
+      overflow: auto;
+      border-radius: var(--radius-md);
+      box-shadow: 0 6px 28px var(--shadow-popup-ink);
+    }
+  }
+}

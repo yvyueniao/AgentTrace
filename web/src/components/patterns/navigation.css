@@ -1,0 +1,479 @@
+:where([data-astra-document]) {
+  .routeLinks,
+  .crumbTrail ol,
+  .crumbTrail li,
+  .crumbTrail button,
+  .projectCrumbs,
+  .projectIdentity,
+  .projectMetadata,
+  .projectMetadata > span,
+  .projectCompletion,
+  .taskSection,
+  .taskSection h4,
+  .taskSection a,
+  .taskDate,
+  .projectHistory > *,
+  .projectDirectory a,
+  .projectDirectory h3,
+  .taskInfo > div,
+  .localSections nav,
+  .stepButtons {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .crumbTrail {
+    min-width: 0;
+    max-width: 100%;
+    font: var(--font-text-body);
+  }
+  .crumbTrail ol {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    gap: var(--space-1);
+    flex-wrap: wrap;
+  }
+  .crumbTrail li {
+    gap: var(--space-1);
+    color: var(--muted);
+    min-width: 0;
+    max-width: 100%;
+  }
+  .crumbTrail svg {
+    color: var(--muted);
+  }
+  .crumbTrail a,
+  .crumbTrail li > span,
+  .crumbTrail button {
+    padding: var(--space-2) var(--space-1);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .crumbTrail [aria-current] {
+    color: var(--color-text);
+    font-weight: var(--text-control-weight);
+  }
+  @media (pointer: coarse) {
+    .crumbTrail li > a {
+      padding-block: calc((var(--touch-height) - var(--text-body-line)) / 2);
+    }
+  }
+  .crumbTrail button {
+    padding: var(--space-2);
+    border-radius: var(--radius-sm);
+  }
+  .crumbTrail button:hover {
+    background: var(--selected);
+  }
+  .crumbTrail a:hover,
+  .projectHistory a:hover,
+  .taskSection a,
+  .taskInfo > a,
+  .routeLinks a:hover,
+  .projectTasks a:hover > span:first-of-type {
+    color: var(--link);
+  }
+  .routeLinks {
+    gap: var(--space-6);
+    border-bottom: 1px solid var(--line);
+  }
+  .routeLinks a {
+    padding: var(--space-3) var(--space-1);
+    color: var(--muted);
+    position: relative;
+  }
+  .routeLinks [aria-current] {
+    font-weight: var(--title-card-weight);
+    color: var(--link);
+  }
+  .routeLinks [aria-current]:after {
+    content: '';
+    height: 3px;
+    position: absolute;
+    inset: auto 0 -1px;
+    background: var(--accent);
+    border-radius: var(--radius-pill);
+  }
+  .projectBrowser {
+    border-block: 1px solid var(--line);
+    padding: var(--space-3) 0 var(--space-4);
+    min-height: 390px;
+  }
+  .projectCrumbs,
+  .projectCompletion,
+  .taskSection {
+    justify-content: space-between;
+  }
+  .projectCrumbs {
+    margin-bottom: var(--space-3);
+    min-height: var(--control);
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+  .projectCrumbs .ant-btn {
+    margin-left: auto;
+    color: var(--muted);
+    padding-inline: var(--space-2);
+  }
+  .projectBanner {
+    padding: var(--space-6);
+    border-radius: var(--radius-md);
+    border: 1px solid color-mix(in srgb, var(--accent) 11%, var(--line));
+    background: linear-gradient(105deg, color-mix(in srgb, var(--accent) 7%, var(--card-bg)), var(--card-bg));
+    margin-bottom: var(--space-2);
+  }
+  .projectIdentity {
+    gap: var(--space-3);
+    flex-wrap: wrap;
+  }
+  .projectIdentity .identity {
+    font: var(--font-title-card);
+  }
+  .projectIdentity .tile {
+    width: 42px;
+    height: 42px;
+  }
+  .projectMetadata {
+    margin: var(--space-4) 0 var(--space-4);
+    gap: var(--space-6);
+    font: var(--font-text-meta);
+    color: var(--muted);
+    flex-wrap: wrap;
+  }
+  .projectMetadata > span {
+    gap: var(--space-2);
+  }
+  .projectCompletion {
+    font: var(--font-text-body);
+  }
+  .projectCompletion strong {
+    font: var(--font-title-card);
+    color: var(--link);
+  }
+  .completionTrack {
+    border-radius: var(--radius-pill);
+    height: 6px;
+    margin-top: var(--space-2);
+    background: color-mix(in srgb, var(--muted) 13%, transparent);
+  }
+  .completionTrack i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--record-tone);
+  }
+  .taskSection {
+    padding: var(--space-4) 0 var(--space-2);
+  }
+  .taskSection h4,
+  .projectDirectory h3,
+  .taskInfo h3 {
+    margin: 0;
+    font: var(--font-title-card);
+  }
+  .taskSection h4 small {
+    font: var(--font-text-body);
+    background: var(--soft);
+    border-radius: var(--radius-pill);
+    padding: 0 var(--space-2);
+  }
+  .taskSection > a,
+  .taskSection > span,
+  .taskDate,
+  .taskOwner {
+    font: var(--font-text-meta);
+    gap: var(--space-1);
+  }
+  .taskSection > span,
+  .taskDate,
+  .taskOwner,
+  .projectTasks a > svg:last-child,
+  .projectDirectory a > svg,
+  .projectHistory svg {
+    color: var(--muted);
+  }
+  .projectTasks a {
+    display: grid;
+    gap: var(--space-4);
+    grid-template-columns: auto minmax(0, 1fr) 64px 78px auto auto;
+    align-items: center;
+    padding: var(--space-4) var(--space-1);
+  }
+  .projectTasks a + a,
+  .projectDirectory a,
+  .projectHistory > * + * {
+    border-top: 1px solid var(--line);
+  }
+  .projectTasks a:hover,
+  .projectDirectory a:hover,
+  .projectHistory a:hover {
+    background: var(--selected);
+  }
+  .taskMark {
+    color: var(--muted);
+  }
+  .taskMark[data-state='进行中'] {
+    color: var(--link);
+  }
+  .taskMark[data-state='已完成'] {
+    color: var(--status-success);
+  }
+  .taskInfo {
+    padding: var(--space-4) 0;
+  }
+  .taskInfo > div {
+    flex-wrap: wrap;
+  }
+  .taskInfo dl {
+    display: grid;
+    gap: var(--space-4);
+    padding: var(--space-6) 0;
+    margin-bottom: var(--space-4);
+    border-bottom: 1px solid var(--line);
+  }
+  .taskInfo dl > div {
+    display: grid;
+    grid-template-columns: 90px 1fr;
+  }
+  .taskInfo dd {
+    margin: 0;
+  }
+  .projectHistory > * {
+    padding: var(--space-4) var(--space-1);
+  }
+  .projectHistory b {
+    font-weight: var(--text-control-weight);
+  }
+  .projectHistory a > svg:last-child,
+  .projectDirectory .status {
+    margin-left: auto;
+  }
+  .projectDirectory h3 {
+    padding: var(--space-3) 0 var(--space-6);
+  }
+  .projectDirectory a {
+    padding: var(--space-4) var(--space-2);
+  }
+  .demoTarget .exampleTabs,
+  .demoTree,
+  .modeSwitch,
+  .localSections,
+  .exampleRow .exampleTabs,
+  .demoSteps {
+    min-width: 0;
+    width: 100%;
+  }
+  .exampleTabs p,
+  .localSections p,
+  .demoTree p {
+    font: var(--font-text-body);
+  }
+  .exampleTabs .ant-tabs-tab + .ant-tabs-tab {
+    margin-inline-start: var(--space-4);
+  }
+  .exampleTabs .ant-tabs-tab {
+    font: var(--font-text-control);
+  }
+  .modeSwitch {
+    display: grid;
+    gap: var(--space-4);
+    justify-items: center;
+  }
+  .modeSwitch > div[data-mode] {
+    display: grid;
+    gap: var(--space-2);
+    width: 100%;
+    max-width: 320px;
+  }
+  .modeSwitch [data-mode='网格'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .modeSwitch [data-mode] span {
+    font: var(--font-text-control);
+    padding: var(--space-2) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--card-bg);
+    border: 1px solid var(--line);
+  }
+  .modeSwitch [data-mode='网格'] span {
+    min-height: 64px;
+    display: grid;
+    place-content: center;
+  }
+  .stepButtons {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .stepButtons .ant-btn {
+    flex: 1;
+    padding-inline: var(--space-2);
+  }
+  .demoSteps.ant-steps-vertical {
+    max-width: 160px;
+  }
+  .localSections {
+    background: var(--card-bg);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+  }
+  .localSections nav {
+    border-bottom: 1px solid var(--line);
+    gap: 0;
+  }
+  .localSections button {
+    flex: 1;
+    padding: var(--space-2) 0;
+  }
+  .localSections button[aria-current] {
+    color: var(--link);
+    background: var(--selected);
+    font-weight: var(--title-card-weight);
+  }
+  .localViewport {
+    height: 186px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    position: relative;
+    scrollbar-width: thin;
+  }
+  .localViewport section {
+    min-height: 100%;
+    padding: var(--space-4);
+    border-bottom: 1px solid var(--line);
+  }
+  .localViewport h4 {
+    margin: 0 0 var(--space-2);
+  }
+  .localViewport p {
+    padding-block: var(--space-1);
+  }
+  .anchorOptions {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .demoTree {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .demoTree .ant-tree {
+    max-height: 320px;
+    overflow: auto;
+    scrollbar-width: thin;
+    background: transparent;
+  }
+  .demoTree .ant-tree-treenode {
+    padding-block: var(--space-1);
+  }
+  .demoTree .ant-tree-title {
+    overflow-wrap: anywhere;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .localViewport {
+      scroll-behavior: smooth;
+    }
+  }
+  @container (width < 530px) {
+    .projectTasks a {
+      grid-template-columns: auto minmax(0, 1fr) auto auto;
+      gap: var(--space-2);
+    }
+    .projectTasks .taskOwner,
+    .projectTasks .taskDate {
+      grid-row: 2;
+    }
+    .projectTasks .taskOwner {
+      grid-column: 2;
+    }
+    .projectTasks .taskDate {
+      grid-column: 3;
+    }
+    .projectTasks .status {
+      grid-column: 3;
+      grid-row: 1;
+      justify-self: start;
+    }
+    .projectTasks a > svg:last-child {
+      grid-column: 4;
+      grid-row: 1/3;
+    }
+    .projectTasks .taskMark {
+      grid-row: 1;
+    }
+    .projectBanner {
+      padding: var(--space-4);
+    }
+    .projectMetadata {
+      gap: var(--space-2);
+      margin: var(--space-3) 0;
+    }
+    .projectIdentity {
+      gap: var(--space-2);
+    }
+    .projectIdentity .identity {
+      font: var(--font-title-card);
+      gap: var(--space-2);
+    }
+    .projectIdentity .tile {
+      width: 32px;
+      height: 32px;
+    }
+    .routeLinks {
+      justify-content: space-between;
+      gap: var(--space-1);
+    }
+    .projectDirectory a {
+      padding-inline: 0;
+      gap: var(--space-1);
+    }
+    .projectDirectory .identity {
+      gap: var(--space-2);
+    }
+    .projectDirectory .tile {
+      display: none;
+    }
+    .projectCrumbs .ant-btn {
+      font: var(--font-text-control);
+      padding-inline: var(--space-1);
+      gap: var(--space-1);
+    }
+    .projectCrumbs .crumbTrail {
+      font: var(--font-text-body);
+    }
+    .projectCrumbs .crumbTrail li,
+    .projectCrumbs .crumbTrail ol {
+      gap: 0;
+    }
+  }
+  @container (width < 335px) {
+    .projectIdentity .tile {
+      display: none;
+    }
+    .projectMetadata {
+      font: var(--font-text-meta);
+    }
+    .projectMetadata .avatar {
+      display: none;
+    }
+    .projectTasks a {
+      font: var(--font-text-control);
+    }
+    .projectTasks .taskOwner,
+    .projectTasks .taskDate {
+      font: var(--font-text-meta);
+    }
+    .projectCrumbs .ant-btn {
+      margin-left: 0;
+    }
+  }
+  @container (width < 450px) {
+    .projectCrumbs .crumbTrail li:nth-child(3):last-child {
+      display: none;
+    }
+  }
+  .stepSample {
+    width: min(100%, 340px);
+  }
+}

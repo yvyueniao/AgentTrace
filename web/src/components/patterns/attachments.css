@@ -1,0 +1,137 @@
+:where([data-astra-document]) {
+  .attachments {
+    width: 100%;
+  }
+  .dropZone,
+  .attachmentActions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .dropZone small {
+    font: var(--font-text-meta);
+    color: var(--muted);
+  }
+  .dropZone {
+    justify-content: center;
+    text-align: left;
+    gap: var(--space-3);
+    padding: 0 var(--space-2);
+  }
+  .dropZone strong {
+    display: block;
+    font-weight: var(--text-control-weight);
+  }
+  .dropZone svg,
+  .attachments button {
+    color: var(--link);
+  }
+  .attachments ul {
+    margin: var(--space-2) 0 0;
+    padding: 0;
+  }
+  .attachments li {
+    list-style: none;
+    padding: var(--space-1) 0;
+    color: var(--muted);
+  }
+  .attachmentActions {
+    flex-wrap: nowrap;
+  }
+  .attachments > small,
+  .attachments li :is([role='alert'], [role='status']) {
+    font: var(--font-text-meta);
+  }
+  .attachments > small {
+    color: var(--muted);
+  }
+  .attachments li + li {
+    border-top: 1px solid var(--line);
+  }
+  .attachments li svg,
+  .attachments li button {
+    flex-shrink: 0;
+  }
+  .attachments li button {
+    min-height: var(--target-min);
+  }
+  .attachments .attachmentName,
+  .attachmentTitle {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    display: block;
+  }
+  .attachments li .attachmentName {
+    min-width: 0;
+    flex-shrink: 1;
+    margin-right: auto;
+    text-align: left;
+    color: var(--color-text);
+  }
+  .attachments .attachmentRemove {
+    color: var(--muted);
+  }
+  .attachments button:disabled {
+    opacity: 0.5;
+  }
+  .attachments button:enabled:hover,
+  .attachmentFooter a:hover {
+    color: var(--link);
+    text-decoration: underline;
+  }
+  .attachmentTitle {
+    margin-right: var(--space-8);
+  }
+  .attachmentPreview {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    background: var(--soft);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    margin-top: var(--space-4);
+  }
+  .attachmentPreview p {
+    padding: var(--space-8) var(--space-3);
+  }
+  .attachmentPreview object {
+    min-width: 0;
+    width: 100%;
+    height: min(72dvh, 840px);
+    border: 0;
+  }
+  .attachmentPreview img {
+    max-height: 72dvh;
+    max-width: 100%;
+    object-fit: contain;
+  }
+  .attachmentFooter {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    margin-top: var(--space-3);
+    color: var(--link);
+    flex-wrap: wrap;
+  }
+  .attachmentFooter span {
+    margin-right: auto;
+    color: var(--muted);
+    font: var(--font-text-meta);
+  }
+  @media (pointer: coarse) {
+    .attachments li button {
+      min-height: var(--touch-height);
+    }
+  }
+  .attachments [role='alert'] {
+    color: var(--status-error);
+    margin-top: var(--space-2);
+  }
+  @container (width < 540px) {
+    .dropZone {
+      text-align: center;
+    }
+  }
+}

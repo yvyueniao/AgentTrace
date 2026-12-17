@@ -1,0 +1,42 @@
+{
+  "name": "agenttrace-web",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.20.0"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
+    "build": "npm run check && vite build",
+    "check": "node generate-measures.mjs --check && node verify-boundaries.mjs && node verify-styles.mjs && tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src tests \"*.mjs\" --max-warnings=0",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx}\" \"!src/**/*.generated.ts\" \"tests/**/*.{ts,tsx,mjs}\" \"*.mjs\"",
+    "test": "vitest run",
+    "generate:measures": "node generate-measures.mjs",
+    "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort"
+  },
+  "dependencies": {
+    "@ant-design/cssinjs": "2.1.2",
+    "antd": "6.7.3",
+    "dayjs": "1.11.23",
+    "lucide-react": "^0.577.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router": "^7.13.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@typescript-eslint/parser": "8.76.0",
+    "axe-core": "4.14.1",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "playwright": "^1.66.0",
+    "postcss": "8.5.35",
+    "prettier": "3.10.3",
+    "typescript": "~6.0.3",
+    "vite": "8.4.2",
+    "vitest": "4.1.12"
+  }
+}

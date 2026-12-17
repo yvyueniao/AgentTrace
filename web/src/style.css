@@ -1,0 +1,862 @@
+/* Keep native resets below Ant Design. Scoped application rules win over both. */
+@layer astra-reset, antd;
+:where([data-astra-document]) {
+  .astraRemProbe {
+    position: fixed;
+    width: 1rem;
+    height: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  &:root[data-reduce-motion='true'],
+  &:root[data-reduce-motion='true'] *,
+  &:root[data-reduce-motion='true'] *::before,
+  &:root[data-reduce-motion='true'] *::after {
+    scroll-behavior: auto !important;
+    transition: none !important;
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+  }
+  body {
+    font: var(--font-text-body);
+    color: var(--color-text);
+    background: var(--color-canvas);
+    font-variant-numeric: tabular-nums;
+  }
+  body:before,
+  .liveCanvas:before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--skin);
+    opacity: var(--strength);
+    z-index: -1;
+    pointer-events: none;
+  }
+  body:before {
+    position: fixed;
+  }
+  &:root {
+    --sidebar-bg: color-mix(in srgb, var(--skin-tone) var(--sidebar-weight), var(--color-surface));
+    --header-bg: color-mix(in srgb, var(--skin-tone) var(--header-weight), var(--color-surface));
+    --card-bg: color-mix(in srgb, var(--skin-tone) var(--card-weight), var(--color-surface));
+    --muted: var(--color-text-secondary);
+    --soft: var(--color-surface-subtle);
+    --line: var(--color-divider);
+    --selected: color-mix(in srgb, var(--accent) 10%, transparent);
+    --shadow: 0 2px 8px var(--shadow-card-ink);
+    --edge: var(--space-6);
+    --link: color-mix(in srgb, var(--accent) 84%, var(--color-text));
+  }
+  @media (prefers-contrast: more), (forced-colors: active) {
+    &:root {
+      --sidebar-bg: var(--color-surface);
+      --header-bg: var(--color-surface);
+      --card-bg: var(--color-surface);
+    }
+    body:before,
+    .liveCanvas:before {
+      display: none;
+    }
+  }
+  @media (min-width: 1600px) {
+    &:root { --edge: var(--space-8); }
+  }
+}
+
+/* Portals live outside the application root. Keep resets inside these surfaces. */
+:where(
+  [data-astra-ui],
+  [data-astra-document] :is(
+    .ant-modal-root, .ant-drawer, .ant-message, .ant-notification, .ant-popover,
+    .ant-dropdown, .ant-picker-dropdown, .ant-select-dropdown, .ant-tooltip
+  )
+) {
+  * {
+    box-sizing: border-box;
+  }
+  @layer astra-reset {
+    button,
+    input {
+      font: inherit;
+    }
+    button {
+      background: none;
+      padding: 0;
+      border: 0;
+      color: inherit;
+      cursor: pointer;
+    }
+    button:disabled {
+      cursor: default;
+    }
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+  }
+  button,
+  a {
+    touch-action: manipulation;
+  }
+  :focus-visible:not(:where(.ant-input-affix-wrapper, .ant-select, .ant-input-number, .ant-picker,
+    .ant-checkbox, .ant-radio, .ant-segmented-item, .options label) input),
+  :is(.ant-input-affix-wrapper, .ant-select, .ant-input-number, .ant-picker,
+    .ant-checkbox, .ant-radio, .ant-segmented-item):has(input:focus-visible),
+  .options label:has(input[type='radio']:focus-visible) {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+  h1,
+  h2,
+  p,
+  fieldset,
+  legend,
+  dd,
+  dl {
+    margin: 0;
+    padding: 0;
+  }
+  h1 {
+    font: var(--font-title-page);
+  }
+  h2,
+  h3,
+  h4 {
+    font: var(--font-title-card);
+  }
+  p {
+    font: var(--font-text-body);
+  }
+  small,
+  dt,
+  .timestamp,
+  .total,
+  .ant-input-prefix {
+    color: var(--muted);
+  }
+  small,
+  .timestamp,
+  .badge {
+    font: var(--font-text-meta);
+    font-variant-numeric: tabular-nums;
+  }
+  svg {
+    flex: none;
+    vertical-align: middle;
+  }
+  .skip {
+    position: fixed;
+    left: -999px;
+  }
+  .skip:focus {
+    left: 16px;
+    top: 10px;
+    background: var(--color-surface);
+    z-index: 20;
+    padding: var(--space-2);
+  }
+  .shell,
+  .sidebar,
+  .workspace,
+  :where(.sidebar) nav,
+  .stack,
+  .metric {
+    display: flex;
+  }
+  .shell {
+    height: 100dvh;
+  }
+  .sidebar,
+  .workspace,
+  :where(.sidebar) nav,
+  .stack,
+  .metric {
+    flex-direction: column;
+    min-width: 0;
+  }
+  .sidebar {
+    flex: none;
+    background: var(--sidebar-bg);
+  }
+  .sidebar {
+    width: var(--sidebar-width);
+    padding: 0 var(--space-3);
+    border-right: 1px solid var(--line);
+  }
+  .folded .sidebar {
+    width: var(--rail-width);
+  }
+  .brand,
+  .brand span,
+  .icon,
+  :where(.sidebar) nav a,
+  .bottom a,
+  .bar,
+  .pageActions,
+  .end,
+  .tools,
+  .sectionHead,
+  .filters,
+  .auto,
+  .metric > div,
+  .nodes > div,
+  .legend,
+  .legend button,
+  .identity,
+  .person,
+  .progress,
+  .tile,
+  .avatar,
+  .status,
+  .badge {
+    display: flex;
+    align-items: center;
+  }
+  .brand {
+    min-height: var(--header-height);
+    gap: var(--space-2);
+    font: var(--font-title-card);
+    padding-left: var(--space-2);
+  }
+  .brand span,
+  .tile,
+  .icon,
+  .avatar {
+    justify-content: center;
+  }
+  .brand span,
+  .tile {
+    width: 2.125rem;
+    height: 2.125rem;
+    border-radius: var(--radius-sm);
+    flex: none;
+  }
+  .brand span {
+    background: var(--accent);
+    color: var(--color-onAccent);
+    box-shadow: 0 3px 8px var(--selected);
+  }
+  .icon {
+    min-width: var(--control);
+    height: var(--control);
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+  }
+  .brand .icon {
+    margin-left: auto;
+  }
+  .folded .brand,
+  .folded .sidebar :is(nav a, .bottom a) {
+    padding: 0;
+    justify-content: center;
+  }
+  .folded .icon {
+    margin: 0;
+  }
+  :where(.sidebar) nav {
+    gap: var(--space-1);
+    overflow: auto;
+    flex: 1;
+    padding: var(--space-1);
+  }
+  :where(.sidebar) nav a,
+  .bottom a {
+    min-height: max(var(--control), var(--control-height));
+    padding: var(--space-2) var(--space-3);
+    gap: var(--space-2);
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+    width: 100%;
+  }
+  .icon:hover,
+  :where(.sidebar) nav a:hover,
+  .bottom a:hover {
+    background: var(--color-interaction-hover);
+  }
+  :where(.sidebar) nav a.active,
+  .bottom a.active {
+    background: var(--selected);
+    color: var(--link);
+    font-weight: var(--title-card-weight);
+  }
+  .folded .sidebar a.active {
+    box-shadow: inset 3px 0 var(--accent);
+  }
+  .bottom {
+    padding: var(--space-3) var(--space-1);
+    border-top: 1px solid var(--line);
+  }
+  .workspace {
+    flex: 1;
+    container: workspace / inline-size;
+  }
+  .bar,
+  .card {
+    background: var(--card-bg);
+    box-shadow: var(--shadow);
+    border-radius: var(--radius-md);
+    border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  }
+  .bar {
+    margin: var(--space-4) var(--edge) 0;
+    min-height: var(--header-height);
+    padding: var(--space-1) var(--edge);
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    background: var(--header-bg);
+  }
+  .badge {
+    background: var(--soft);
+    color: var(--muted);
+    border-radius: var(--radius-sm);
+    padding: var(--space-1) var(--space-2);
+    white-space: nowrap;
+  }
+  .pageActions,
+  .end,
+  .tools,
+  .auto,
+  .filters {
+    gap: var(--gap);
+    flex-wrap: wrap;
+  }
+  .pageActions,
+  .total,
+  .tools {
+    margin-left: auto;
+  }
+  .pageActions:empty {
+    display: none;
+  }
+  .auto {
+    font: var(--font-text-control);
+    gap: var(--space-2);
+  }
+  main {
+    flex: 1;
+    overflow: auto;
+    padding: var(--unit) var(--edge);
+    outline-offset: -3px;
+  }
+  .card {
+    min-width: 0;
+    padding: var(--unit);
+    container-type: inline-size;
+  }
+  .end {
+    margin-top: var(--space-4);
+    justify-content: flex-end;
+  }
+  .filters {
+    margin-bottom: var(--unit);
+  }
+  .filters .ant-select {
+    width: 10rem;
+  }
+  .total {
+    font: var(--font-text-meta);
+  }
+  :where(.dtScroll) table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    text-align: left;
+  }
+  :where(.dtScroll) th,
+  :where(.dtScroll) td {
+    padding: var(--space-2) var(--space-3);
+    overflow-wrap: anywhere;
+  }
+  :where(.dtScroll) th {
+    background: var(--soft);
+    font: var(--font-text-control);
+    color: var(--muted);
+    height: var(--control);
+  }
+  :where(.dtScroll) th:first-child {
+    border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+    width: 30%;
+  }
+  :where(.dtScroll) th:last-child,
+  :where(.dtScroll) td:last-child {
+    text-align: right;
+  }
+  :where(.dtScroll) th:last-child {
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+  :where(.dtScroll) th button,
+  .link,
+  .legend button {
+    min-height: var(--target-min);
+    min-width: var(--target-min);
+  }
+  :where(.dtScroll) td {
+    border-bottom: 1px solid var(--line);
+    height: var(--row);
+  }
+  :where(.dtScroll) tr:hover td {
+    background: color-mix(in srgb, var(--soft) 52%, transparent);
+  }
+  .identity {
+    font-weight: var(--text-control-weight);
+    gap: var(--space-3);
+  }
+  .identity small {
+    display: block;
+    font-weight: var(--text-body-weight);
+  }
+  .identity .tile {
+    color: var(--record-symbol);
+    background: var(--record-icon-bg);
+  }
+  .metrics .tile {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  .tile.blue {
+    color: var(--tile-blue);
+  }
+  .tile.purple {
+    color: var(--tile-purple);
+  }
+  .tile.teal {
+    color: var(--tile-teal);
+  }
+  .tile.orange {
+    color: var(--tile-orange);
+  }
+  .avatar {
+    color: var(--muted);
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    border-radius: 50%;
+    height: 26px;
+    width: 26px;
+    font: var(--font-text-meta);
+    font-weight: var(--title-card-weight);
+    flex: none;
+  }
+  .person,
+  .progress {
+    gap: var(--space-2);
+  }
+  .progress {
+    font: var(--font-text-body);
+    font-variant-numeric: tabular-nums;
+  }
+  .progress span,
+  .progress i {
+    display: block;
+    height: 6px;
+    border-radius: var(--radius-pill);
+  }
+  .progress span {
+    width: clamp(60px, 7vw, 108px);
+    background: var(--line);
+  }
+  .progress i {
+    background: var(--record-tone);
+  }
+  .status {
+    color: var(--badge-fg);
+    background: var(--badge-bg);
+    width: max-content;
+    gap: var(--space-1);
+    border-radius: var(--radius-pill);
+    padding: 0 var(--space-2);
+    min-height: var(--space-6);
+    font: var(--font-text-meta);
+  }
+  .status::before,
+  .legend i {
+    content: '';
+    height: 6px;
+    width: 6px;
+    border-radius: 50%;
+    background: var(--badge-fg, currentColor);
+  }
+  [data-dark='true'] & .status {
+    color: color-mix(in srgb, var(--badge-fg) 76%, var(--muted));
+    background: color-mix(in srgb, var(--badge-bg) 38%, var(--color-surface));
+  }
+  .status.success {
+    --badge-fg: var(--status-success);
+    --badge-bg: var(--status-success-bg);
+  }
+  .status.info {
+    --badge-fg: var(--status-info);
+    --badge-bg: var(--status-info-bg);
+  }
+  .status.warning {
+    --badge-fg: var(--status-warning);
+    --badge-bg: var(--status-warning-bg);
+  }
+  .status.neutral {
+    --badge-fg: var(--status-neutral);
+    --badge-bg: var(--status-neutral-bg);
+  }
+  .status.error {
+    --badge-fg: var(--status-error);
+    --badge-bg: var(--status-error-bg);
+  }
+  .link {
+    font-weight: var(--text-control-weight);
+    color: var(--link);
+  }
+  .link:hover {
+    text-decoration: underline;
+  }
+  .ant-pagination {
+    margin-top: var(--space-4);
+  }
+  dl > div {
+    display: grid;
+    gap: var(--space-3);
+    grid-template-columns: 5rem 1fr;
+    padding: var(--space-4) 0;
+    border-bottom: 1px solid var(--line);
+    align-items: center;
+    overflow-wrap: anywhere;
+  }
+  .stack,
+  .metrics {
+    gap: var(--unit);
+  }
+  .metrics,
+  .nodes {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .metric {
+    gap: var(--space-4);
+  }
+  .metric > div {
+    gap: var(--space-2);
+    color: var(--muted);
+  }
+  .metric > div + div {
+    justify-content: space-between;
+  }
+  .metric strong {
+    font: var(--font-number-metric);
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text);
+  }
+  .metric small {
+    font: var(--font-text-meta);
+    margin-left: var(--space-1);
+  }
+  .spark {
+    width: min(7rem, 38cqw);
+    height: 32px;
+  }
+  .sectionHead,
+  .legend {
+    gap: var(--space-3);
+    flex-wrap: wrap;
+  }
+  .legend {
+    margin: var(--space-3) 0;
+    gap: var(--space-6);
+  }
+  .legend button {
+    gap: var(--space-2);
+    color: var(--muted);
+    font: var(--font-text-control);
+  }
+  .legend i {
+    width: 16px;
+    height: 3px;
+    border-radius: var(--radius-pill);
+  }
+  .legend [aria-pressed='false'] {
+    opacity: 0.55;
+    text-decoration: line-through;
+  }
+  .plot {
+    height: 320px;
+    position: relative;
+  }
+  .plot text {
+    fill: var(--muted);
+    font: var(--font-text-meta);
+  }
+  .wide {
+    container-type: inline-size;
+    max-height: calc(100dvh - 120px);
+    overflow: auto;
+  }
+  .wide .plot {
+    height: max(240px, 100dvh - 300px);
+  }
+  .tip {
+    position: absolute;
+    top: 18px;
+    pointer-events: none;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface-elevated);
+    padding: var(--space-3);
+    box-shadow: var(--shadow);
+    font: var(--font-text-meta);
+  }
+  .nodes {
+    gap: var(--space-3);
+    margin-top: var(--space-4);
+  }
+  .nodes > div {
+    gap: var(--space-2);
+    background: var(--soft);
+    flex-wrap: wrap;
+    padding: var(--space-4);
+    border-radius: var(--radius-md);
+  }
+  .nodes .status {
+    margin-left: auto;
+  }
+  @container (width < 1040px) {
+    .nodes {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @container workspace (width < 980px) {
+    .metrics {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @container (width < 820px) {
+    :where(.dtScroll) table,
+    :where(.dtScroll) tbody {
+      display: block;
+    }
+    :where(.dtScroll) thead {
+      display: flex;
+      justify-content: flex-end;
+    }
+    :where(.dtScroll) th {
+      display: none;
+    }
+    :where(.dtScroll) th[aria-sort] {
+      display: block;
+      background: none;
+      padding: 0;
+    }
+    :where(.dtScroll) tr {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: var(--space-2);
+      border-top: 1px solid var(--line);
+      padding: var(--space-4) 0;
+      align-items: center;
+    }
+    :where(.dtScroll) thead tr {
+      display: block;
+      padding: 0;
+      border: 0;
+    }
+    :where(.dtScroll) td {
+      display: flex;
+      height: auto;
+      align-items: center;
+      border: 0;
+      gap: var(--space-2);
+      padding: 0;
+      flex-wrap: wrap;
+    }
+    :where(.dtScroll) td:first-child {
+      grid-column: 1;
+      grid-row: 1;
+      font-weight: var(--title-card-weight);
+      min-width: 0;
+    }
+    :where(.dtScroll) td:last-child {
+      grid-column: 2;
+      grid-row: 1;
+    }
+    .identity {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    :where(.dtScroll) td:nth-last-child(2) {
+      color: var(--muted);
+      font: var(--font-text-meta);
+    }
+    :where(.dtScroll) td:last-child {
+      justify-content: flex-end;
+    }
+    :where(.dtScroll) td:not(:first-child, :last-child):before {
+      content: attr(data-label);
+      font: var(--font-text-meta);
+      color: var(--muted);
+    }
+    :where(.dtScroll) tr:hover td {
+      background: none;
+    }
+  }
+  @container (width < 640px) {
+    .plot {
+      height: 240px;
+    }
+    .nodes {
+      grid-template-columns: 1fr;
+    }
+    .tools {
+      margin-left: 0;
+      gap: var(--space-2);
+    }
+  }
+  @container (width < 305px) {
+    :where(.dtScroll) tr {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    :where(.dtScroll) td:not(:first-child, :last-child) {
+      grid-column: 1/-1;
+    }
+    .tools {
+      display: grid;
+      grid-template-columns: auto auto;
+    }
+  }
+  @container workspace (width < 680px) {
+    .bar {
+      gap: var(--space-2);
+      padding: var(--space-2);
+      margin-top: var(--space-3);
+    }
+    .bar, main {
+      --edge: var(--space-4);
+    }
+    .pageActions:has(.auto) {
+      width: 100%;
+      justify-content: space-between;
+    }
+
+    .metric strong {
+      font: var(--font-title-section);
+      font-variant-numeric: tabular-nums;
+    }
+    .metric > div {
+      font: var(--font-text-body);
+      gap: var(--space-2);
+      flex-wrap: wrap;
+    }
+    .tile {
+      width: 28px;
+      height: 28px;
+    }
+    .spark {
+      height: 22px;
+      width: 30cqw;
+    }
+    .filters .ant-select {
+      width: 8rem;
+    }
+    .filters {
+      gap: var(--space-2);
+      margin-bottom: var(--space-2);
+    }
+    .badge {
+      padding: var(--space-1) var(--space-1);
+    }
+    main {
+      padding-top: var(--space-3);
+    }
+  }
+  @container workspace (width < 360px) {
+    .metrics {
+      grid-template-columns: 1fr;
+    }
+    .bar {
+      max-height: 38dvh;
+      overflow: auto;
+    }
+    .pageActions:has(.auto) {
+      gap: var(--space-2);
+    }
+    .timestamp {
+      order: 3;
+      width: 100%;
+      text-align: right;
+    }
+    .filters .total {
+      margin-left: 0;
+    }
+    .filters .ant-select {
+      width: 7rem;
+    }
+  }
+  @container workspace (width < 18em) {
+    .bar,
+    main {
+      --edge: var(--space-2);
+    }
+    .card.list {
+      padding: var(--space-2);
+    }
+  }
+  /* A scaled control can exceed Ant's fixed header height and move outside the dialog. */
+  .ant-modal .ant-modal-close {
+    inset-inline-end: var(--space-1);
+    top: var(--space-1);
+  }
+  .ant-modal .ant-modal-header {
+    padding-inline-end: var(--control);
+  }
+  @media (pointer: coarse) {
+    .auto,
+    .chartToggle,
+    .crumbTrail a,
+    .crumbTrail button,
+    .dtOpen,
+    .modes label,
+    .ant-drawer-close,
+    .ant-modal .ant-modal-close {
+      min-width: var(--touch-height);
+      min-height: var(--touch-height);
+    }
+    .ant-drawer-close {
+      flex-shrink: 0;
+    }
+    .link,
+    :where(.dtScroll) th button,
+    .legend button {
+      min-height: var(--touch-height);
+      min-width: var(--touch-height);
+    }
+  }
+  @media (prefers-contrast: more), (forced-colors: active) {
+    :where(.sidebar) nav a.active,
+    .options label:has(:checked) {
+      outline: 2px solid currentColor;
+    }
+  }
+  .cardHeading {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--gap);
+    margin-bottom: var(--unit);
+  }
+  .sidebar nav a[data-development] {
+    margin-top: var(--space-6);
+    position: relative;
+  }
+  .sidebar nav a[data-development]::after {
+    content: '';
+    position: absolute;
+    inset: -13px 6px auto;
+    height: 1px;
+    background: var(--line);
+  }
+
+  .ant-form-item .ant-form-item-label > label,
+  .ant-btn,
+  .sections a,
+  .modes label {
+    font: var(--font-text-control);
+  }
+  .ant-form-item .ant-form-item-explain,
+  .ant-form-item .ant-form-item-extra {
+    font: var(--font-text-meta);
+  }
+}

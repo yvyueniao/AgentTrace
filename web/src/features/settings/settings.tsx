@@ -1,0 +1,328 @@
+import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react'
+import { useOutletContext, useSearchParams } from 'react-router'
+import { Button, Modal, Select, Switch } from '../../components/primitives/ui'
+import { pageSizes } from '../../components/patterns/list-query'
+import { Activity, Check, FolderKanban, Layers3, RotateCcw, Users } from 'lucide-react'
+import { navigationTheme as tokens } from '../../theme/navigation.generated'
+import { background, densities, initial, modes, useMedia } from '../../theme/appearance'
+import type { PreferencesState } from '../../theme/appearance'
+import { PageActions } from '../../layouts/actions'
+import './settings.css'
+
+function Group({
+  title,
+  reset,
+  children,
+  ref,
+}: {
+  ref?: Ref<HTMLElement>
+  title: string
+  reset: () => void
+  children: ReactNode
+}) {
+  return (
+    <section className="settingGroup" ref={ref} aria-label={title}>
+      <div className="groupHeading">
+        <h2>{title}</h2>
+        <Button type="text" icon={<RotateCcw size={14} />} aria-label={'重置' + title} onClick={reset}>
+          重置
+        </Button>
+      </div>
+      {children}
+    </section>
+  )
+}
+
+function Preview({ state }: { state: PreferencesState }) {
+  const { value: p, index } = state
+  const skin = tokens.skins.find((s) => s.id === p.skin)!
+  const accent = tokens.accents.find((a) => a.id === p.accent)!
+  return (
+    <figure className="livePreview">
+      <figcaption>实时预览</figcaption>
+      <div className={'liveCanvas' + (p.folded ? ' miniFolded' : '')} aria-hidden="true">
+        <div className="miniSidebar">
+          <strong>
+            <Layers3 size={14} />
+            <span>工作台</span>
+          </strong>
+          <div>
+            <FolderKanban size={14} />
+            <span>导航一</span>
+          </div>
+          <div>
+            <Activity size={14} />
+            <span>导航二</span>
+          </div>
+          <div>
+            <Users size={14} />
+            <span>导航三</span>
+          </div>
+        </div>
+        <div className="miniBody">
+          <div className="miniHeader">
+            页面标题 <span>操作</span>
+          </div>
+          <div className="miniCard">
+            {['条目一', '条目二', '条目三'].map((name, i) => (
+              <div key={name}>
+                {name}
+                <i>
+                  <b style={{ width: [78, 52, 36][i] + '%' }} />
+                </i>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      <p>
+        {skin.name} · {p.skin === 'default' ? 0 : p.strength}% · {accent.name} · {index ? '深色' : '浅色'} · {p.density}
+      </p>
+    </figure>
+  )
+}
+
+export function SettingsPage() {
+  const { state } = useOutletContext<{ state: PreferencesState }>()
+  const { value: p, change, index, failed } = state
+  const [params] = useSearchParams()
+  const [confirmReset, askReset] = useState(false)
+  const narrow = useMedia('(max-width: 479px)')
+  const layoutRef = useRef<HTMLDivElement>(null)
+  const generalRef = useRef<HTMLElement>(null)
+  const section = params.get('section')
+  useEffect(() => {
+    if (section === 'layout') layoutRef.current?.scrollIntoView({ block: 'start' })
+    if (section === 'general') generalRef.current?.scrollIntoView({ block: 'start' })
+  }, [section])
+  const neutral = p.skin === 'default'
+  function option(field: 'mode' | 'skin' | 'density' | 'accent', id: string, name: string, children?: ReactNode) {
+    return (
+      <label key={id}>
+        <input
+          type="radio"
+          name={field}
+          aria-label={name}
+          checked={p[field] === id}
+          onChange={() => change({ [field]: id })}
+        />
+        {children}
+        <span>{name}</span>
+      </label>
+    )
+  }
+  const resetButton = (
+    <Button className="resetInterface" icon={<RotateCcw size={16} />} onClick={() => askReset(true)}>
+      恢复默认设置
+    </Button>
+  )
+  return (
+    <div className="settingsPage">
+      {!narrow && <PageActions>{resetButton}</PageActions>}
+      <section className="card options" aria-label="界面设置">
+        <div className="preferences">
+          <div className="fields">
+            <Group
+              title="主题与颜色"
+              reset={() =>
+                change({
+                  skin: initial.skin,
+                  strength: initial.strength,
+                  accent: initial.accent,
+                  mode: initial.mode,
+                })
+              }
+            >
+              <fieldset>
+                <legend>背景主题</legend>
+                <div className="choices skins">
+                  {tokens.skins.map((s) =>
+                    option(
+                      'skin',
+                      s.id,
+                      s.name,
+                      <span
+                        className="swatch"
+                        style={{
+                          background: background(s.id, index),
+                          backgroundColor: 'var(--color-canvas)',
+                        }}
+                      >
+                        {p.skin === s.id && <Check size={18} />}
+                      </span>,
+                    ),
+                  )}
+                </div>
+              </fieldset>
+              <label className="strength">
+                背景强度 <output>{neutral ? 0 : p.strength}%</output>
+                <input
+                  aria-label="背景强度"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="25"
+                  disabled={neutral}
+                  value={neutral ? 0 : p.strength}
+                  onChange={(e) => change({ strength: +e.target.value })}
+                />
+              </label>
+              <fieldset>
+                <legend>交互主色</legend>
+                <div className="choices accents">
+                  {tokens.accents.map((a) =>
+                    option(
+                      'accent',
+                      a.id,
+                      a.name,
+                      <span className="colorDot" style={{ background: a.colors[index][0] }}>
+                        {p.accent === a.id && <Check size={17} />}
+                      </span>,
+                    ),
+                  )}
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend>明暗模式</legend>
+                <div className="modes">{modes.map((name) => option('mode', name, name))}</div>
+              </fieldset>
+            </Group>
+            <div ref={layoutRef} className="layoutGroup">
+              <Group title="布局与导航" reset={() => change({ density: initial.density, folded: initial.folded })}>
+                <fieldset>
+                  <legend>界面密度</legend>
+                  <div className="choices densityChoices">
+                    {densities.map((name, i) =>
+                      option(
+                        'density',
+                        name,
+                        name,
+                        <span className="lines" style={{ gap: 'var(--space-' + (i + 1) + ')' }}>
+                          <i />
+                          <i />
+                          <i />
+                        </span>,
+                      ),
+                    )}
+                  </div>
+                </fieldset>
+                <div className="foldChoice">
+                  <div>
+                    <label htmlFor="fold">折叠左侧导航</label>
+                    <p>仅影响桌面端，与侧栏顶部的折叠按钮同步。</p>
+                  </div>
+                  <Switch
+                    id="fold"
+                    aria-label="折叠左侧导航"
+                    checked={p.folded}
+                    onChange={(folded) => change({ folded })}
+                  />
+                </div>
+              </Group>
+            </div>
+            <Group
+              title="视觉效果"
+              reset={() =>
+                change({
+                  reduceMotion: initial.reduceMotion,
+                  reduceTransparency: initial.reduceTransparency,
+                })
+              }
+            >
+              {(
+                [
+                  ['reduceMotion', '减少动效', state.systemMotion, '关闭界面切换和控件过渡动画。'],
+                  ['reduceTransparency', '减少透明效果', state.systemTransparency, '侧栏使用实色背景，关闭背景模糊。'],
+                ] as const
+              ).map(([key, label, system, hint]) => (
+                <div className="foldChoice" key={key}>
+                  <div>
+                    <label htmlFor={key}>{label}</label>
+                    <p id={key + 'Hint'}>{system ? '系统已开启，优先使用系统设置。' : hint}</p>
+                  </div>
+                  <Switch
+                    id={key}
+                    aria-label={label}
+                    aria-describedby={key + 'Hint'}
+                    checked={system || p[key]}
+                    disabled={system}
+                    onChange={(enabled) => change({ [key]: enabled })}
+                  />
+                </div>
+              ))}
+            </Group>
+            <Group
+              ref={generalRef}
+              title="通用偏好"
+              reset={() => change({ startup: initial.startup, pageSize: initial.pageSize })}
+            >
+              <div className="foldChoice generalChoice">
+                <div>
+                  <label htmlFor="startup">启动时打开</label>
+                  <p id="startupHint">
+                    {p.startup === 'last'
+                      ? '只记住业务页面，不保留筛选条件和详情。'
+                      : '从工作台首页进入时生效，已有链接直接打开对应页面。'}
+                  </p>
+                </div>
+                <Select
+                  id="startup"
+                  aria-label="启动时打开"
+                  aria-describedby="startupHint"
+                  value={p.startup}
+                  onChange={(startup) => change({ startup })}
+                  options={[
+                    { value: 'default', label: '系统默认首页' },
+                    { value: 'last', label: '上次访问的页面' },
+                    {
+                      label: '指定页面',
+                      options: state.startPages.map((page) => ({ value: page.path, label: page.title })),
+                    },
+                  ]}
+                />
+              </div>
+              <div className="foldChoice generalChoice">
+                <div>
+                  <label htmlFor="pageSize">默认分页条数</label>
+                  <p id="pageSizeHint">在列表中临时调整条数，不会改变此设置。</p>
+                </div>
+                <Select
+                  id="pageSize"
+                  aria-label="默认分页条数"
+                  aria-describedby="pageSizeHint"
+                  value={p.pageSize}
+                  onChange={(pageSize) => change({ pageSize })}
+                  options={pageSizes.map((value) => ({ value, label: value + ' 条/页' }))}
+                />
+              </div>
+            </Group>
+          </div>
+          <Preview state={state} />
+        </div>
+        <footer>
+          <p role="status">
+            {failed
+              ? '当前浏览器无法保存，本次访问仍可使用。'
+              : '修改自动保存在当前浏览器。主题色不影响业务状态和图表配色。'}
+          </p>
+          {narrow && resetButton}
+        </footer>
+      </section>
+      <Modal
+        interaction="confirm"
+        centered
+        open={confirmReset}
+        title="恢复全部默认设置？"
+        okText="确认恢复"
+        cancelText="取消"
+        onCancel={() => askReset(false)}
+        onOk={() => {
+          change(initial)
+          askReset(false)
+        }}
+      >
+        <p>主题、布局、视觉效果和通用偏好将恢复默认值。表格列设置和图表偏好会保留。</p>
+      </Modal>
+    </div>
+  )
+}

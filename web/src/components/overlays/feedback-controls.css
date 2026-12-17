@@ -1,0 +1,39 @@
+:where([data-astra-document]) {
+  .toastContent {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-3);
+    vertical-align: middle;
+    max-width: calc(100vw - 100px);
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .toastContent button {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    width: var(--target-min);
+    height: var(--target-min);
+    justify-content: center;
+    color: var(--muted);
+    border-radius: var(--radius-sm);
+  }
+  .toastContent button:hover {
+    background: var(--soft);
+  }
+  .inlineError {
+    color: var(--status-error);
+  }
+  .emptyState {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .emptyState > svg,
+  .emptyState p {
+    color: var(--muted);
+  }
+}
