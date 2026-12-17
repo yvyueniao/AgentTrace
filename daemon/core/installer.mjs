@@ -380,13 +380,28 @@ async function allocatePort(ctx, preferred) {
 
 // ---------------------------------------------------------------- preflight
 
+function isAllowedGitUrl(url) {
+  if (/^https?:\/\//i.test(url)) return true
+  if (/^git@[^:]+:/i.test(url)) return true
+  if (/^[a-z]:[\\/]/i.test(url)) return true
+  if (url.startsWith('/') || url.startsWith('\\') || url.startsWith('./') || url.startsWith('../')) return true
+  // Any other scheme (ext::, file://, ssh://, ...) and anything that could be read as a git option is refused.
+  if (url.includes('://') || url.includes('::')) return false
+  if (url.startsWith('-')) return false
+  return true
+}
+
 function normalizeSource(source) {
   if (!source || typeof source !== 'object') throw new AppError('INVALID_SOURCE', 'source 必须是 { kind, path | url }', 400)
   const kind = source.kind
   if (!['local', 'zip', 'git'].includes(kind)) throw new AppError('INVALID_SOURCE', 'source.kind 只能是 local / zip / git', 400)
   if (kind === 'git') {
     if (typeof source.url !== 'string' || source.url.trim() === '') throw new AppError('INVALID_SOURCE', 'git 来源必须给 url', 400)
-    return { kind, url: source.url.trim(), ref: typeof source.ref === 'string' ? source.ref.trim() : null }
+    const url = source.url.trim()
+    if (!isAllowedGitUrl(url)) {
+      throw new AppError('INVALID_SOURCE', 'git 来源只允许 https://、http://、git@ 或本地仓库路径，已拒绝非常规协议', 400)
+    }
+    return { kind, url, ref: typeof source.ref === 'string' ? source.ref.trim() : null }
   }
   if (typeof source.path !== 'string' || source.path.trim() === '') throw new AppError('INVALID_SOURCE', `${kind} 来源必须给 path`, 400)
   const resolved = path.resolve(source.path.trim())
@@ -529,8 +544,10 @@ function isPythonProject(appDir) {
 
 async function initEnvironment(ctx, id, type, appDir) {
   if (!['web_service', 'script'].includes(type)) return { kind: 'none' }
-  if (!isPythonProject(appDir)) {
-    return fs.existsSync(path.join(appDir, 'package.json'))
+  // A downloaded archive often wraps everything in one folder, so look at the content root.
+  const root = resolveContentRoot(appDir)
+  if (!isPythonProject(root)) {
+    return fs.existsSync(path.join(root, 'package.json'))
       ? { kind: 'node', note: 'Node 依赖由 install_deps 安装' }
       : { kind: 'none' }
   }
@@ -609,22 +626,24 @@ export async function scaffold(ctx, input = {}) {
 
 function detectDependencyPlans(appDir, session) {
   const plans = []
+  // Dependencies live in the content root, which may be one folder below app/ for downloaded archives.
+  const root = resolveContentRoot(appDir)
   const venvPython = session?.envInit?.kind === 'python-venv' ? path.join(path.dirname(appDir), 'env', '.venv', 'Scripts', 'python.exe') : null
-  if (fs.existsSync(path.join(appDir, 'package.json'))) {
+  if (fs.existsSync(path.join(root, 'package.json'))) {
     plans.push({
       kind: 'npm',
       command: 'cmd.exe',
       args: ['/d', '/s', '/c', 'npm install --no-audit --no-fund'],
-      cwd: appDir,
+      cwd: root,
     })
   }
-  if (fs.existsSync(path.join(appDir, 'requirements.txt'))) {
+  if (fs.existsSync(path.join(root, 'requirements.txt'))) {
     plans.push({
       kind: 'pip',
       // A venv python is an absolute path inside the cage; otherwise fall back to the global interpreter.
       command: venvPython ?? 'python',
       args: ['-m', 'pip', 'install', '-r', 'requirements.txt'],
-      cwd: appDir,
+      cwd: root,
     })
   }
   return plans
@@ -676,35 +695,45 @@ export async function installDeps(ctx, input = {}) {
 // ---------------------------------------------------------------- finalize
 
 function resolveContentRoot(appDir) {
-  const entries = fs.readdirSync(appDir, { withFileTypes: true }).filter((entry) => !SKIP_DIRS.has(entry.name))
-  if (entries.length === 1 && entries[0].isDirectory()) return path.join(appDir, entries[0].name)
+  let entries
+  try {
+    entries = fs.readdirSync(appDir, { withFileTypes: true })
+  } catch {
+    return appDir
+  }
+  const visible = entries.filter((entry) => !SKIP_DIRS.has(entry.name))
+  if (visible.length === 1 && visible[0].isDirectory()) return path.join(appDir, visible[0].name)
   return appDir
 }
 
 function detectLaunch(appDir, session) {
+  const cage = path.dirname(appDir)
   const root = resolveContentRoot(appDir)
-  const rel = (target) => path.relative(appDir, target)
+  // static.dir, launch.command and launch.cwd are resolved against the cage (app/... or env/...),
+  // while launch.args are handed to the process as is and therefore relative to launch.cwd.
+  const cageRel = (target) => path.relative(cage, target)
+  const argRel = (target) => path.relative(root, target)
+  const cwd = cageRel(root) || 'app'
   const python = session.envInit?.kind === 'python-venv' ? 'env/.venv/Scripts/python.exe' : 'python'
   if (session.type === 'static_web') {
     const index = findFile(root, (full, name) => name.toLowerCase() === 'index.html')
     if (!index) throw new AppError('CANNOT_DETECT_ENTRY', '未找到 index.html，无法作为静态网页托管', 422)
-    const dir = path.dirname(index)
-    return { static: { dir: rel(dir) || 'app', index: path.basename(index) } }
+    return { static: { dir: cageRel(path.dirname(index)) || 'app', index: path.basename(index) } }
   }
   if (session.type === 'portable_exe') {
     const exe = findFile(root, (full, name) => name.toLowerCase().endsWith('.exe'))
     if (!exe) throw new AppError('CANNOT_DETECT_ENTRY', '未找到 .exe 文件，无法作为绿色程序托管', 422)
-    return { launch: { command: rel(exe), args: [], cwd: 'app' } }
+    return { launch: { command: cageRel(exe), args: [], cwd } }
   }
   if (session.type === 'script') {
     const py = firstExisting(root, ['main.py', 'script.py', 'run.py'])
-    if (py) return { launch: { command: python, args: [rel(path.join(root, py))], cwd: 'app' } }
+    if (py) return { launch: { command: python, args: [argRel(path.join(root, py))], cwd } }
     const js = firstExisting(root, ['main.js', 'index.js', 'script.js'])
-    if (js) return { launch: { command: 'node', args: [rel(path.join(root, js))], cwd: 'app' } }
+    if (js) return { launch: { command: 'node', args: [argRel(path.join(root, js))], cwd } }
     const ps1 = firstExisting(root, ['main.ps1', 'run.ps1', 'script.ps1'])
     if (ps1) {
       return {
-        launch: { command: 'powershell.exe', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', rel(path.join(root, ps1))], cwd: 'app' },
+        launch: { command: 'powershell.exe', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', argRel(path.join(root, ps1))], cwd },
       }
     }
     throw new AppError('CANNOT_DETECT_ENTRY', '未找到可运行的脚本入口（main.py / main.js / main.ps1 等）', 422)
@@ -717,14 +746,14 @@ function detectLaunch(appDir, session) {
     )
     if (entry) {
       return {
-        launch: { command: 'node', args: [rel(path.join(root, entry))], cwd: 'app', env: { PORT: String(session.port) } },
+        launch: { command: 'node', args: [argRel(path.join(root, entry))], cwd, env: { PORT: String(session.port) } },
         port: session.port,
         openPath: '/',
       }
     }
     if (pkg.scripts?.start) {
       return {
-        launch: { command: 'cmd.exe', args: ['/d', '/s', '/c', 'npm start'], cwd: 'app', env: { PORT: String(session.port) } },
+        launch: { command: 'cmd.exe', args: ['/d', '/s', '/c', 'npm start'], cwd, env: { PORT: String(session.port) } },
         port: session.port,
         openPath: '/',
       }
@@ -739,15 +768,15 @@ function detectLaunch(appDir, session) {
       return {
         launch: {
           command: python,
-          args: ['-m', 'streamlit', 'run', rel(path.join(root, py)), '--server.port', String(session.port), '--server.headless', 'true'],
-          cwd: 'app',
+          args: ['-m', 'streamlit', 'run', argRel(path.join(root, py)), '--server.port', String(session.port), '--server.headless', 'true'],
+          cwd,
         },
         port: session.port,
         openPath: '/',
       }
     }
     return {
-      launch: { command: python, args: [rel(path.join(root, py))], cwd: 'app', env: { PORT: String(session.port) } },
+      launch: { command: python, args: [argRel(path.join(root, py))], cwd, env: { PORT: String(session.port) } },
       port: session.port,
       openPath: '/',
     }
@@ -833,16 +862,20 @@ export async function finalize(ctx, input = {}) {
   try {
     const detected = detectLaunch(appDir, session)
     const overrides = input.manifest && typeof input.manifest === 'object' ? input.manifest : {}
+    // An override may refine a single field (for example only launch.args) without losing detection.
+    const merged = { ...detected, ...overrides }
+    if (detected.launch && overrides.launch) merged.launch = { ...detected.launch, ...overrides.launch }
+    if (detected.static && overrides.static) merged.static = { ...detected.static, ...overrides.static }
     app = ctx.registry.create({
-      id,
-      name: session.name,
-      type: session.type,
-      ...detected,
       envKeyNames: input.envKeyNames ?? [],
       dataPaths: input.dataPaths ?? [],
       outputPaths: input.outputPaths ?? [],
       externalPaths: input.externalPaths ?? [],
-      ...overrides,
+      ...merged,
+      // Identity is decided by the session, never by an override.
+      id,
+      name: session.name,
+      type: session.type,
     })
     const verification = await verify(ctx, app, Number(input.verifyTimeoutMs ?? 30000))
     if (!verification.ok) {

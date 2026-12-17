@@ -22,6 +22,9 @@ let sources = ''
 let desktop = ''
 let daemon = null
 
+// Manifest paths use native separators on Windows; compare them in a separator agnostic way.
+const norm = (value) => String(value ?? '').replace(/\\/g, '/')
+
 function record(name, ok, detail = '') {
   results.push({ name, ok, detail })
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  —— ${detail}` : ''}`)
@@ -125,6 +128,11 @@ function buildSources() {
 
   // A script installed through the command line entry.
   write(path.join(sources, 'cli-script', 'main.js'), "console.log('cli-script ok')\nprocess.exit(0)\n")
+
+  // Samples wrapped in one outer folder, like a downloaded repository archive.
+  write(path.join(sources, 'nested', 'site-main', 'index.html'), '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>nested site</title></head><body><h1>nested site</h1></body></html>\n')
+  write(path.join(sources, 'nested', 'repo-main', 'server.js'), GOOD_SERVER)
+  write(path.join(sources, 'nested', 'repo-main', 'package.json'), JSON.stringify({ name: 'repo-main', version: '1.0.0', private: true, main: 'server.js' }, null, 2))
 }
 
 async function run() {
@@ -321,22 +329,97 @@ async function run() {
   // ---- 6. portable_exe verification ----
   const pingSource = path.join(sources, 'portable')
   fs.mkdirSync(pingSource, { recursive: true })
-  fs.copyFileSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'ping.exe'), path.join(pingSource, 'ping.exe'))
+  const pingExe = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'ping.exe')
+  fs.copyFileSync(pingExe, path.join(pingSource, 'ping.exe'))
   await must('POST', '/api/install/scaffold', {
     id: 'portable-ping',
     type: 'portable_exe',
     name: '绿色程序示例',
     source: { kind: 'local', path: pingSource },
   })
+  // Only the arguments are overridden: command and cwd must come from detection, relative to the cage.
   const portableFinalize = await must('POST', '/api/install/finalize', {
     id: 'portable-ping',
-    manifest: { launch: { command: 'app/ping.exe', args: ['-t', '127.0.0.1'], cwd: 'app' } },
+    manifest: { launch: { args: ['-t', '127.0.0.1'] } },
   })
+  const portableManifest = JSON.parse(fs.readFileSync(path.join(root, 'apps', 'portable-ping', 'agenttrace.app.json'), 'utf8'))
   const portableDetail = await must('GET', '/api/apps/portable-ping?fresh=1')
   record(
-    'portable_exe：进程存活验收 + 验收后已自动停止',
-    portableFinalize.verification.ok === true && portableFinalize.verification.kind === 'portable_exe' && portableDetail.status === 'stopped',
-    `验收=${portableFinalize.verification.kind} pids=${portableFinalize.verification.pids.join(',') || '子进程句柄'} 状态=${portableDetail.status}`,
+    'portable_exe：自动识别笼内 exe 路径并验活',
+    portableFinalize.verification.ok === true &&
+      portableFinalize.verification.kind === 'portable_exe' &&
+      norm(portableManifest.launch.command) === 'app/ping.exe' &&
+      norm(portableManifest.launch.cwd) === 'app' &&
+      portableDetail.status === 'stopped',
+    `command=${portableManifest.launch.command} cwd=${portableManifest.launch.cwd} 验收=${portableFinalize.verification.kind} 状态=${portableDetail.status}`,
+  )
+
+  // ---- 6b. archives that wrap everything in one outer folder ----
+  const nestedStaticZip = path.join(root, 'nested-site.zip')
+  await runPs(`Compress-Archive -Path '${path.join(sources, 'nested', 'site-main')}' -DestinationPath '${nestedStaticZip}' -Force`)
+  await must('POST', '/api/install/scaffold', {
+    id: 'nested-site',
+    type: 'static_web',
+    source: { kind: 'zip', path: nestedStaticZip },
+  })
+  const nestedStatic = await must('POST', '/api/install/finalize', { id: 'nested-site' })
+  const nestedStaticManifest = JSON.parse(fs.readFileSync(path.join(root, 'apps', 'nested-site', 'agenttrace.app.json'), 'utf8'))
+  record(
+    '嵌套目录 zip：静态页自动对准 app/<外层目录>',
+    nestedStatic.verification.ok === true && norm(nestedStaticManifest.static.dir) === 'app/site-main',
+    `static.dir=${nestedStaticManifest.static.dir} 验收=${nestedStatic.verification.kind} status=${nestedStatic.verification.status}`,
+  )
+
+  const nestedExeZip = path.join(root, 'nested-exe.zip')
+  const nestedExeDir = path.join(sources, 'nested', 'portable-main')
+  fs.mkdirSync(nestedExeDir, { recursive: true })
+  fs.copyFileSync(pingExe, path.join(nestedExeDir, 'ping.exe'))
+  await runPs(`Compress-Archive -Path '${nestedExeDir}' -DestinationPath '${nestedExeZip}' -Force`)
+  await must('POST', '/api/install/scaffold', {
+    id: 'nested-exe',
+    type: 'portable_exe',
+    source: { kind: 'zip', path: nestedExeZip },
+  })
+  const nestedExe = await must('POST', '/api/install/finalize', {
+    id: 'nested-exe',
+    manifest: { launch: { args: ['-t', '127.0.0.1'] } },
+  })
+  const nestedExeManifest = JSON.parse(fs.readFileSync(path.join(root, 'apps', 'nested-exe', 'agenttrace.app.json'), 'utf8'))
+  record(
+    '嵌套目录 zip：便携 exe 自动对准 app/<外层目录>',
+    nestedExe.verification.ok === true &&
+      norm(nestedExeManifest.launch.command) === 'app/portable-main/ping.exe' &&
+      norm(nestedExeManifest.launch.cwd) === 'app/portable-main',
+    `command=${nestedExeManifest.launch.command} cwd=${nestedExeManifest.launch.cwd} 验收=${nestedExe.verification.kind}`,
+  )
+
+  const nestedWebZip = path.join(root, 'nested-web.zip')
+  await runPs(`Compress-Archive -Path '${path.join(sources, 'nested', 'repo-main')}' -DestinationPath '${nestedWebZip}' -Force`)
+  await must('POST', '/api/install/scaffold', {
+    id: 'nested-web',
+    type: 'web_service',
+    source: { kind: 'zip', path: nestedWebZip },
+  })
+  const nestedDeps = await must('POST', '/api/install/deps', { id: 'nested-web' })
+  const nestedWeb = await must('POST', '/api/install/finalize', { id: 'nested-web' })
+  const nestedWebManifest = JSON.parse(fs.readFileSync(path.join(root, 'apps', 'nested-web', 'agenttrace.app.json'), 'utf8'))
+  record(
+    '嵌套目录 zip：依赖装在外层目录内并正常验活',
+    nestedDeps.results[0]?.ok === true &&
+      nestedDeps.results[0]?.cwd.endsWith(path.join('app', 'repo-main')) &&
+      nestedWeb.verification.ok === true &&
+      norm(nestedWebManifest.launch.cwd) === 'app/repo-main' &&
+      nestedWebManifest.launch.args[0] === 'server.js',
+    `deps.cwd=${path.relative(root, nestedDeps.results[0]?.cwd ?? '')} launch.cwd=${nestedWebManifest.launch.cwd} args=${nestedWebManifest.launch.args.join(',')} status=${nestedWeb.verification.status}`,
+  )
+
+  // ---- 6c. git source protocol whitelist ----
+  const badGit = await api('POST', '/api/install/preflight', { type: 'web_service', source: { kind: 'git', url: 'ext::sh -c whoami' } })
+  const goodGit = await api('POST', '/api/install/preflight', { type: 'web_service', source: { kind: 'git', url: 'https://github.com/example/repo.git' } })
+  record(
+    'git 来源只允许 https/http/git@/本地路径',
+    badGit.status === 400 && badGit.error?.code === 'INVALID_SOURCE' && goodGit.ok === true,
+    `ext:: → ${badGit.status} ${badGit.error?.code}；https → ${goodGit.ok ? '受理' : goodGit.error?.code}`,
   )
 
   // ---- 7. command line entry ----
