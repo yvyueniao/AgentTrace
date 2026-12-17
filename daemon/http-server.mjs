@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { AppError } from './core/errors.mjs'
+import { registerInstallerRoutes } from './core/installer.mjs'
 import { isInside, readJson, writeJsonAtomic } from './core/fsx.mjs'
 import { ensureLayout, loadConfig, MANIFEST_FILE, SERVICE_NAME, SERVICE_VERSION } from './core/paths.mjs'
 import { LogManager, logFiles, tailFile } from './core/logs.mjs'
@@ -284,8 +285,13 @@ route('PUT', '/api/config', async ({ body }) => {
   return { config: configPayload(), migrated, previousAppsDir: previous.appsDir }
 })
 
+// The installer slot is wired: the deterministic install engine owns /api/install/*.
+registerExtension('installer', {
+  register: (register) => registerInstallerRoutes(ctx, register, runPolicyGuard),
+})
+extensions.installer.register(route)
+
 // Reserved routes for the next steps.
-route('ALL', '/api/install/*', notReady('installer'))
 route('GET', '/api/events', notReady('sse'))
 route('ALL', '/api/system/logs*', notReady('systemLog'))
 

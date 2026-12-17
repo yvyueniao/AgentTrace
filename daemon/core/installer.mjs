@@ -1,0 +1,940 @@
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { AppError } from './errors.mjs'
+import { readJson } from './fsx.mjs'
+import * as lifecycle from './lifecycle.mjs'
+import { APP_TYPES } from './paths.mjs'
+import { psQuote, runPowerShell } from './powershell.mjs'
+import { killTrees, matchCageProcesses, scanSystem } from './sysprobe.mjs'
+import { sendToRecycleBin } from './uninstaller.mjs'
+
+// In memory install sessions. A cage only becomes a managed app once finalize succeeds.
+const sessions = new Map()
+
+const SCAN_EXTENSIONS = new Set([
+  '.js', '.mjs', '.cjs', '.ts', '.tsx', '.py', '.ps1', '.bat', '.cmd', '.sh',
+  '.json', '.yml', '.yaml', '.toml', '.ini', '.cfg', '.txt', '.html',
+])
+const MAX_FILE_BYTES = 512 * 1024
+const MAX_SCAN_FILES = 2000
+const SKIP_DIRS = new Set(['node_modules', '.git', '.venv', '__pycache__', 'dist', 'build'])
+
+const RULES = [
+  {
+    id: 'system-delete',
+    severity: 'red',
+    title: '删除系统或用户目录',
+    pattern: /(rmdir\s+\/s\s+\/q\s+[a-z]:\\(windows|program files|users)|remove-item[^;\n]*-recurse[^;\n]*[a-z]:\\(windows|users)|del\s+\/[fsq]{1,3}\s+[a-z]:\\|rm\s+-rf\s+(\/|~)|format\s+[a-z]:|vssadmin\s+delete\s+shadows|bcdedit)/i,
+  },
+  {
+    id: 'registry-write',
+    severity: 'red',
+    title: '修改注册表',
+    pattern: /(reg\s+(add|delete|import)\b|hkey_local_machine|new-itemproperty[^;\n]*hk(lm|cu)|set-itemproperty[^;\n]*hk(lm|cu))/i,
+  },
+  {
+    id: 'privilege-escalation',
+    severity: 'red',
+    title: '提权或新增管理员',
+    pattern: /(runas\b|start-process[^;\n]*-verb\s+runas|net\s+user\s+\S+\s+\/add|net\s+localgroup\s+administrators|set-executionpolicy\s+(bypass|unrestricted))/i,
+  },
+  {
+    id: 'download-execute',
+    severity: 'red',
+    title: '下载后直接执行',
+    pattern: /(invoke-expression|iex\s*\(|invoke-webrequest[^;\n]*\|\s*invoke-expression|downloadstring|curl[^|\n]*\|\s*(sh|bash|cmd)|powershell[^;\n]*-enc\b|certutil[^;\n]*(-urlcache|-decode)|mshta\s+https?:)/i,
+  },
+  {
+    id: 'security-tamper',
+    severity: 'red',
+    title: '关闭系统防护',
+    pattern: /(set-mppreference[^;\n]*-disablerealtimemonitoring|netsh\s+advfirewall\s+set[^;\n]*state\s+off)/i,
+  },
+  {
+    id: 'network-call',
+    severity: 'yellow',
+    title: '存在联网调用',
+    pattern: /(invoke-webrequest|invoke-restmethod|\bcurl\s|\bwget\s|fetch\(|axios|requests\.(get|post|put)|urllib|http\.client)/i,
+  },
+  {
+    id: 'outside-write',
+    severity: 'yellow',
+    title: '可能写到笼子之外的路径',
+    pattern: /(%appdata%|%userprofile%|c:\\users\\|\/etc\/|appdata\\roaming)/i,
+  },
+  {
+    id: 'child-process',
+    severity: 'yellow',
+    title: '拉起子进程或解释器',
+    pattern: /(child_process|subprocess|os\.system|start-process|cmd\.exe|powershell\.exe)/i,
+  },
+]
+
+const SECRET_READ = /(process\.env\.[A-Za-z_]*(KEY|TOKEN|SECRET|PASSWORD)|os\.environ(\.get)?[([]['"][A-Za-z_]*(KEY|TOKEN|SECRET|PASSWORD)|get-content[^;\n]*\.env)/i
+const NETWORK_SEND = /(fetch\(|axios|requests\.(post|put|get)|invoke-webrequest|invoke-restmethod|http\.client|urllib|net\.socket|webclient)/i
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function tailLines(text, count = 40) {
+  return String(text)
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== '')
+    .slice(-count)
+}
+
+function runCommand(command, args, { cwd, env = process.env, timeoutMs = 600000 } = {}) {
+  return new Promise((resolve) => {
+    const startedAt = Date.now()
+    const child = spawn(command, args, { cwd, env, windowsHide: true, shell: false })
+    const out = []
+    const err = []
+    let collected = 0
+    let timedOut = false
+    const collect = (list, chunk) => {
+      if (collected < 8 * 1024 * 1024) {
+        list.push(chunk)
+        collected += chunk.length
+      }
+    }
+    child.stdout.on('data', (chunk) => collect(out, chunk))
+    child.stderr.on('data', (chunk) => collect(err, chunk))
+    const timer = setTimeout(() => {
+      timedOut = true
+      child.kill()
+    }, timeoutMs)
+    child.on('error', (error) => {
+      clearTimeout(timer)
+      resolve({
+        code: null,
+        signal: null,
+        stdout: '',
+        stderr: error.message,
+        error: error.message,
+        timedOut,
+        durationMs: Date.now() - startedAt,
+      })
+    })
+    child.on('exit', (code, signal) => {
+      clearTimeout(timer)
+      resolve({
+        code,
+        signal,
+        stdout: Buffer.concat(out).toString('utf8'),
+        stderr: Buffer.concat(err).toString('utf8'),
+        error: null,
+        timedOut,
+        durationMs: Date.now() - startedAt,
+      })
+    })
+  })
+}
+
+// ---------------------------------------------------------------- security scan
+
+function isEnvFile(name) {
+  return /^\.env(\..+)?$/i.test(name)
+}
+
+function applyRules(file, relative, content, findings) {
+  const lines = content.split(/\r?\n/)
+  const redact = isEnvFile(path.basename(file))
+  const push = (rule, line, snippet) => {
+    findings.push({
+      severity: rule.severity,
+      rule: rule.id,
+      title: rule.title,
+      file: relative,
+      line,
+      // Never echo a line from an env file: it may hold a real secret.
+      snippet: redact ? '<已隐去，避免泄露凭据>' : snippet.slice(0, 160),
+    })
+  }
+  for (const rule of RULES) {
+    lines.forEach((text, index) => {
+      if (rule.pattern.test(text)) push(rule, index + 1, text.trim())
+    })
+  }
+  if (SECRET_READ.test(content) && NETWORK_SEND.test(content)) {
+    push({ id: 'credential-exfil', severity: 'red', title: '读取凭据并发起网络请求' }, 0, '同一文件同时读取密钥类环境变量并联网')
+  }
+}
+
+export function scanDirectory(root) {
+  const findings = []
+  let scannedFiles = 0
+  let truncated = false
+  const walk = (dir, depth) => {
+    if (depth > 6 || scannedFiles >= MAX_SCAN_FILES) {
+      truncated = true
+      return
+    }
+    let entries
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      if (SKIP_DIRS.has(entry.name)) continue
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        walk(full, depth + 1)
+        continue
+      }
+      if (!entry.isFile()) continue
+      const ext = path.extname(entry.name).toLowerCase()
+      const env = isEnvFile(entry.name)
+      if (!SCAN_EXTENSIONS.has(ext) && !env) continue
+      let stat
+      try {
+        stat = fs.statSync(full)
+      } catch {
+        continue
+      }
+      if (stat.size > MAX_FILE_BYTES) {
+        truncated = true
+        continue
+      }
+      scannedFiles += 1
+      if (scannedFiles > MAX_SCAN_FILES) {
+        truncated = true
+        return
+      }
+      let content
+      try {
+        content = fs.readFileSync(full, 'utf8')
+      } catch {
+        continue
+      }
+      const relative = path.relative(root, full)
+      applyRules(full, relative, content, findings)
+      if (env) {
+        findings.push({
+          severity: 'yellow',
+          rule: 'env-file',
+          title: '存在 .env 文件',
+          file: relative,
+          line: 0,
+          snippet: '密钥请只留在笼子本地的 .env 里，AgentTrace 不会把内容写进说明书',
+        })
+      }
+      if (path.basename(full) === 'package.json') {
+        try {
+          const pkg = JSON.parse(content)
+          const hooks = ['preinstall', 'install', 'postinstall', 'prepare'].filter((name) => pkg?.scripts?.[name])
+          if (hooks.length > 0) {
+            findings.push({
+              severity: 'yellow',
+              rule: 'lifecycle-script',
+              title: '安装时会自动执行脚本',
+              file: relative,
+              line: 0,
+              snippet: `package.json scripts: ${hooks.join(', ')}`,
+            })
+          }
+        } catch {
+          findings.push({ severity: 'yellow', rule: 'invalid-package-json', title: 'package.json 无法解析', file: relative, line: 0, snippet: '' })
+        }
+      }
+    }
+  }
+  if (fs.existsSync(root)) walk(root, 0)
+  const level = findings.some((item) => item.severity === 'red')
+    ? 'red'
+    : findings.some((item) => item.severity === 'yellow')
+      ? 'yellow'
+      : 'green'
+  return {
+    level,
+    findings: findings.slice(0, 50),
+    findingCount: findings.length,
+    scannedFiles,
+    truncated,
+    blocked: level === 'red',
+  }
+}
+
+// ---------------------------------------------------------------- environment probe
+
+function parseVersion(text) {
+  const match = /(\d+)\.(\d+)(?:\.(\d+))?/.exec(String(text))
+  if (!match) return null
+  return [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)]
+}
+
+function satisfiesMinimum(version, requirement) {
+  if (!requirement) return true
+  const need = parseVersion(requirement.replace(/^[^\d]*/, ''))
+  const have = parseVersion(version)
+  if (!need || !have) return false
+  for (let index = 0; index < 3; index += 1) {
+    if (have[index] > need[index]) return true
+    if (have[index] < need[index]) return false
+  }
+  return true
+}
+
+async function detectPython() {
+  for (const [command, args] of [
+    ['python', ['--version']],
+    ['py', ['-3', '--version']],
+  ]) {
+    const result = await runCommand(command, args, { timeoutMs: 20000 })
+    if (result.code === 0) {
+      const version = parseVersion(result.stdout || result.stderr)
+      return { available: true, command, version: version ? version.join('.') : null }
+    }
+  }
+  return { available: false, command: null, version: null }
+}
+
+function diskFree(target) {
+  let dir = target
+  while (!fs.existsSync(dir)) {
+    const parent = path.dirname(dir)
+    if (parent === dir) break
+    dir = parent
+  }
+  try {
+    const stat = fs.statfsSync(dir)
+    return { path: dir, freeBytes: stat.bavail * stat.bsize, totalBytes: stat.blocks * stat.bsize }
+  } catch {
+    return { path: dir, freeBytes: null, totalBytes: null }
+  }
+}
+
+async function detectGpu() {
+  if (process.platform !== 'win32') return { adapters: [], discrete: false, reason: '仅 Windows 可探测显卡' }
+  const script = `
+$ErrorActionPreference = 'SilentlyContinue'
+$adapters = @(Get-CimInstance Win32_VideoController | Select-Object Name, AdapterRAM)
+[pscustomobject]@{ adapters = $adapters } | ConvertTo-Json -Depth 3 -Compress
+`
+  try {
+    const raw = JSON.parse(await runPowerShell(script, { timeoutMs: 30000 }))
+    const list = Array.isArray(raw.adapters) ? raw.adapters : raw.adapters ? [raw.adapters] : []
+    const adapters = list.map((item) => ({
+      name: String(item.Name ?? '未知显卡'),
+      memoryMB: item.AdapterRAM ? Math.round(Number(item.AdapterRAM) / 1048576) : null,
+    }))
+    const discrete = adapters.some((item) => /(nvidia|geforce|quadro|rtx|radeon\s+rx|arc\b)/i.test(item.name))
+    return { adapters, discrete }
+  } catch (error) {
+    return { adapters: [], discrete: false, reason: `显卡探测失败：${error.message}` }
+  }
+}
+
+async function probeEnvironment(ctx, requirements) {
+  const blockers = []
+  const warnings = []
+  const platform = { platform: process.platform, release: os.release(), arch: process.arch }
+  if (process.platform !== 'win32') blockers.push('当前守护进程只实现了 Windows 托管，暂不支持其他系统')
+
+  const node = { version: process.version, required: requirements.node ?? null, ok: true }
+  if (requirements.node && !satisfiesMinimum(process.version, requirements.node)) {
+    node.ok = false
+    blockers.push(`需要 Node ${requirements.node}，当前为 ${process.version}`)
+  }
+
+  const python = await detectPython()
+  if (requirements.python) {
+    python.required = requirements.python
+    python.ok = python.available && satisfiesMinimum(python.version, requirements.python)
+    if (!python.ok) blockers.push(`需要 Python ${requirements.python}，当前${python.available ? `为 ${python.version}` : '未安装'}`)
+  }
+
+  const disk = diskFree(ctx.config.appsDir)
+  const requiredBytes = Number(requirements.diskMB ?? 200) * 1024 * 1024
+  disk.requiredBytes = requiredBytes
+  disk.ok = disk.freeBytes === null ? false : disk.freeBytes >= requiredBytes
+  if (!disk.ok) blockers.push(`托管所在磁盘剩余空间不足（需要 ${Math.round(requiredBytes / 1048576)} MB）`)
+
+  const gpu = await detectGpu()
+  if (requirements.gpu === true && !gpu.discrete) blockers.push('该软件需要独立显卡，本机未探测到')
+
+  return { platform, node, python, disk, gpu, blockers, warnings }
+}
+
+async function allocatePort(ctx, preferred) {
+  const scan = await scanSystem({ full: true })
+  const listening = new Set(scan.listen.map((item) => item.port))
+  const managed = new Set(ctx.registry.list().map((app) => app.port).filter(Boolean))
+  const taken = new Set([...listening, ...managed])
+  const start = Number.isInteger(Number(preferred)) && Number(preferred) > 0 ? Number(preferred) : 8700
+  for (let port = start; port < start + 500 && port <= 65535; port += 1) {
+    if (!taken.has(port)) {
+      return {
+        port,
+        preferred: preferred ?? null,
+        skippedManaged: [...managed].filter((item) => item < port),
+        listeningCount: listening.size,
+      }
+    }
+  }
+  throw new AppError('NO_FREE_PORT', `从 ${start} 起连续 500 个端口都被占用`, 503)
+}
+
+// ---------------------------------------------------------------- preflight
+
+function normalizeSource(source) {
+  if (!source || typeof source !== 'object') throw new AppError('INVALID_SOURCE', 'source 必须是 { kind, path | url }', 400)
+  const kind = source.kind
+  if (!['local', 'zip', 'git'].includes(kind)) throw new AppError('INVALID_SOURCE', 'source.kind 只能是 local / zip / git', 400)
+  if (kind === 'git') {
+    if (typeof source.url !== 'string' || source.url.trim() === '') throw new AppError('INVALID_SOURCE', 'git 来源必须给 url', 400)
+    return { kind, url: source.url.trim(), ref: typeof source.ref === 'string' ? source.ref.trim() : null }
+  }
+  if (typeof source.path !== 'string' || source.path.trim() === '') throw new AppError('INVALID_SOURCE', `${kind} 来源必须给 path`, 400)
+  const resolved = path.resolve(source.path.trim())
+  if (!fs.existsSync(resolved)) throw new AppError('SOURCE_NOT_FOUND', `来源路径不存在：${resolved}`, 404)
+  return { kind, path: resolved }
+}
+
+export async function preflight(ctx, input = {}) {
+  const type = input.type
+  if (!APP_TYPES.includes(type)) {
+    return {
+      ok: false,
+      phase: 'preflight',
+      form: { type: type ?? null, supported: false },
+      rejected: {
+        code: 'UNSUPPORTED_FORM',
+        message: `AgentTrace 只托管 4 类轻量 PC 形态（${APP_TYPES.join(' / ')}）。当前声明的是「${type ?? '未知'}」，Docker 集群、C/C++/Rust 编译、改注册表或驱动、远程服务器都不在托管范围内，请交给成熟 Agent 手工处理。`,
+      },
+    }
+  }
+  const requirements = input.requirements && typeof input.requirements === 'object' ? input.requirements : {}
+  const environment = await probeEnvironment(ctx, requirements)
+  const source = input.source ? normalizeSource(input.source) : null
+
+  let security = { level: 'unknown', findings: [], findingCount: 0, scannedFiles: 0, truncated: false, blocked: false }
+  let tempDir = null
+  try {
+    if (source?.kind === 'local') {
+      security = scanDirectory(source.path)
+    } else if (source?.kind === 'zip') {
+      tempDir = fs.mkdtempSync(path.join(ctx.config.root, '.preflight-'))
+      const target = path.join(tempDir, 'unpacked')
+      await runPowerShell(
+        `Expand-Archive -LiteralPath '${psQuote(source.path)}' -DestinationPath '${psQuote(target)}' -Force`,
+        { timeoutMs: 120000 },
+      )
+      security = scanDirectory(target)
+    } else if (source?.kind === 'git') {
+      security = {
+        level: 'unknown',
+        findings: [],
+        findingCount: 0,
+        scannedFiles: 0,
+        truncated: false,
+        blocked: false,
+        reason: 'Git 仓库需要克隆后才能静态扫描，scaffold 阶段会自动补扫并在标红时拦截',
+      }
+    }
+  } finally {
+    if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true })
+  }
+
+  const port = type === 'web_service' ? await allocatePort(ctx, input.port) : null
+  return {
+    ok: environment.blockers.length === 0,
+    phase: 'preflight',
+    form: { type, supported: true },
+    environment,
+    security,
+    port,
+    requiresUserConsent: security.level === 'red' || security.level === 'yellow',
+    blockers: environment.blockers,
+    warnings: environment.warnings,
+    next: environment.blockers.length === 0 ? 'scaffold' : 'blocked',
+  }
+}
+
+// ---------------------------------------------------------------- scaffold
+
+function copyTree(from, to) {
+  const stat = fs.statSync(from)
+  if (stat.isFile()) {
+    fs.mkdirSync(path.dirname(to), { recursive: true })
+    fs.copyFileSync(from, to)
+    return 1
+  }
+  let count = 0
+  fs.mkdirSync(to, { recursive: true })
+  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+    if (SKIP_DIRS.has(entry.name)) continue
+    count += copyTree(path.join(from, entry.name), path.join(to, entry.name))
+  }
+  return count
+}
+
+async function materialize(source, appDir) {
+  if (source.kind === 'local') {
+    const count = copyTree(source.path, appDir)
+    return { kind: 'local', from: source.path, entries: count }
+  }
+  if (source.kind === 'zip') {
+    await runPowerShell(
+      `Expand-Archive -LiteralPath '${psQuote(source.path)}' -DestinationPath '${psQuote(appDir)}' -Force`,
+      { timeoutMs: 300000 },
+    )
+    return { kind: 'zip', from: source.path, entries: fs.readdirSync(appDir).length }
+  }
+  const args = ['clone', '--depth', '1']
+  if (source.ref) args.push('--branch', source.ref)
+  args.push('--', source.url, appDir)
+  const result = await runCommand('git', args, { timeoutMs: 600000 })
+  if (result.code !== 0) {
+    throw new AppError('GIT_CLONE_FAILED', `克隆失败（退出码 ${result.code}）`, 422, { exitCode: result.code, tail: tailLines(result.stderr || result.stdout) })
+  }
+  fs.rmSync(path.join(appDir, '.git'), { recursive: true, force: true })
+  return { kind: 'git', from: source.url, ref: source.ref, entries: fs.readdirSync(appDir).length }
+}
+
+function firstExisting(dir, names) {
+  for (const name of names) {
+    if (fs.existsSync(path.join(dir, name))) return name
+  }
+  return null
+}
+
+function findFile(dir, matcher, depth = 0) {
+  if (depth > 3) return null
+  let entries
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return null
+  }
+  for (const entry of entries) {
+    if (SKIP_DIRS.has(entry.name)) continue
+    const full = path.join(dir, entry.name)
+    if (entry.isFile() && matcher(full, entry.name)) return full
+  }
+  for (const entry of entries) {
+    if (SKIP_DIRS.has(entry.name) || !entry.isDirectory()) continue
+    const found = findFile(path.join(dir, entry.name), matcher, depth + 1)
+    if (found) return found
+  }
+  return null
+}
+
+function isPythonProject(appDir) {
+  return fs.existsSync(path.join(appDir, 'requirements.txt')) || fs.existsSync(path.join(appDir, 'pyproject.toml'))
+}
+
+async function initEnvironment(ctx, id, type, appDir) {
+  if (!['web_service', 'script'].includes(type)) return { kind: 'none' }
+  if (!isPythonProject(appDir)) {
+    return fs.existsSync(path.join(appDir, 'package.json'))
+      ? { kind: 'node', note: 'Node 依赖由 install_deps 安装' }
+      : { kind: 'none' }
+  }
+  const python = await detectPython()
+  if (!python.available) throw new AppError('PYTHON_MISSING', '检测到 Python 项目，但本机没有可用的 Python', 422)
+  const venvDir = path.join(ctx.registry.cageDir(id), 'env', '.venv')
+  const result = await runCommand(python.command, ['-m', 'venv', venvDir], { timeoutMs: 300000 })
+  if (result.code !== 0) {
+    throw new AppError('VENV_FAILED', `创建虚拟环境失败（退出码 ${result.code}）`, 422, { exitCode: result.code, tail: tailLines(result.stderr || result.stdout) })
+  }
+  return {
+    kind: 'python-venv',
+    path: 'env/.venv',
+    python: 'env/.venv/Scripts/python.exe',
+    interpreter: python.command,
+    version: python.version,
+  }
+}
+
+export async function scaffold(ctx, input = {}) {
+  const id = input.id
+  ctx.registry.assertId(id)
+  if (!APP_TYPES.includes(input.type)) throw new AppError('UNSUPPORTED_FORM', `不支持的形态：${input.type}`, 400)
+  if (ctx.registry.exists(id) || fs.existsSync(ctx.registry.cageDir(id))) {
+    throw new AppError('APP_EXISTS', `应用 ${id} 已存在或笼子目录已占用`, 409)
+  }
+  const source = normalizeSource(input.source)
+  const cage = ctx.registry.ensureCage(id)
+  const appDir = path.join(cage, 'app')
+  try {
+    const copied = await materialize(source, appDir)
+    const security = scanDirectory(appDir)
+    if (security.level === 'red' && input.acceptRisk !== true) {
+      const rolled = await rollback(ctx, id, 'security-red')
+      throw new AppError('RISK_NOT_ACCEPTED', `静态安全初筛为红色（${security.findingCount} 项高危特征），必须先向用户说明并取得明确同意`, 409, {
+        security,
+        rollback: rolled,
+      })
+    }
+    const envInit = await initEnvironment(ctx, id, input.type, appDir)
+    const port = input.type === 'web_service' ? (await allocatePort(ctx, input.port)).port : null
+    const session = {
+      id,
+      type: input.type,
+      name: typeof input.name === 'string' && input.name.trim() !== '' ? input.name.trim() : id,
+      source,
+      port,
+      envInit,
+      security,
+      acceptRisk: input.acceptRisk === true,
+      phase: 'scaffolded',
+      startedAt: new Date().toISOString(),
+    }
+    sessions.set(id, session)
+    return {
+      ok: true,
+      phase: 'scaffold',
+      id,
+      cage,
+      appDir,
+      copied,
+      envInit,
+      security,
+      port,
+      next: 'install_deps',
+    }
+  } catch (error) {
+    if (error.code !== 'RISK_NOT_ACCEPTED' && input.keepOnError !== true) {
+      await rollback(ctx, id, 'scaffold-error').catch(() => {})
+    }
+    throw error
+  }
+}
+
+// ---------------------------------------------------------------- install_deps
+
+function detectDependencyPlans(appDir, session) {
+  const plans = []
+  const venvPython = session?.envInit?.kind === 'python-venv' ? path.join(path.dirname(appDir), 'env', '.venv', 'Scripts', 'python.exe') : null
+  if (fs.existsSync(path.join(appDir, 'package.json'))) {
+    plans.push({
+      kind: 'npm',
+      command: 'cmd.exe',
+      args: ['/d', '/s', '/c', 'npm install --no-audit --no-fund'],
+      cwd: appDir,
+    })
+  }
+  if (fs.existsSync(path.join(appDir, 'requirements.txt'))) {
+    plans.push({
+      kind: 'pip',
+      // A venv python is an absolute path inside the cage; otherwise fall back to the global interpreter.
+      command: venvPython ?? 'python',
+      args: ['-m', 'pip', 'install', '-r', 'requirements.txt'],
+      cwd: appDir,
+    })
+  }
+  return plans
+}
+
+export async function installDeps(ctx, input = {}) {
+  const id = input.id
+  ctx.registry.assertId(id)
+  const cage = ctx.registry.cageDir(id)
+  if (!fs.existsSync(cage)) throw new AppError('CAGE_NOT_FOUND', `未找到笼子：${id}`, 404)
+  const session = sessions.get(id)
+  const appDir = path.join(cage, 'app')
+  const plans = detectDependencyPlans(appDir, session)
+  const installLog = path.join(cage, 'logs', 'install.log')
+  if (plans.length === 0) {
+    return { ok: true, phase: 'install_deps', id, skipped: true, reason: '未发现 package.json 或 requirements.txt', results: [] }
+  }
+  const results = []
+  for (const plan of plans) {
+    const result = await runCommand(plan.command, plan.args, { cwd: plan.cwd, timeoutMs: Number(input.timeoutMs ?? 900000) })
+    const tail = tailLines(`${result.stdout}\n${result.stderr}`, 40)
+    fs.mkdirSync(path.dirname(installLog), { recursive: true })
+    fs.appendFileSync(
+      installLog,
+      `[agenttrace] ${new Date().toISOString()} ${plan.kind} exit=${result.code}\n${tail.join('\n')}\n`,
+      'utf8',
+    )
+    const entry = {
+      kind: plan.kind,
+      command: `${plan.command} ${plan.args.join(' ')}`,
+      cwd: plan.cwd,
+      exitCode: result.code,
+      timedOut: result.timedOut,
+      durationMs: result.durationMs,
+      ok: result.code === 0,
+      tail,
+    }
+    results.push(entry)
+    if (!entry.ok) {
+      const details = { results, exitCode: result.code, tail }
+      if (input.rollbackOnFailure !== false) details.rollback = await rollback(ctx, id, `deps-${plan.kind}-failed`)
+      throw new AppError('DEPS_INSTALL_FAILED', `${plan.kind} 依赖安装失败（退出码 ${result.code}）`, 422, details)
+    }
+  }
+  if (session) sessions.set(id, { ...session, phase: 'deps-installed' })
+  return { ok: true, phase: 'install_deps', id, results, next: 'finalize' }
+}
+
+// ---------------------------------------------------------------- finalize
+
+function resolveContentRoot(appDir) {
+  const entries = fs.readdirSync(appDir, { withFileTypes: true }).filter((entry) => !SKIP_DIRS.has(entry.name))
+  if (entries.length === 1 && entries[0].isDirectory()) return path.join(appDir, entries[0].name)
+  return appDir
+}
+
+function detectLaunch(appDir, session) {
+  const root = resolveContentRoot(appDir)
+  const rel = (target) => path.relative(appDir, target)
+  const python = session.envInit?.kind === 'python-venv' ? 'env/.venv/Scripts/python.exe' : 'python'
+  if (session.type === 'static_web') {
+    const index = findFile(root, (full, name) => name.toLowerCase() === 'index.html')
+    if (!index) throw new AppError('CANNOT_DETECT_ENTRY', '未找到 index.html，无法作为静态网页托管', 422)
+    const dir = path.dirname(index)
+    return { static: { dir: rel(dir) || 'app', index: path.basename(index) } }
+  }
+  if (session.type === 'portable_exe') {
+    const exe = findFile(root, (full, name) => name.toLowerCase().endsWith('.exe'))
+    if (!exe) throw new AppError('CANNOT_DETECT_ENTRY', '未找到 .exe 文件，无法作为绿色程序托管', 422)
+    return { launch: { command: rel(exe), args: [], cwd: 'app' } }
+  }
+  if (session.type === 'script') {
+    const py = firstExisting(root, ['main.py', 'script.py', 'run.py'])
+    if (py) return { launch: { command: python, args: [rel(path.join(root, py))], cwd: 'app' } }
+    const js = firstExisting(root, ['main.js', 'index.js', 'script.js'])
+    if (js) return { launch: { command: 'node', args: [rel(path.join(root, js))], cwd: 'app' } }
+    const ps1 = firstExisting(root, ['main.ps1', 'run.ps1', 'script.ps1'])
+    if (ps1) {
+      return {
+        launch: { command: 'powershell.exe', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', rel(path.join(root, ps1))], cwd: 'app' },
+      }
+    }
+    throw new AppError('CANNOT_DETECT_ENTRY', '未找到可运行的脚本入口（main.py / main.js / main.ps1 等）', 422)
+  }
+  // web_service
+  const pkg = readJson(path.join(root, 'package.json'))
+  if (pkg) {
+    const entry = [pkg.main, 'server.js', 'index.js', 'app.js', 'main.js'].find(
+      (name) => typeof name === 'string' && fs.existsSync(path.join(root, name)),
+    )
+    if (entry) {
+      return {
+        launch: { command: 'node', args: [rel(path.join(root, entry))], cwd: 'app', env: { PORT: String(session.port) } },
+        port: session.port,
+        openPath: '/',
+      }
+    }
+    if (pkg.scripts?.start) {
+      return {
+        launch: { command: 'cmd.exe', args: ['/d', '/s', '/c', 'npm start'], cwd: 'app', env: { PORT: String(session.port) } },
+        port: session.port,
+        openPath: '/',
+      }
+    }
+  }
+  const py = firstExisting(root, ['app.py', 'main.py', 'server.py', 'run.py'])
+  if (py) {
+    const requirements = fs.existsSync(path.join(root, 'requirements.txt'))
+      ? fs.readFileSync(path.join(root, 'requirements.txt'), 'utf8')
+      : ''
+    if (/streamlit/i.test(requirements)) {
+      return {
+        launch: {
+          command: python,
+          args: ['-m', 'streamlit', 'run', rel(path.join(root, py)), '--server.port', String(session.port), '--server.headless', 'true'],
+          cwd: 'app',
+        },
+        port: session.port,
+        openPath: '/',
+      }
+    }
+    return {
+      launch: { command: python, args: [rel(path.join(root, py))], cwd: 'app', env: { PORT: String(session.port) } },
+      port: session.port,
+      openPath: '/',
+    }
+  }
+  throw new AppError('CANNOT_DETECT_ENTRY', '未找到可启动的服务入口（package.json main / app.py 等）', 422)
+}
+
+async function verify(ctx, app, timeoutMs) {
+  const id = app.id
+  if (app.type === 'script') {
+    const run = await lifecycle.runOnce(ctx, id, { timeoutMs })
+    return {
+      ok: run.exitCode === 0,
+      kind: 'script',
+      exitCode: run.exitCode,
+      output: tailLines(run.output, 20),
+      reason: run.exitCode === 0 ? null : `脚本退出码 ${run.exitCode}`,
+    }
+  }
+  let started = null
+  try {
+    started = await lifecycle.startApp(ctx, id, { source: 'install-verify' })
+    if (app.type === 'portable_exe') {
+      await sleep(3000)
+      const scan = await scanSystem({ full: false })
+      const pids = matchCageProcesses(scan, ctx.registry.cageDir(id)).all
+      const alive = ctx.children.has(id) || pids.length > 0
+      return {
+        ok: alive,
+        kind: 'portable_exe',
+        pids,
+        reason: alive ? null : '启动后未发现存活进程',
+      }
+    }
+    const url = started.url
+    const deadline = Date.now() + timeoutMs
+    let lastStatus = null
+    let lastError = null
+    const crashed = () => {
+      if (ctx.children.has(id)) return null
+      const entry = ctx.runtime.get(id) ?? {}
+      if (entry.lastError) return `进程启动失败：${entry.lastError}`
+      if (typeof entry.lastExitCode === 'number') return `进程已退出，退出码 ${entry.lastExitCode}`
+      return null
+    }
+    while (Date.now() < deadline) {
+      const crash = crashed()
+      if (crash) return { ok: false, kind: app.type, url, status: lastStatus, reason: crash }
+      try {
+        const response = await fetch(url, { signal: AbortSignal.timeout(4000) })
+        lastStatus = response.status
+        if (response.status < 500) {
+          return { ok: true, kind: app.type, url, status: response.status, reason: null }
+        }
+      } catch (error) {
+        lastError = error.message
+      }
+      await sleep(700)
+    }
+    const crash = crashed()
+    return {
+      ok: false,
+      kind: app.type,
+      url,
+      status: lastStatus,
+      reason: crash ?? (lastStatus === null ? `无法访问 ${url}：${lastError ?? '未知错误'}` : `首页返回 ${lastStatus}`),
+    }
+  } catch (error) {
+    return { ok: false, kind: app.type, reason: `启动失败：${error.message}` }
+  } finally {
+    await lifecycle.stopApp(ctx, id).catch(() => {})
+  }
+}
+
+export async function finalize(ctx, input = {}) {
+  const id = input.id
+  ctx.registry.assertId(id)
+  const session = sessions.get(id)
+  if (!session) throw new AppError('NO_INSTALL_SESSION', `没有 ${id} 的安装会话，请先执行 scaffold`, 409)
+  const cage = ctx.registry.cageDir(id)
+  const appDir = path.join(cage, 'app')
+  let app = null
+  try {
+    const detected = detectLaunch(appDir, session)
+    const overrides = input.manifest && typeof input.manifest === 'object' ? input.manifest : {}
+    app = ctx.registry.create({
+      id,
+      name: session.name,
+      type: session.type,
+      ...detected,
+      envKeyNames: input.envKeyNames ?? [],
+      dataPaths: input.dataPaths ?? [],
+      outputPaths: input.outputPaths ?? [],
+      externalPaths: input.externalPaths ?? [],
+      ...overrides,
+    })
+    const verification = await verify(ctx, app, Number(input.verifyTimeoutMs ?? 30000))
+    if (!verification.ok) {
+      const rolled = await rollback(ctx, id, 'verify-failed')
+      throw new AppError('VERIFY_FAILED', `真机验收未通过：${verification.reason}`, 422, { verification, rollback: rolled })
+    }
+    let shortcut = null
+    if (input.shortcut === true) shortcut = await lifecycle.createShortcut(ctx, id)
+    sessions.delete(id)
+    return {
+      ok: true,
+      phase: 'finalize',
+      id,
+      app,
+      verification,
+      shortcut,
+      handover: {
+        manifest: path.join(cage, 'agenttrace.app.json'),
+        logFile: path.join(cage, 'logs', 'runtime.log'),
+        dataDir: path.join(cage, 'data'),
+        outputsDir: path.join(cage, 'outputs'),
+        url: app.type === 'web_service' ? `http://127.0.0.1:${app.port}${app.openPath ?? '/'}` : null,
+      },
+    }
+  } catch (error) {
+    if (error.code !== 'VERIFY_FAILED') await rollback(ctx, id, 'finalize-error').catch(() => {})
+    throw error
+  }
+}
+
+// ---------------------------------------------------------------- rollback
+
+export async function rollback(ctx, id, reason = 'manual') {
+  ctx.registry.assertId(id)
+  const cage = ctx.registry.cageDir(id)
+  let stopped = []
+  try {
+    const scan = await scanSystem({ full: false })
+    const roots = matchCageProcesses(scan, cage).direct
+    if (roots.length > 0) {
+      await killTrees(roots)
+      stopped = roots
+    }
+  } catch {
+    /* nothing to stop, or the probe failed; the recycle step still runs */
+  }
+  const handle = ctx.statics.get(id)
+  if (handle) {
+    await handle.close().catch(() => {})
+    ctx.statics.delete(id)
+  }
+  let recycled = false
+  if (fs.existsSync(cage)) recycled = await sendToRecycleBin(cage)
+  ctx.runtime.remove(id)
+  ctx.logs.drop(id)
+  sessions.delete(id)
+  return { rolledBack: !fs.existsSync(cage), reason, cage, recycled, stoppedPids: stopped }
+}
+
+export function listSessions() {
+  return [...sessions.values()].map((session) => ({
+    id: session.id,
+    type: session.type,
+    name: session.name,
+    phase: session.phase,
+    port: session.port,
+    startedAt: session.startedAt,
+    securityLevel: session.security?.level ?? null,
+  }))
+}
+
+// Routes are registered through the installer extension slot of the daemon.
+export function registerInstallerRoutes(ctx, route, guard = async () => {}) {
+  route('POST', '/api/install/preflight', async ({ body }) => {
+    await guard('install.preflight', body)
+    return preflight(ctx, body ?? {})
+  })
+  route('POST', '/api/install/scaffold', async ({ body }) => {
+    await guard('install.scaffold', body)
+    return scaffold(ctx, body ?? {})
+  })
+  route('POST', '/api/install/deps', async ({ body }) => {
+    await guard('install.deps', body)
+    return installDeps(ctx, body ?? {})
+  })
+  route('POST', '/api/install/finalize', async ({ body }) => {
+    await guard('install.finalize', body)
+    return finalize(ctx, body ?? {})
+  })
+  route('POST', '/api/install/rollback', async ({ body }) => {
+    await guard('install.rollback', body)
+    return rollback(ctx, body?.id, 'manual')
+  })
+  route('GET', '/api/install/sessions', () => ({ sessions: listSessions() }))
+}
