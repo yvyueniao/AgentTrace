@@ -13,34 +13,32 @@ function ReceiptView({ receipt }: { receipt: UninstallReceipt }) {
   return (
     <ol className="wizardSteps done">
       <li>
-        <strong>第一步：停掉相关进程</strong>
+        <strong>停掉进程</strong>
         <p>
           {stop?.stoppedPids?.length
-            ? `已停止 ${stop.stoppedPids.length} 个进程（pid ${stop.stoppedPids.join('、')}），剩余关联进程 ${stop.remaining?.length ?? 0} 个。`
-            : '没有需要停止的进程。'}
+            ? `已停止 ${stop.stoppedPids.length} 个进程（pid ${stop.stoppedPids.join('、')}），剩余 ${stop.remaining?.length ?? 0} 个`
+            : '没有进程需要停止'}
         </p>
       </li>
       <li>
-        <strong>第二步：备份我的数据与产出</strong>
+        <strong>备份数据</strong>
         <p>
           {backup?.skipped
-            ? '按你的选择跳过了备份。'
-            : `已备份到 ${backup?.target ?? 'backups/'}（${formatBytes(backup?.totalBytes ?? 0)}，共 ${backup?.entries?.length ?? 0} 项）。`}
-          {backup?.failures?.length ? `有 ${backup.failures.length} 项备份失败，请到备份目录核对。` : ''}
+            ? '已跳过备份'
+            : `已备份到 ${backup?.target ?? 'backups/'}（${formatBytes(backup?.totalBytes ?? 0)}）`}
+          {backup?.failures?.length ? `，${backup.failures.length} 项失败请核对` : ''}
         </p>
       </li>
       <li>
-        <strong>第三步：移入回收站</strong>
+        <strong>移入回收站</strong>
         <p>
-          {recycle?.recycled
-            ? `笼子 ${recycle.cage} 已移入 Windows 回收站，需要时可以在回收站还原。`
-            : '笼子移入回收站失败，请手动处理。'}
-          桌面托管快捷方式{shortcut?.removed ? '已一并移除。' : '本来就不存在。'}
+          {recycle?.recycled ? '笼子已移入回收站，可还原' : '移入回收站失败，请手动处理'}
+          {shortcut?.removed ? '；快捷方式已移除' : '；无快捷方式'}
         </p>
       </li>
       {receipt.externalPaths.length > 0 && (
         <li>
-          <strong>笼子外登记的路径</strong>
+          <strong>笼子外路径</strong>
           <p>
             {receipt.externalPaths
               .map(
@@ -120,27 +118,27 @@ export function UninstallWizard({
           <>
             <ol className="wizardSteps">
               <li>
-                <strong>第一步：停掉相关进程</strong>
+                <strong>停掉进程</strong>
                 <p>
                   {app.processes.length
-                    ? `${app.processes.map((item) => `${item.name}（pid ${item.pid}）`).join('、')} 会被停止。`
-                    : '当前没有正在运行的进程，无需停止。'}
+                    ? `${app.processes.map((item) => `${item.name}（pid ${item.pid}）`).join('、')} 会被停止`
+                    : '没有进程在运行'}
                 </p>
               </li>
               <li>
-                <strong>第二步：备份我的数据与产出</strong>
+                <strong>备份数据</strong>
                 <Checkbox checked={keepData} onChange={(event) => setKeepData(event.target.checked)}>
-                  先备份我的数据与产出到 backups/（推荐，默认勾选）
+                  先备份我的数据与产出到 backups/
                 </Checkbox>
               </li>
               <li>
-                <strong>第三步：移入回收站</strong>
-                <p>整个笼子目录 {cage} 会移入 Windows 回收站，需要时可以在回收站还原；桌面托管快捷方式一并移除。</p>
+                <strong>移入回收站</strong>
+                <p>{cage} 移入回收站，可还原；快捷方式一并移除</p>
               </li>
             </ol>
             {app.externalPaths.length > 0 && (
               <fieldset className="externalPaths">
-                <legend>笼子外登记的路径（默认不动，只有你勾选才会一起移入回收站）</legend>
+                <legend>笼子外路径（默认不动）</legend>
                 {app.externalPaths.map((path) => {
                   const info = app.disk.externalPaths.find((item) => item.path === path)
                   return (

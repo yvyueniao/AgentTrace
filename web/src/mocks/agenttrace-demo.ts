@@ -458,7 +458,7 @@ export function createDemoRepository(): AgentTraceRepository {
             title: '端口冲突',
             detail: `声明端口 ${app.port} 已被本机其他进程占用（pid ${app.portOwner.pid} ${app.portOwner.name}）`,
             actions: [],
-            hint: '占用者与本应用无关，停止本应用无效：请到该程序释放端口，或把说明书中的 port 改成空闲端口后重启',
+            hint: '占用者是别的程序：请到该程序释放端口，或把 port 改成空闲端口后重启',
           })
         }
         if (app.status === 'running' && app.runningSince) {

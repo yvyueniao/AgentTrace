@@ -13,11 +13,11 @@ import { aiPrompt } from '../apps/format'
 import type { CheckupCategory, CheckupItem, CheckupResult, Severity } from '../../domain/agenttrace'
 import './checkup.css'
 
-const GROUPS: { category: CheckupCategory; title: string; plain: string }[] = [
-  { category: 'runaway', title: '异常与偷跑', plain: '有软件在偷偷占资源、疯狂写盘，或者留下了没人管的进程。' },
-  { category: 'port', title: '端口冲突', plain: '软件想用的端口被别的程序占了。' },
-  { category: 'disk', title: '日志或磁盘暴涨', plain: '软件的日志或占用空间长得太快。' },
-  { category: 'idle', title: '久未使用', plain: '超过 14 天没打开过，可以考虑清理。' },
+const GROUPS: { category: CheckupCategory; title: string }[] = [
+  { category: 'runaway', title: '异常与偷跑' },
+  { category: 'port', title: '端口冲突' },
+  { category: 'disk', title: '日志或磁盘暴涨' },
+  { category: 'idle', title: '久未使用' },
 ]
 const SEVERITY_ORDER: Record<Severity, number> = { high: 0, medium: 1, low: 2 }
 const SEVERITY_VIEW: Record<Severity, { tone: Tone; label: string }> = {
@@ -39,20 +39,30 @@ export function CheckupPage() {
   const [toast, holder] = useToast()
   const writable = can('apps.write')
 
-  const run = useCallback(async () => {
-    if (!repository) return
-    setPhase('loading')
-    try {
-      setResult(await repository.checkup())
-      setPhase('ready')
-      setMessage('')
-    } catch (error) {
-      setPhase('failed')
-      setMessage(failureText(error, '体检没有跑完，请重试'))
-    }
-  }, [repository])
+  const run = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!repository) return
+      setPhase('loading')
+      try {
+        const next = await repository.checkup()
+        if (signal?.aborted) return
+        setResult(next)
+        setPhase('ready')
+        setMessage('')
+      } catch (error) {
+        if (signal?.aborted) return
+        setPhase('failed')
+        setMessage(failureText(error, '体检没有跑完，请重试'))
+      }
+    },
+    [repository],
+  )
   useEffect(() => {
-    void run()
+    // 切换本机/演示模式时仓库会换：先清掉上一份结果，并丢弃仍在路上的旧响应。
+    setResult(null)
+    const controller = new AbortController()
+    void run(controller.signal)
+    return () => controller.abort()
   }, [run])
 
   const groups = useMemo(() => {
@@ -97,22 +107,19 @@ export function CheckupPage() {
         </Button>
       </PageActions>
       <Card className="checkupCard">
-        <div className="cardHeading">
-          <h2>一键体检</h2>
-          {result && (
-            <span className="total">
-              共检查 {result.checked} 个软件，发现 {result.items.length} 个问题 ·{' '}
-              {dayjs(result.generatedAt).format('YYYY-MM-DD HH:mm:ss')}
-            </span>
-          )}
-        </div>
+        {result && (
+          <p className="total checkupSummary">
+            共检查 {result.checked} 个软件，发现 {result.items.length} 个问题 ·{' '}
+            {dayjs(result.generatedAt).format('YYYY-MM-DD HH:mm:ss')}
+          </p>
+        )}
         {phase === 'failed' && <InlineError>{message}</InlineError>}
         {!repository || (phase === 'loading' && !result) ? (
           <p role="status">正在检查本机软件…</p>
         ) : groups.length === 0 ? (
           <EmptyState
             title="一切正常"
-            description="没有发现异常、端口冲突、磁盘暴涨或久未使用的软件。"
+            description="没有发现问题。"
             action={
               <Button onClick={() => void run()} icon={<RefreshCw size={16} />}>
                 再查一次
@@ -126,7 +133,6 @@ export function CheckupPage() {
                 <header>
                   <h3>{group.title}</h3>
                   <span className="groupCount">{group.items.length} 项</span>
-                  <p>{group.plain}</p>
                 </header>
                 <ul className="checkupItems">
                   {group.items.map((item) => {
@@ -149,14 +155,14 @@ export function CheckupPage() {
                               loading={busyId === item.appId}
                               onClick={() => void stop(item)}
                             >
-                              停止进程
+                              停止
                             </Button>
                           )}
                           <Button icon={<FileText size={15} />} onClick={() => openApp(item.appId)}>
-                            打开详情看日志
+                            日志
                           </Button>
                           <Button icon={<Copy size={15} />} onClick={() => void copyPrompt(item)}>
-                            复制 AI 排障指令
+                            AI 排障
                           </Button>
                           {!item.hint && (
                             <Button
@@ -164,7 +170,7 @@ export function CheckupPage() {
                               disabled={!writable}
                               onClick={() => openApp(item.appId, true)}
                             >
-                              打开安全卸载向导
+                              卸载
                             </Button>
                           )}
                         </div>

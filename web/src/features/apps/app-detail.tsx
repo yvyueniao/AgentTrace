@@ -47,18 +47,20 @@ export function AppDetail({
   const [toast, holder] = useToast()
 
   const load = useCallback(
-    async (fresh: boolean) => {
+    async (fresh: boolean, signal?: AbortSignal) => {
       setPhase('loading')
       try {
         const [nextDetail, nextLogs] = await Promise.all([
           repository.appDetail(appId, { fresh, hours: 24 }),
           repository.appLogs(appId, 200),
         ])
+        if (signal?.aborted) return
         setDetail(nextDetail)
         setLogs(nextLogs)
         setPhase('ready')
         setMessage('')
       } catch (error) {
+        if (signal?.aborted) return
         setPhase('failed')
         setMessage(failureText(error, '读取应用详情失败'))
       }
@@ -66,7 +68,9 @@ export function AppDetail({
     [repository, appId],
   )
   useEffect(() => {
-    void load(false)
+    const controller = new AbortController()
+    void load(false, controller.signal)
+    return () => controller.abort()
   }, [load])
 
   const memorySamples = useMemo(
@@ -97,11 +101,11 @@ export function AppDetail({
           result.exitCode === 0 ? '运行完成，退出码 0' : `运行结束，退出码 ${result.exitCode ?? '未知'}`,
         )
       } else if (action === 'shortcut') {
-        const result = await repository.createShortcut(appId)
-        toast('success', '已生成桌面托管快捷方式：' + result.file)
+        await repository.createShortcut(appId)
+        toast('success', '已生成桌面快捷方式')
       } else {
         const result = await repository.removeShortcut(appId)
-        toast('info', result.removed ? '已移除桌面托管快捷方式' : '桌面上没有托管快捷方式')
+        toast('info', result.removed ? '已移除桌面快捷方式' : '桌面没有快捷方式')
       }
     } catch (error) {
       toast('error', failureText(error))
@@ -113,10 +117,7 @@ export function AppDetail({
   async function copyPrompt() {
     if (!detail) return
     const copied = await copyText(aiPrompt({ id: detail.id, name: detail.name }))
-    toast(
-      copied ? 'success' : 'error',
-      copied ? '已复制 2 行 AI 排障指令，粘给外部 AI 即可' : '浏览器拒绝了复制，请手动选中复制',
-    )
+    toast(copied ? 'success' : 'error', copied ? '已复制排障指令' : '复制失败，请手动选中复制')
   }
 
   if (!detail) {
@@ -161,7 +162,7 @@ export function AppDetail({
       {phase === 'failed' && <InlineError>{message}</InlineError>}
       <section className="detailSection">
         <h3>档案与操作</h3>
-        <p className="detailDesc">{detail.description || '这个软件没有填写说明。'}</p>
+        <p className="detailDesc">{detail.description || '暂无说明'}</p>
         <div className="detailFacts">
           <div>
             <span>形态</span>
@@ -212,10 +213,10 @@ export function AppDetail({
             </a>
           )}
           <Button icon={<Link2 size={15} />} disabled={!writable} onClick={() => act('shortcut')}>
-            生成桌面托管快捷方式
+            生成快捷方式
           </Button>
           <Button icon={<Unlink size={15} />} disabled={!writable} onClick={() => act('unlink')}>
-            移除桌面快捷方式
+            移除快捷方式
           </Button>
           <Button danger icon={<Trash2 size={15} />} disabled={!writable} onClick={() => setUninstallOpen(true)}>
             安全卸载
@@ -228,27 +229,37 @@ export function AppDetail({
         <ul className="isolationList">
           <li>
             <strong>程序与依赖</strong>
-            <p>app/ 与 env/ 只放程序本身和它的依赖，卸载时整体移入回收站。</p>
+            <span className="mono">app/ · env/</span>
           </li>
           <li>
             <strong>我的数据与产出</strong>
-            <p>data/ 与 outputs/ 是你自己的东西，安全卸载时默认先备份到 backups/。</p>
-            {detail.dataPaths.length > 0 && <p className="paths">登记的数据路径：{detail.dataPaths.join('、')}</p>}
-            {detail.outputPaths.length > 0 && <p className="paths">登记的产出路径：{detail.outputPaths.join('、')}</p>}
+            <span className="mono">data/ · outputs/</span>
           </li>
           <li>
             <strong>日志</strong>
-            <p>logs/ 单独统计，体积过大时一键体检会提醒你。</p>
+            <span className="mono">logs/</span>
           </li>
         </ul>
-        {detail.externalPaths.length > 0 && (
-          <p className="paths">笼子外登记的路径（默认不动）：{detail.externalPaths.join('、')}</p>
+        {(detail.dataPaths.length > 0 || detail.outputPaths.length > 0 || detail.externalPaths.length > 0) && (
+          <ul className="pathChips">
+            {detail.dataPaths.map((path) => (
+              <li key={'data-' + path} className="mono">
+                {path}
+              </li>
+            ))}
+            {detail.outputPaths.map((path) => (
+              <li key={'output-' + path} className="mono">
+                {path}
+              </li>
+            ))}
+            {detail.externalPaths.map((path) => (
+              <li key={'external-' + path} className="mono outside">
+                笼子外 · {path}
+              </li>
+            ))}
+          </ul>
         )}
-        {detail.envKeyNames.length > 0 && (
-          <p className="paths">
-            需要在笼子本地 .env 填写的变量名（这里只显示名称，不显示值）：{detail.envKeyNames.join('、')}
-          </p>
-        )}
+        {detail.envKeyNames.length > 0 && <p className="paths">.env 变量名：{detail.envKeyNames.join('、')}</p>}
       </section>
 
       <section className="detailSection">
@@ -293,9 +304,7 @@ export function AppDetail({
           <TrendChart title="内存占用（MB）" axis={MEMORY_AXIS} series={MEMORY_SERIES} samples={memorySamples} />
           <TrendChart title="磁盘读写速率（MB/min）" axis={DISK_AXIS} series={DISK_SERIES} samples={diskSamples} />
         </div>
-        <p className="networkNote">
-          当前对外网络连接数：{detail.network.establishedExternal}（{detail.network.reason}）
-        </p>
+        <p className="networkNote">对外连接 {detail.network.establishedExternal} · Windows 非管理员不提供单进程网速</p>
       </section>
 
       <section className="detailSection">
@@ -303,23 +312,17 @@ export function AppDetail({
           <h3>运行日志</h3>
           <div className="tools">
             <Button icon={<RefreshCw size={15} />} onClick={() => load(false)}>
-              刷新日志
+              刷新
             </Button>
             <Button type={prominent ? 'primary' : 'default'} icon={<Copy size={15} />} onClick={copyPrompt}>
-              复制 AI 排障指令
+              复制排障指令
             </Button>
           </div>
         </div>
-        {prominent && (
-          <p className="logHint">
-            这个软件正在报错或日志偏大：让外部 AI 通过 AgentTrace MCP 的 get_app_detail 与 get_app_logs
-            排查，需要越界修复时再申请权限。
-          </p>
-        )}
         <pre className="logView" tabIndex={0} aria-label={detail.name + ' 的运行日志'}>
           {lines.length ? lines.join('\n') : '暂无日志'}
         </pre>
-        {logs?.rotatedExists && <p className="paths">日志已轮转，另有 {logs.archives.length} 个历史文件。</p>}
+        {logs?.rotatedExists && <p className="paths">另有 {logs.archives.length} 个历史日志文件</p>}
       </section>
 
       {uninstallOpen && (

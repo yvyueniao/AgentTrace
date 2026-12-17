@@ -1,10 +1,10 @@
 import { useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
 import { Info, ShieldAlert, X } from 'lucide-react'
-import { Button } from '../../components/primitives/ui'
+import { Button, Status } from '../../components/primitives/ui'
 import { createLocalRepository, probeLocal } from '../../services/agenttrace-local'
 import { createDemoRepository } from '../../mocks/agenttrace-demo'
-import { approvalKindLabel, approvalSummary } from '../../features/approvals/describe'
+import { approvalKindLabel } from '../../features/approvals/describe'
 import type { Capability } from '../../domain/access'
 import type {
   AgentTraceEvent,
@@ -218,13 +218,11 @@ export function ApprovalBanner() {
     <div className="approvalBanner" role="alert">
       <ShieldAlert size={18} aria-hidden />
       <div className="bannerText">
-        <strong>
-          待你审批（{approvalKindLabel(notice.kind)}）：{notice.title}
-        </strong>
-        <p>{approvalSummary(notice)}</p>
+        <Status tone="warning">{approvalKindLabel(notice.kind)}</Status>
+        <strong>{notice.title}</strong>
       </div>
       <Link className="link" to="/logs">
-        前往审批
+        去审批
       </Link>
       <Button type="text" size="small" aria-label="关闭审批提示" onClick={agentTrace.dismissNotice}>
         <X size={15} />
@@ -235,7 +233,7 @@ export function ApprovalBanner() {
 
 // 公网演示提示栏：让评委不装后端也能体验完整亮点。
 export function DemoHint() {
-  const { mode, repository, reason } = useTrace()
+  const { mode, repository } = useTrace()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState('')
   if (mode !== 'demo' || !repository?.simulateEscalation) return null
@@ -254,11 +252,11 @@ export function DemoHint() {
     <div className="demoHint" role="status">
       <Info size={16} aria-hidden />
       <span>
-        当前为公网演示模式：{reason || '示例软件、曲线、日志与审批全部是虚构数据，可以随意点击体验。'}
+        公网演示模式 · 虚构示例数据
         {failed && <em role="alert">{failed}</em>}
       </span>
       <Button size="small" loading={busy} onClick={simulate}>
-        模拟 AI 发起越界审批
+        模拟越界审批
       </Button>
     </div>
   )

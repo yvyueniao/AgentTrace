@@ -368,7 +368,6 @@
   .businessCard {
     display: grid;
     gap: var(--space-4);
-    margin-top: var(--unit);
   }
   .businessCard h2 {
     display: flex;
@@ -429,18 +428,45 @@
   .policyChoices span {
     color: var(--muted);
   }
-  .redLines {
-    display: grid;
+  .guardTags {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--space-2);
   }
-  .redLines h3 {
+  .guardTags li {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--space-6);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pill);
+    background: var(--soft);
+    color: var(--muted);
+    font: var(--font-text-meta);
+  }
+  .ruleFold {
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+  }
+  .ruleFold summary {
+    cursor: pointer;
+    color: var(--link);
     font: var(--font-text-control);
   }
-  .redLines ol {
+  .ruleFold ul {
     display: grid;
     gap: var(--space-1);
-    margin: 0;
+    margin: var(--space-2) 0 0;
     padding-inline-start: var(--space-6);
+  }
+  .ruleFold p {
+    margin-top: var(--space-2);
+    color: var(--muted);
+    font: var(--font-text-meta);
   }
   .ruleList {
     color: var(--muted);
@@ -493,10 +519,6 @@
     align-items: center;
     gap: var(--space-3);
     flex-wrap: wrap;
-  }
-  .daemonState {
-    color: var(--muted);
-    font: var(--font-text-meta);
   }
   .migrateBody {
     display: grid;

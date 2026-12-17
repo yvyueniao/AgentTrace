@@ -148,6 +148,10 @@ export function AppsPage() {
     void load(false, controller.signal)
     return () => controller.abort()
   }, [repository, trace.revision, load])
+  // 切换本机/演示模式时先清空，避免短暂显示上一份列表。
+  useEffect(() => {
+    setApps([])
+  }, [repository])
 
   const counts = useMemo(
     () => ({
@@ -223,7 +227,6 @@ export function AppsPage() {
       </PageActions>
       <Card className="appsCard">
         <div className="cardHeading">
-          <h2>我的软件</h2>
           <Segmented
             value={filter}
             onChange={(value) => setFilter(value as Filter)}
@@ -242,9 +245,7 @@ export function AppsPage() {
           <EmptyState
             kind={apps.length ? 'filtered' : 'empty'}
             title={apps.length ? '没有符合条件的软件' : '还没有托管任何软件'}
-            description={
-              apps.length ? '换一个筛选条件试试。' : '让外部 AI 通过 AgentTrace MCP 的标准安装流程把软件装进来即可。'
-            }
+            description={apps.length ? '换一个筛选条件试试。' : '让外部 AI 按标准流程装进来即可。'}
             action={apps.length ? <Button onClick={() => setFilter('all')}>显示全部</Button> : undefined}
           />
         ) : (

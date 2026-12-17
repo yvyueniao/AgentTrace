@@ -7,8 +7,16 @@ import { navigationTheme as tokens } from '../../theme/navigation.generated'
 import { background, densities, initial, modes, useMedia } from '../../theme/appearance'
 import type { PreferencesState } from '../../theme/appearance'
 import { PageActions } from '../../layouts/actions'
-import { BusinessSettings } from './business-settings'
+import { SectionLinks } from '../../components/patterns/navigation'
+import { BusinessSettings, type SettingsTab } from './business-settings'
 import './settings.css'
+
+const TABS: { key: SettingsTab; title: string; to: string }[] = [
+  { key: 'appearance', title: '外观', to: '/settings?tab=appearance' },
+  { key: 'ai', title: 'AI 权限', to: '/settings?tab=ai' },
+  { key: 'storage', title: '目录与存储', to: '/settings?tab=storage' },
+  { key: 'mcp', title: 'MCP 接入', to: '/settings?tab=mcp' },
+]
 
 function Group({
   title,
@@ -92,10 +100,12 @@ export function SettingsPage() {
   const layoutRef = useRef<HTMLDivElement>(null)
   const generalRef = useRef<HTMLElement>(null)
   const section = params.get('section')
+  const tab: SettingsTab = TABS.find((item) => item.key === params.get('tab'))?.key ?? 'appearance'
   useEffect(() => {
+    if (tab !== 'appearance') return
     if (section === 'layout') layoutRef.current?.scrollIntoView({ block: 'start' })
     if (section === 'general') generalRef.current?.scrollIntoView({ block: 'start' })
-  }, [section])
+  }, [section, tab])
   const neutral = p.skin === 'default'
   function option(field: 'mode' | 'skin' | 'density' | 'accent', id: string, name: string, children?: ReactNode) {
     return (
@@ -119,197 +129,207 @@ export function SettingsPage() {
   )
   return (
     <div className="settingsPage">
-      {!narrow && <PageActions>{resetButton}</PageActions>}
-      <section className="card options" aria-label="界面设置">
-        <div className="preferences">
-          <div className="fields">
-            <Group
-              title="主题与颜色"
-              reset={() =>
-                change({
-                  skin: initial.skin,
-                  strength: initial.strength,
-                  accent: initial.accent,
-                  mode: initial.mode,
-                })
-              }
-            >
-              <fieldset>
-                <legend>背景主题</legend>
-                <div className="choices skins">
-                  {tokens.skins.map((s) =>
-                    option(
-                      'skin',
-                      s.id,
-                      s.name,
-                      <span
-                        className="swatch"
-                        style={{
-                          background: background(s.id, index),
-                          backgroundColor: 'var(--color-canvas)',
-                        }}
-                      >
-                        {p.skin === s.id && <Check size={18} />}
-                      </span>,
-                    ),
-                  )}
-                </div>
-              </fieldset>
-              <label className="strength">
-                背景强度 <output>{neutral ? 0 : p.strength}%</output>
-                <input
-                  aria-label="背景强度"
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="25"
-                  disabled={neutral}
-                  value={neutral ? 0 : p.strength}
-                  onChange={(e) => change({ strength: +e.target.value })}
-                />
-              </label>
-              <fieldset>
-                <legend>交互主色</legend>
-                <div className="choices accents">
-                  {tokens.accents.map((a) =>
-                    option(
-                      'accent',
-                      a.id,
-                      a.name,
-                      <span className="colorDot" style={{ background: a.colors[index][0] }}>
-                        {p.accent === a.id && <Check size={17} />}
-                      </span>,
-                    ),
-                  )}
-                </div>
-              </fieldset>
-              <fieldset>
-                <legend>明暗模式</legend>
-                <div className="modes">{modes.map((name) => option('mode', name, name))}</div>
-              </fieldset>
-            </Group>
-            <div ref={layoutRef} className="layoutGroup">
-              <Group title="布局与导航" reset={() => change({ density: initial.density, folded: initial.folded })}>
+      <PageActions>
+        <SectionLinks className="sections" current={'/settings?tab=' + tab} label="设置分区" items={TABS} />
+        {!narrow && tab === 'appearance' && resetButton}
+      </PageActions>
+      {tab === 'appearance' && (
+        <section className="card options" aria-label="界面设置">
+          <div className="preferences">
+            <div className="fields">
+              <Group
+                title="主题与颜色"
+                reset={() =>
+                  change({
+                    skin: initial.skin,
+                    strength: initial.strength,
+                    accent: initial.accent,
+                    mode: initial.mode,
+                  })
+                }
+              >
                 <fieldset>
-                  <legend>界面密度</legend>
-                  <div className="choices densityChoices">
-                    {densities.map((name, i) =>
+                  <legend>背景主题</legend>
+                  <div className="choices skins">
+                    {tokens.skins.map((s) =>
                       option(
-                        'density',
-                        name,
-                        name,
-                        <span className="lines" style={{ gap: 'var(--space-' + (i + 1) + ')' }}>
-                          <i />
-                          <i />
-                          <i />
+                        'skin',
+                        s.id,
+                        s.name,
+                        <span
+                          className="swatch"
+                          style={{
+                            background: background(s.id, index),
+                            backgroundColor: 'var(--color-canvas)',
+                          }}
+                        >
+                          {p.skin === s.id && <Check size={18} />}
                         </span>,
                       ),
                     )}
                   </div>
                 </fieldset>
-                <div className="foldChoice">
-                  <div>
-                    <label htmlFor="fold">折叠左侧导航</label>
-                    <p>仅影响桌面端，与侧栏顶部的折叠按钮同步。</p>
+                <label className="strength">
+                  背景强度 <output>{neutral ? 0 : p.strength}%</output>
+                  <input
+                    aria-label="背景强度"
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="25"
+                    disabled={neutral}
+                    value={neutral ? 0 : p.strength}
+                    onChange={(e) => change({ strength: +e.target.value })}
+                  />
+                </label>
+                <fieldset>
+                  <legend>交互主色</legend>
+                  <div className="choices accents">
+                    {tokens.accents.map((a) =>
+                      option(
+                        'accent',
+                        a.id,
+                        a.name,
+                        <span className="colorDot" style={{ background: a.colors[index][0] }}>
+                          {p.accent === a.id && <Check size={17} />}
+                        </span>,
+                      ),
+                    )}
                   </div>
-                  <Switch
-                    id="fold"
-                    aria-label="折叠左侧导航"
-                    checked={p.folded}
-                    onChange={(folded) => change({ folded })}
+                </fieldset>
+                <fieldset>
+                  <legend>明暗模式</legend>
+                  <div className="modes">{modes.map((name) => option('mode', name, name))}</div>
+                </fieldset>
+              </Group>
+              <div ref={layoutRef} className="layoutGroup">
+                <Group title="布局与导航" reset={() => change({ density: initial.density, folded: initial.folded })}>
+                  <fieldset>
+                    <legend>界面密度</legend>
+                    <div className="choices densityChoices">
+                      {densities.map((name, i) =>
+                        option(
+                          'density',
+                          name,
+                          name,
+                          <span className="lines" style={{ gap: 'var(--space-' + (i + 1) + ')' }}>
+                            <i />
+                            <i />
+                            <i />
+                          </span>,
+                        ),
+                      )}
+                    </div>
+                  </fieldset>
+                  <div className="foldChoice">
+                    <div>
+                      <label htmlFor="fold">折叠左侧导航</label>
+                      <p>仅影响桌面端，与侧栏顶部的折叠按钮同步。</p>
+                    </div>
+                    <Switch
+                      id="fold"
+                      aria-label="折叠左侧导航"
+                      checked={p.folded}
+                      onChange={(folded) => change({ folded })}
+                    />
+                  </div>
+                </Group>
+              </div>
+              <Group
+                title="视觉效果"
+                reset={() =>
+                  change({
+                    reduceMotion: initial.reduceMotion,
+                    reduceTransparency: initial.reduceTransparency,
+                  })
+                }
+              >
+                {(
+                  [
+                    ['reduceMotion', '减少动效', state.systemMotion, '关闭界面切换和控件过渡动画。'],
+                    [
+                      'reduceTransparency',
+                      '减少透明效果',
+                      state.systemTransparency,
+                      '侧栏使用实色背景，关闭背景模糊。',
+                    ],
+                  ] as const
+                ).map(([key, label, system, hint]) => (
+                  <div className="foldChoice" key={key}>
+                    <div>
+                      <label htmlFor={key}>{label}</label>
+                      <p id={key + 'Hint'}>{system ? '系统已开启，优先使用系统设置。' : hint}</p>
+                    </div>
+                    <Switch
+                      id={key}
+                      aria-label={label}
+                      aria-describedby={key + 'Hint'}
+                      checked={system || p[key]}
+                      disabled={system}
+                      onChange={(enabled) => change({ [key]: enabled })}
+                    />
+                  </div>
+                ))}
+              </Group>
+              <Group
+                ref={generalRef}
+                title="通用偏好"
+                reset={() => change({ startup: initial.startup, pageSize: initial.pageSize })}
+              >
+                <div className="foldChoice generalChoice">
+                  <div>
+                    <label htmlFor="startup">启动时打开</label>
+                    <p id="startupHint">
+                      {p.startup === 'last'
+                        ? '只记住业务页面，不保留筛选条件和详情。'
+                        : '从工作台首页进入时生效，已有链接直接打开对应页面。'}
+                    </p>
+                  </div>
+                  <Select
+                    id="startup"
+                    aria-label="启动时打开"
+                    aria-describedby="startupHint"
+                    value={p.startup}
+                    onChange={(startup) => change({ startup })}
+                    options={[
+                      { value: 'default', label: '系统默认首页' },
+                      { value: 'last', label: '上次访问的页面' },
+                      {
+                        label: '指定页面',
+                        options: state.startPages.map((page) => ({ value: page.path, label: page.title })),
+                      },
+                    ]}
+                  />
+                </div>
+                <div className="foldChoice generalChoice">
+                  <div>
+                    <label htmlFor="pageSize">默认分页条数</label>
+                    <p id="pageSizeHint">在列表中临时调整条数，不会改变此设置。</p>
+                  </div>
+                  <Select
+                    id="pageSize"
+                    aria-label="默认分页条数"
+                    aria-describedby="pageSizeHint"
+                    value={p.pageSize}
+                    onChange={(pageSize) => change({ pageSize })}
+                    options={pageSizes.map((value) => ({ value, label: value + ' 条/页' }))}
                   />
                 </div>
               </Group>
             </div>
-            <Group
-              title="视觉效果"
-              reset={() =>
-                change({
-                  reduceMotion: initial.reduceMotion,
-                  reduceTransparency: initial.reduceTransparency,
-                })
-              }
-            >
-              {(
-                [
-                  ['reduceMotion', '减少动效', state.systemMotion, '关闭界面切换和控件过渡动画。'],
-                  ['reduceTransparency', '减少透明效果', state.systemTransparency, '侧栏使用实色背景，关闭背景模糊。'],
-                ] as const
-              ).map(([key, label, system, hint]) => (
-                <div className="foldChoice" key={key}>
-                  <div>
-                    <label htmlFor={key}>{label}</label>
-                    <p id={key + 'Hint'}>{system ? '系统已开启，优先使用系统设置。' : hint}</p>
-                  </div>
-                  <Switch
-                    id={key}
-                    aria-label={label}
-                    aria-describedby={key + 'Hint'}
-                    checked={system || p[key]}
-                    disabled={system}
-                    onChange={(enabled) => change({ [key]: enabled })}
-                  />
-                </div>
-              ))}
-            </Group>
-            <Group
-              ref={generalRef}
-              title="通用偏好"
-              reset={() => change({ startup: initial.startup, pageSize: initial.pageSize })}
-            >
-              <div className="foldChoice generalChoice">
-                <div>
-                  <label htmlFor="startup">启动时打开</label>
-                  <p id="startupHint">
-                    {p.startup === 'last'
-                      ? '只记住业务页面，不保留筛选条件和详情。'
-                      : '从工作台首页进入时生效，已有链接直接打开对应页面。'}
-                  </p>
-                </div>
-                <Select
-                  id="startup"
-                  aria-label="启动时打开"
-                  aria-describedby="startupHint"
-                  value={p.startup}
-                  onChange={(startup) => change({ startup })}
-                  options={[
-                    { value: 'default', label: '系统默认首页' },
-                    { value: 'last', label: '上次访问的页面' },
-                    {
-                      label: '指定页面',
-                      options: state.startPages.map((page) => ({ value: page.path, label: page.title })),
-                    },
-                  ]}
-                />
-              </div>
-              <div className="foldChoice generalChoice">
-                <div>
-                  <label htmlFor="pageSize">默认分页条数</label>
-                  <p id="pageSizeHint">在列表中临时调整条数，不会改变此设置。</p>
-                </div>
-                <Select
-                  id="pageSize"
-                  aria-label="默认分页条数"
-                  aria-describedby="pageSizeHint"
-                  value={p.pageSize}
-                  onChange={(pageSize) => change({ pageSize })}
-                  options={pageSizes.map((value) => ({ value, label: value + ' 条/页' }))}
-                />
-              </div>
-            </Group>
+            <Preview state={state} />
           </div>
-          <Preview state={state} />
-        </div>
-        <footer>
-          <p role="status">
-            {failed
-              ? '当前浏览器无法保存，本次访问仍可使用。'
-              : '修改自动保存在当前浏览器。主题色不影响业务状态和图表配色。'}
-          </p>
-          {narrow && resetButton}
-        </footer>
-      </section>
-      <BusinessSettings />
+          <footer>
+            <p role="status">
+              {failed
+                ? '当前浏览器无法保存，本次访问仍可使用。'
+                : '修改自动保存在当前浏览器。主题色不影响业务状态和图表配色。'}
+            </p>
+            {narrow && resetButton}
+          </footer>
+        </section>
+      )}
+      {tab !== 'appearance' && <BusinessSettings tab={tab} />}
       <Modal
         interaction="confirm"
         centered

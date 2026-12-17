@@ -110,27 +110,36 @@ export function LogsPage() {
   const decidable = can('approvals.decide')
   const approvals = trace.approvals
 
-  const load = useCallback(async () => {
-    if (!repository) return
-    try {
-      const [page, rows] = await Promise.all([
-        repository.systemLogs({ category, appId, limit: 200 }),
-        repository.listApps(),
-      ])
-      setEntries(page.entries)
-      setApps(rows)
-      setPhase('ready')
-      setMessage('')
-    } catch (error) {
-      setPhase('failed')
-      setMessage(failureText(error, '读取系统日志失败'))
-    }
-  }, [repository, category, appId])
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!repository) return
+      try {
+        const [page, rows] = await Promise.all([
+          repository.systemLogs({ category, appId, limit: 200 }, signal),
+          repository.listApps({}, signal),
+        ])
+        if (signal?.aborted) return
+        setEntries(page.entries)
+        setApps(rows)
+        setPhase('ready')
+        setMessage('')
+      } catch (error) {
+        if (signal?.aborted) return
+        setPhase('failed')
+        setMessage(failureText(error, '读取系统日志失败'))
+      }
+    },
+    [repository, category, appId],
+  )
   useEffect(() => {
     if (!repository) return
-    // 实时事件可能连着来，合并成一次读取。
-    const timer = setTimeout(() => void load(), 200)
-    return () => clearTimeout(timer)
+    // 实时事件可能连着来，合并成一次读取；仓库切换时丢弃仍在路上的旧响应。
+    const controller = new AbortController()
+    const timer = setTimeout(() => void load(controller.signal), 200)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
   }, [repository, trace.revision, load])
   useEffect(() => {
     void store.refreshApprovals().catch(() => {})
@@ -174,20 +183,17 @@ export function LogsPage() {
       <PageActions>
         {repository?.simulateEscalation && (
           <Button icon={<ShieldAlert size={16} />} loading={simulating} onClick={() => void simulate()}>
-            模拟 AI 发起越界审批
+            模拟越界审批
           </Button>
         )}
       </PageActions>
       <Card className="logsCard">
-        <p className="logsIntro">
-          这里记录 AgentTrace 平台与 AI
-          的操作账本（与单个软件自身的运行报错日志分开，单个软件的日志在「我的软件」详情里看）。
-        </p>
-        <section className="approvalsArea" aria-label="待你审批的请求">
-          <h2>待你审批的请求</h2>
+        <p className="logsIntro">平台与 AI 的操作账本（不含单个软件自身的运行日志）</p>
+        <section className="approvalsArea" aria-label="待你审批">
+          <h2>待你审批</h2>
           {approvals.length === 0 ? (
             <p className="approvalsEmpty" role="status">
-              现在没有待审批的请求。AI 申请越界执行或申请卸载时，会在这里等你拍板。
+              暂无待审批请求
             </p>
           ) : (
             <div className="approvalList">
@@ -206,10 +212,6 @@ export function LogsPage() {
         </section>
       </Card>
       <Card className="logsCard">
-        <div className="cardHeading">
-          <h2>系统日志时间轴</h2>
-          <span className="total">共 {visible.length} 条</span>
-        </div>
         <div className="filters">
           <Segmented
             value={category}
@@ -230,6 +232,7 @@ export function LogsPage() {
           <Checkbox checked={onlyBlocked} onChange={(event) => setOnlyBlocked(event.target.checked)}>
             只看拦截或失败
           </Checkbox>
+          <span className="total">共 {visible.length} 条</span>
         </div>
         {phase === 'failed' && <InlineError>{message}</InlineError>}
         {!repository || (phase === 'loading' && entries.length === 0) ? (
@@ -237,10 +240,8 @@ export function LogsPage() {
         ) : visible.length === 0 ? (
           <EmptyState
             kind={entries.length ? 'filtered' : 'empty'}
-            title={entries.length ? '没有符合条件的记录' : '账本还是空的'}
-            description={
-              entries.length ? '放宽筛选条件再看看。' : '你在平台上做的操作、AI 的每一次 MCP 调用都会记在这里。'
-            }
+            title={entries.length ? '没有符合条件的记录' : '暂无记录'}
+            description={entries.length ? '放宽筛选条件再看看。' : '操作与 AI 调用会记在这里。'}
           />
         ) : (
           <div className="logTimeline">

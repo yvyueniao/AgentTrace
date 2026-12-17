@@ -1,4 +1,7 @@
 :where([data-astra-page="/checkup"]) {
+  .checkupSummary {
+    margin-bottom: var(--unit);
+  }
   .checkupGroups {
     display: grid;
     gap: var(--unit);
@@ -12,17 +15,15 @@
     background: var(--card-bg);
   }
   .checkupGroup header {
-    display: grid;
-    gap: var(--space-1);
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
   }
   .checkupGroup h3 {
     font: var(--font-title-card);
   }
   .groupCount {
     font: var(--font-text-meta);
-    color: var(--muted);
-  }
-  .checkupGroup header p {
     color: var(--muted);
   }
   .checkupItems {
