@@ -395,8 +395,10 @@ async function run() {
   const movedList = await must('GET', '/api/apps')
   record('PUT /api/config 可切换托管目录并热更新', dirUpdate.config.appsDir.endsWith('apps2') && movedList.length === 0, `appsDir=${dirUpdate.config.appsDir}`)
 
-  const extension = await api('GET', '/api/events')
-  record('未接入的扩展槽返回 501 而不是假数据', extension.status === 501 && extension.error?.code === 'EXTENSION_NOT_READY', `${extension.status} ${extension.error?.code}`)
+  const slots = await must('GET', '/api/extensions')
+  record('四个扩展槽全部接通', slots.slots.every((slot) => slot.ready === true), JSON.stringify(slots.slots))
+  const missing = await api('GET', '/api/does-not-exist')
+  record('未知接口返回 404 而不是假数据', missing.status === 404 && missing.error?.code === 'NOT_FOUND', `${missing.status} ${missing.error?.code}`)
 }
 
 async function cleanup() {

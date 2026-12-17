@@ -11,6 +11,7 @@
     "install-cli": "node daemon/scripts/agenttrace-install.mjs",
     "selftest": "node daemon/selftest.mjs",
     "selftest:install": "node daemon/selftest-install.mjs",
+    "selftest:collab": "node daemon/selftest-collab.mjs",
     "web:dev": "npm --prefix web run dev",
     "web:build": "npm --prefix web run build",
     "web:check": "npm --prefix web run check"

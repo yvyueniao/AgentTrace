@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { AppError } from './core/errors.mjs'
 import { registerInstallerRoutes } from './core/installer.mjs'
 import { isInside, readJson, writeJsonAtomic } from './core/fsx.mjs'
@@ -8,9 +9,13 @@ import { ensureLayout, loadConfig, MANIFEST_FILE, SERVICE_NAME, SERVICE_VERSION 
 import { LogManager, logFiles, tailFile } from './core/logs.mjs'
 import * as lifecycle from './core/lifecycle.mjs'
 import * as monitor from './core/monitor.mjs'
+import { PolicyGuard } from './core/policyGuard.mjs'
+import { redact } from './core/redact.mjs'
 import { Registry } from './core/registry.mjs'
 import { RuntimeStore } from './core/runtime.mjs'
+import { EventHub } from './core/sse.mjs'
 import { killTrees } from './core/sysprobe.mjs'
+import { SystemLog } from './core/systemLog.mjs'
 import { uninstall } from './core/uninstaller.mjs'
 
 const config = loadConfig(process.env)
@@ -28,8 +33,8 @@ const ctx = {
   onError: (error) => console.error('[agenttrace]', error?.stack ?? error),
 }
 
-// Extension slots reserved for the next steps. Nothing here fakes a result:
-// an empty slot answers 501 so a caller can tell "not wired yet" from "failed".
+// Extension slots. Nothing here fakes a result: an empty slot answers 501 so a caller can
+// tell "not wired yet" from "failed".
 const EXTENSION_SLOTS = ['installer', 'policyGuard', 'sse', 'systemLog']
 const extensions = Object.fromEntries(EXTENSION_SLOTS.map((name) => [name, null]))
 
@@ -38,24 +43,74 @@ export function registerExtension(name, implementation) {
   extensions[name] = implementation
 }
 
-async function runPolicyGuard(action, payload) {
+const DAEMON_DIR = path.dirname(fileURLToPath(import.meta.url))
+const MCP_SERVER_PATH = path.join(path.dirname(DAEMON_DIR), 'mcp', 'server.mjs')
+
+const events = new EventHub()
+const systemLog = new SystemLog(path.join(config.root, 'audit.jsonl'))
+systemLog.onAppend = (record) => events.emit('system_log', record)
+const policyGuard = new PolicyGuard({
+  file: path.join(config.root, 'policy.json'),
+  systemLog,
+  events,
+  config: () => ctx.config,
+})
+ctx.events = events
+ctx.systemLog = systemLog
+ctx.policyGuard = policyGuard
+
+registerExtension('policyGuard', ({ action, payload, actor }) => policyGuard.arbitrate({ action, payload, actor }))
+registerExtension('sse', events)
+registerExtension('systemLog', systemLog)
+
+async function runPolicyGuard(action, payload, actor = 'user') {
   const guard = extensions.policyGuard
-  if (!guard) return
-  const verdict = await guard({ action, payload })
+  if (!guard) return null
+  const verdict = await guard({ action, payload, actor })
   if (verdict && verdict.allow === false) {
     throw new AppError('POLICY_DENIED', verdict.reason ?? '操作被策略拦截', 403, verdict.details)
   }
+  return verdict
 }
 
-function notReady(slot) {
-  return () => {
-    throw new AppError('EXTENSION_NOT_READY', `扩展槽 ${slot} 尚未接入`, 501)
+// Every platform action is written to the system ledger, success or failure.
+function logged(action, handler, { appState } = {}) {
+  return async (args) => {
+    const startedAt = Date.now()
+    const appId = args.params?.id ?? args.body?.id ?? args.body?.appId ?? null
+    try {
+      const data = await handler(args)
+      systemLog.append({
+        category: 'system',
+        action,
+        appId,
+        status: 'ok',
+        actor: args.actor,
+        summary: `${action}${appId ? `：${appId}` : ''}`,
+        detail: { request: args.body ?? args.query ?? null },
+        durationMs: Date.now() - startedAt,
+      })
+      if (appState) events.emit('app_state', { appId, action: appState, at: new Date().toISOString() })
+      return data
+    } catch (error) {
+      systemLog.append({
+        category: 'system',
+        action,
+        appId,
+        status: 'failed',
+        actor: args.actor,
+        summary: error.message,
+        detail: { code: error.code ?? null },
+        durationMs: Date.now() - startedAt,
+      })
+      throw error
+    }
   }
 }
 
 const routes = []
 
-function route(method, pattern, handler) {
+function route(method, pattern, handler, options = {}) {
   const keys = []
   let source = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
   source = source.replace(/:([A-Za-z]+)/g, (_, key) => {
@@ -63,7 +118,7 @@ function route(method, pattern, handler) {
     return '([^/]+)'
   })
   source = source.replace(/\*/g, '.*')
-  routes.push({ method, regex: new RegExp(`^${source}$`), keys, handler })
+  routes.push({ method, regex: new RegExp(`^${source}$`), keys, handler, raw: options.raw === true })
 }
 
 route('GET', '/api/health', () => ({
@@ -109,11 +164,11 @@ route('GET', '/api/apps', ({ query }) =>
   monitor.listApps(ctx, { fresh: query.fresh === '1' || query.fresh === 'true' }),
 )
 
-route('POST', '/api/apps', async ({ body }) => {
-  await runPolicyGuard('app.create', body)
+route('POST', '/api/apps', logged('app.create', async ({ body, actor }) => {
+  await runPolicyGuard('app.create', body, actor)
   const app = ctx.registry.create(body)
   return { app, cage: ctx.registry.cageDir(app.id) }
-})
+}, { appState: 'created' }))
 
 route('GET', '/api/apps/:id', ({ params, query }) =>
   monitor.detailApp(ctx, params.id, {
@@ -122,31 +177,32 @@ route('GET', '/api/apps/:id', ({ params, query }) =>
   }),
 )
 
-route('PUT', '/api/apps/:id', async ({ params, body }) => {
-  await runPolicyGuard('app.update', body)
+route('PUT', '/api/apps/:id', logged('app.update', async ({ params, body, actor }) => {
+  await runPolicyGuard('app.update', body, actor)
   return { app: ctx.registry.update(params.id, body) }
-})
+}, { appState: 'updated' }))
 
-route('POST', '/api/apps/:id/start', async ({ params, body }) => {
-  await runPolicyGuard('app.start', body)
+route('POST', '/api/apps/:id/start', logged('app.start', async ({ params, body, actor }) => {
+  await runPolicyGuard('app.start', body, actor)
   return lifecycle.startApp(ctx, params.id, { source: body?.source ?? 'api' })
-})
+}, { appState: 'started' }))
 
-route('POST', '/api/apps/:id/stop', async ({ params, body }) => {
-  await runPolicyGuard('app.stop', body)
+route('POST', '/api/apps/:id/stop', logged('app.stop', async ({ params, body, actor }) => {
+  await runPolicyGuard('app.stop', body, actor)
   return lifecycle.stopApp(ctx, params.id)
-})
+}, { appState: 'stopped' }))
 
-route('POST', '/api/apps/:id/run', async ({ params, body }) => {
-  await runPolicyGuard('app.run', body)
+route('POST', '/api/apps/:id/run', logged('app.run', async ({ params, body, actor }) => {
+  await runPolicyGuard('app.run', body, actor)
   return lifecycle.runOnce(ctx, params.id, { timeoutMs: body?.timeoutMs })
-})
+}, { appState: 'ran' }))
 
 route('GET', '/api/apps/:id/logs', ({ params, query }) => {
   const app = ctx.registry.get(params.id)
   const file = lifecycle.logFileFor(ctx, app)
   const limit = Math.min(2000, Math.max(1, Number(query.tail ?? 200)))
-  const files = logFiles(file).map((item) => ({ file: item, lines: tailFile(item, limit) }))
+  // Secrets that a program printed to stdout must not leak through the API or an AI tool call.
+  const files = logFiles(file).map((item) => ({ file: item, lines: tailFile(item, limit).map(redact) }))
   return {
     id: app.id,
     file,
@@ -158,29 +214,31 @@ route('GET', '/api/apps/:id/logs', ({ params, query }) => {
 
 route('GET', '/api/apps/:id/metrics', ({ params, query }) => {
   const app = ctx.registry.get(params.id)
-  const hours = query.hours ? Number(query.hours) : config.metricsRetentionHours
+  const hours = query.hours ? Number(query.hours) : ctx.config.metricsRetentionHours
   return { id: app.id, file: monitor.metricsFile(ctx, app), hours, points: monitor.readMetrics(ctx, app, { hours }) }
 })
 
-route('POST', '/api/apps/:id/shortcut', async ({ params, body }) => {
-  await runPolicyGuard('app.shortcut', body)
+route('POST', '/api/apps/:id/shortcut', logged('app.shortcut.create', async ({ params, body, actor }) => {
+  await runPolicyGuard('app.shortcut', body, actor)
   return lifecycle.createShortcut(ctx, params.id)
-})
+}, { appState: 'shortcut_created' }))
 
-route('DELETE', '/api/apps/:id/shortcut', ({ params }) => {
+route('DELETE', '/api/apps/:id/shortcut', logged('app.shortcut.delete', ({ params }) => {
   const app = ctx.registry.get(params.id)
   return lifecycle.removeShortcut(ctx.config, app)
-})
+}, { appState: 'shortcut_removed' }))
 
-route('POST', '/api/apps/:id/uninstall', async ({ params, body }) => {
-  await runPolicyGuard('app.uninstall', body)
-  return uninstall(ctx, params.id, {
+route('POST', '/api/apps/:id/uninstall', logged('app.uninstall', async ({ params, body, actor }) => {
+  const payload = {
+    appId: params.id,
     keepData: Boolean(body?.keepData),
     deleteExternalPaths: body?.deleteExternalPaths ?? [],
-  })
-})
+  }
+  await runPolicyGuard('app.uninstall', payload, actor)
+  return uninstall(ctx, params.id, { keepData: payload.keepData, deleteExternalPaths: payload.deleteExternalPaths })
+}, { appState: 'uninstalled' }))
 
-route('POST', '/api/checkup', ({ body, query }) => monitor.runCheckup(ctx, { id: body?.id ?? query.id }))
+route('POST', '/api/checkup', logged('checkup', ({ body, query }) => monitor.runCheckup(ctx, { id: body?.id ?? query.id })))
 
 route('GET', '/api/extensions', () => ({
   slots: EXTENSION_SLOTS.map((name) => ({ name, ready: extensions[name] !== null })),
@@ -231,8 +289,8 @@ function moveCages(fromDir, toDir) {
   return moved
 }
 
-route('PUT', '/api/config', async ({ body }) => {
-  await runPolicyGuard('config.update', body)
+route('PUT', '/api/config', logged('config.update', async ({ body, actor }) => {
+  await runPolicyGuard('config.update', body, actor)
   const patch = body && typeof body === 'object' && !Array.isArray(body) ? body : {}
   const unknown = Object.keys(patch).filter((key) => key !== 'migrate' && !(key in CONFIG_FIELDS))
   if (unknown.length > 0) throw new AppError('UNKNOWN_CONFIG_KEY', `不支持的配置项：${unknown.join(', ')}`, 400)
@@ -283,7 +341,7 @@ route('PUT', '/api/config', async ({ body }) => {
     sampler = monitor.startSampler(ctx)
   }
   return { config: configPayload(), migrated, previousAppsDir: previous.appsDir }
-})
+}))
 
 // The installer slot is wired: the deterministic install engine owns /api/install/*.
 registerExtension('installer', {
@@ -291,9 +349,41 @@ registerExtension('installer', {
 })
 extensions.installer.register(route)
 
-// Reserved routes for the next steps.
-route('GET', '/api/events', notReady('sse'))
-route('ALL', '/api/system/logs*', notReady('systemLog'))
+// ---- AI collaboration: policy, approvals, custom actions, system ledger, MCP config, SSE ----
+route('GET', '/api/policy', () => policyGuard.describe())
+route('PUT', '/api/policy', logged('policy.update', async ({ body, actor }) => {
+  await runPolicyGuard('policy.update', body, actor)
+  return policyGuard.update(body ?? {})
+}))
+route('GET', '/api/approvals', () => ({ approvals: policyGuard.listApprovals() }))
+route('POST', '/api/approvals/:id/decision', ({ params, body, actor }) =>
+  policyGuard.decide(params.id, { decision: body?.decision, note: body?.note, by: actor }),
+)
+route('POST', '/api/custom-actions', ({ body, actor }) => policyGuard.requestCustomAction({ ...(body ?? {}), actor }))
+route('GET', '/api/system/logs', ({ query }) =>
+  systemLog.query({
+    category: query.category,
+    appId: query.appId,
+    status: query.status,
+    limit: query.limit ? Number(query.limit) : 100,
+  }),
+)
+route('GET', '/api/mcp/config', () => ({
+  config: {
+    mcpServers: {
+      agenttrace: {
+        command: process.execPath,
+        args: [MCP_SERVER_PATH],
+        env: { AGENTTRACE_PORT: String(ctx.config.port) },
+      },
+    },
+  },
+  nodePath: process.execPath,
+  serverPath: MCP_SERVER_PATH,
+  daemon: `http://${ctx.config.host}:${ctx.config.port}`,
+  note: '把 config 里的 JSON 粘进 TRAE 的 MCP 配置即可；主服务未启动时工具会返回中文提示。',
+}))
+route('GET', '/api/events', ({ req, res }) => events.attach(req, res), { raw: true })
 
 function isLoopbackHost(host) {
   if (!host) return false
@@ -342,7 +432,29 @@ async function readJsonBody(req) {
   }
 }
 
+// Every call an AI makes through the MCP bridge is recorded, with the tool name, the target app,
+// a redacted argument summary, the outcome and how long it took.
+function logMcpCall({ tool, method, pathname, params, query, body, status, ok, code, durationMs }) {
+  systemLog.append({
+    category: 'mcp',
+    action: tool ?? `${method} ${pathname}`,
+    appId: params?.id ?? body?.id ?? body?.appId ?? null,
+    status: ok ? 'ok' : code === 'POLICY_DENIED' ? 'denied' : 'failed',
+    actor: 'mcp',
+    summary: `${tool ?? pathname} ${ok ? '成功' : `失败（${code ?? status}）`}`,
+    detail: { tool, method, path: pathname, args: { query, body }, status, code: code ?? null },
+    durationMs,
+  })
+}
+
 const server = http.createServer(async (req, res) => {
+  let actor = 'user'
+  let tool = null
+  let url = null
+  let params = {}
+  let query = {}
+  let body
+  let startedAt = Date.now()
   try {
     if (!isLoopbackHost(req.headers.host)) {
       send(res, 403, { ok: false, error: { code: 'FORBIDDEN_HOST', message: '仅允许本机回环访问' } })
@@ -354,24 +466,48 @@ const server = http.createServer(async (req, res) => {
       res.end()
       return
     }
-    const url = new URL(req.url, `http://${req.headers.host}`)
+    url = new URL(req.url, `http://${req.headers.host}`)
     const match = routes.find((item) => (item.method === req.method || item.method === 'ALL') && item.regex.test(url.pathname))
     if (!match) {
       send(res, 404, { ok: false, error: { code: 'NOT_FOUND', message: '接口不存在' } })
       return
     }
     const matched = match.regex.exec(url.pathname)
-    const params = Object.fromEntries(match.keys.map((key, index) => [key, decodeURIComponent(matched[index + 1])]))
-    const query = Object.fromEntries(url.searchParams)
-    const body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readJsonBody(req) : undefined
-    const data = await match.handler({ req, url, params, query, body })
+    params = Object.fromEntries(match.keys.map((key, index) => [key, decodeURIComponent(matched[index + 1])]))
+    query = Object.fromEntries(url.searchParams)
+    body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readJsonBody(req) : undefined
+    actor = req.headers['x-agenttrace-actor'] === 'mcp' ? 'mcp' : 'user'
+    tool = typeof req.headers['x-agenttrace-tool'] === 'string' ? req.headers['x-agenttrace-tool'] : null
+    if (match.raw) {
+      await match.handler({ req, res, url, params, query, body, actor })
+      return
+    }
+    startedAt = Date.now()
+    const data = await match.handler({ req, url, params, query, body, actor })
     send(res, 200, { ok: true, data })
+    if (actor === 'mcp') {
+      logMcpCall({ tool, method: req.method, pathname: url.pathname, params, query, body, status: 200, ok: true, durationMs: Date.now() - startedAt })
+    }
   } catch (error) {
     const status = error instanceof AppError ? error.status : 500
     const code = error instanceof AppError ? error.code : 'INTERNAL_ERROR'
     const message = error instanceof AppError ? error.message : '守护进程内部错误'
     if (!(error instanceof AppError)) ctx.onError(error)
     send(res, status, { ok: false, error: { code, message, details: error?.details } })
+    if (actor === 'mcp' && url) {
+      logMcpCall({
+        tool,
+        method: req.method,
+        pathname: url.pathname,
+        params,
+        query,
+        body,
+        status,
+        ok: false,
+        code,
+        durationMs: Date.now() - startedAt,
+      })
+    }
   }
 })
 
@@ -394,6 +530,7 @@ async function shutdown(signal) {
   shuttingDown = true
   console.log(`[agenttrace] 收到 ${signal}，正在停止静态服务与托管进程…`)
   sampler.stop()
+  events.close()
   for (const handle of ctx.statics.values()) await handle.close().catch(() => {})
   ctx.statics.clear()
   const pids = [...ctx.children.values()].map((child) => child.pid).filter(Boolean)

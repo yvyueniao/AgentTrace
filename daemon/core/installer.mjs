@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -7,6 +6,7 @@ import { readJson } from './fsx.mjs'
 import * as lifecycle from './lifecycle.mjs'
 import { APP_TYPES } from './paths.mjs'
 import { psQuote, runPowerShell } from './powershell.mjs'
+import { runCommand, tailLines } from './proc.mjs'
 import { killTrees, matchCageProcesses, scanSystem } from './sysprobe.mjs'
 import { sendToRecycleBin } from './uninstaller.mjs'
 
@@ -77,60 +77,6 @@ const NETWORK_SEND = /(fetch\(|axios|requests\.(post|put|get)|invoke-webrequest|
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-function tailLines(text, count = 40) {
-  return String(text)
-    .split(/\r?\n/)
-    .filter((line) => line.trim() !== '')
-    .slice(-count)
-}
-
-function runCommand(command, args, { cwd, env = process.env, timeoutMs = 600000 } = {}) {
-  return new Promise((resolve) => {
-    const startedAt = Date.now()
-    const child = spawn(command, args, { cwd, env, windowsHide: true, shell: false })
-    const out = []
-    const err = []
-    let collected = 0
-    let timedOut = false
-    const collect = (list, chunk) => {
-      if (collected < 8 * 1024 * 1024) {
-        list.push(chunk)
-        collected += chunk.length
-      }
-    }
-    child.stdout.on('data', (chunk) => collect(out, chunk))
-    child.stderr.on('data', (chunk) => collect(err, chunk))
-    const timer = setTimeout(() => {
-      timedOut = true
-      child.kill()
-    }, timeoutMs)
-    child.on('error', (error) => {
-      clearTimeout(timer)
-      resolve({
-        code: null,
-        signal: null,
-        stdout: '',
-        stderr: error.message,
-        error: error.message,
-        timedOut,
-        durationMs: Date.now() - startedAt,
-      })
-    })
-    child.on('exit', (code, signal) => {
-      clearTimeout(timer)
-      resolve({
-        code,
-        signal,
-        stdout: Buffer.concat(out).toString('utf8'),
-        stderr: Buffer.concat(err).toString('utf8'),
-        error: null,
-        timedOut,
-        durationMs: Date.now() - startedAt,
-      })
-    })
-  })
 }
 
 // ---------------------------------------------------------------- security scan
@@ -948,26 +894,48 @@ export function listSessions() {
 }
 
 // Routes are registered through the installer extension slot of the daemon.
+// Every phase is written to the system ledger, success or failure, and pushes an app state event.
 export function registerInstallerRoutes(ctx, route, guard = async () => {}) {
-  route('POST', '/api/install/preflight', async ({ body }) => {
-    await guard('install.preflight', body)
-    return preflight(ctx, body ?? {})
-  })
-  route('POST', '/api/install/scaffold', async ({ body }) => {
-    await guard('install.scaffold', body)
-    return scaffold(ctx, body ?? {})
-  })
-  route('POST', '/api/install/deps', async ({ body }) => {
-    await guard('install.deps', body)
-    return installDeps(ctx, body ?? {})
-  })
-  route('POST', '/api/install/finalize', async ({ body }) => {
-    await guard('install.finalize', body)
-    return finalize(ctx, body ?? {})
-  })
-  route('POST', '/api/install/rollback', async ({ body }) => {
-    await guard('install.rollback', body)
-    return rollback(ctx, body?.id, 'manual')
-  })
+  const register = (name, handler) => {
+    route('POST', `/api/install/${name}`, async ({ body, actor }) => {
+      await guard(`install.${name}`, body, actor)
+      const startedAt = Date.now()
+      const appId = body?.id ?? null
+      const action = `install.${name}`
+      try {
+        const data = await handler(body ?? {})
+        ctx.systemLog?.append({
+          category: 'system',
+          action,
+          appId,
+          status: data?.ok === false ? 'denied' : 'ok',
+          actor: actor ?? 'user',
+          summary: `标准安装 ${name}${appId ? `：${appId}` : ''}`,
+          detail: { request: body },
+          durationMs: Date.now() - startedAt,
+        })
+        if (name === 'finalize') ctx.events?.emit('app_state', { appId, action: 'installed', at: new Date().toISOString() })
+        if (name === 'rollback') ctx.events?.emit('app_state', { appId, action: 'rolled_back', at: new Date().toISOString() })
+        return data
+      } catch (error) {
+        ctx.systemLog?.append({
+          category: 'system',
+          action,
+          appId,
+          status: 'failed',
+          actor: actor ?? 'user',
+          summary: error.message,
+          detail: { code: error.code },
+          durationMs: Date.now() - startedAt,
+        })
+        throw error
+      }
+    })
+  }
+  register('preflight', (body) => preflight(ctx, body))
+  register('scaffold', (body) => scaffold(ctx, body))
+  register('deps', (body) => installDeps(ctx, body))
+  register('finalize', (body) => finalize(ctx, body))
+  register('rollback', (body) => rollback(ctx, body?.id, 'manual'))
   route('GET', '/api/install/sessions', () => ({ sessions: listSessions() }))
 }
