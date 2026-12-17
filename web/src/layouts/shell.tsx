@@ -13,11 +13,13 @@ export function Shell({
   app,
   page,
   state,
+  headerExtra,
   children,
 }: {
   app: AppConfig
   page: AppConfig['pages'][number]
   state: PreferencesState
+  headerExtra?: ReactNode
   children: ReactNode
 }) {
   const desktop = useMedia('(min-width:1200px)')
@@ -57,6 +59,7 @@ export function Shell({
           )}
           <h1>{page.title}</h1>
           <span className="badge">{app.badge}</span>
+          {headerExtra}
           <div className="pageActions" ref={setActions} />
         </header>
         <main tabIndex={-1} ref={content}>

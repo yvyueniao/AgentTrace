@@ -1,0 +1,304 @@
+// AgentTrace 数据契约：本机真实仓库（HTTP + SSE）与公网演示仓库共用同一组类型与接口。
+export type AppType = 'web_service' | 'static_web' | 'script' | 'portable_exe'
+export type AppStatus = 'running' | 'stopped' | 'error'
+export type RunMode = 'managed' | 'external'
+export type RepositoryMode = 'local' | 'demo'
+export type PolicyMode = 'deny' | 'ask' | 'allow'
+export type ApprovalDecision = 'approve' | 'reject'
+export type LogCategory = 'system' | 'mcp' | 'escalation'
+export type LogStatus = 'ok' | 'denied' | 'failed' | 'pending'
+export type CheckupCategory = 'runaway' | 'port' | 'disk' | 'idle'
+export type Severity = 'high' | 'medium' | 'low'
+
+export type ExternalPath = {
+  path: string
+  declared?: string
+  kind: string
+  exists: boolean
+  bytes: number
+}
+export type DiskUsage = {
+  programBytes: number
+  dataBytes: number
+  logBytes: number
+  totalBytes: number
+  declaredPaths: string[]
+  externalPaths: ExternalPath[]
+}
+export type AppSummary = {
+  id: string
+  name: string
+  type: AppType
+  version: string | null
+  status: AppStatus
+  running: boolean
+  mode: RunMode | null
+  errorReason: string | null
+  static: boolean
+  pids: number[]
+  ports: number[]
+  url: string | null
+  memMB: number | null
+  readBytes: number
+  writeBytes: number
+  establishedExternal: number
+  logCaptured: boolean
+  note: string | null
+  runningSince: string | null
+  lastUsedAt: string | null
+  daysIdle: number
+  idle: boolean
+  lastExitCode: number | null
+  description: string
+  envKeyNames: string[]
+  dataPaths: string[]
+  outputPaths: string[]
+  externalPaths: string[]
+  createdAt: string | null
+  updatedAt: string | null
+  disk: DiskUsage
+}
+export type ProcessInfo = {
+  pid: number
+  ppid: number
+  name: string
+  exe: string
+  cmd: string
+  memMB: number
+}
+export type MetricPoint = {
+  t: string
+  mode: RunMode | null
+  kind: string
+  pids: number[]
+  memMB: number | null
+  readMB: number
+  writeMB: number
+  readMBpm: number | null
+  writeMBpm: number | null
+  listenPorts: number[]
+  establishedExternal: number
+  note?: string
+}
+export type AppDetail = AppSummary & {
+  processes: ProcessInfo[]
+  metrics: MetricPoint[]
+  network: { realtimeSpeed: boolean; reason: string; establishedExternal: number }
+}
+export type AppLogs = {
+  id: string
+  file: string
+  rotatedExists: boolean
+  lines: string[]
+  archives: { file: string; lines: string[] }[]
+}
+export type StartResult = {
+  id: string
+  mode: RunMode
+  static: boolean
+  pid: number | null
+  ports: number[]
+  url: string | null
+  logFile?: string
+  startedAt?: string
+}
+export type StopResult = {
+  id: string
+  stoppedPids: number[]
+  killed: unknown[]
+  staticClosed: boolean
+  remaining: number[]
+}
+export type RunResult = {
+  id: string
+  exitCode: number | null
+  signal: string | null
+  error: string | null
+  timedOut: boolean
+  durationMs: number
+  output: string
+  logFile: string
+}
+export type ShortcutResult = { id: string; file: string; target?: string; args?: string; removed?: boolean }
+export type UninstallExternalItem = {
+  path: string
+  exists: boolean
+  bytes: number
+  requested: boolean
+  removed: boolean
+}
+export type UninstallStep = {
+  step: 'stop' | 'backup' | 'shortcut' | 'recycle' | 'externalPaths'
+  stoppedPids?: number[]
+  killed?: unknown[]
+  staticClosed?: boolean
+  remaining?: number[]
+  skipped?: boolean
+  target?: string
+  entries?: { source: string; target: string; bytes: number }[]
+  failures?: { source: string; error: string }[]
+  totalBytes?: number
+  file?: string
+  removed?: boolean
+  cage?: string
+  recycled?: boolean
+  items?: UninstallExternalItem[]
+}
+export type UninstallReceipt = {
+  id: string
+  name: string
+  ok: boolean
+  keepData: boolean
+  backup: { target: string; entries: unknown[]; failures: unknown[]; totalBytes: number } | null
+  steps: UninstallStep[]
+  externalPaths: UninstallExternalItem[]
+  cage: string
+  recycled: boolean
+}
+export type CheckupItem = {
+  appId: string
+  name: string
+  category: CheckupCategory
+  severity: Severity
+  title: string
+  detail: string
+  actions: string[]
+  hint?: string
+}
+export type CheckupResult = {
+  generatedAt: string
+  checked: number
+  counts: Record<string, number>
+  items: CheckupItem[]
+}
+export type Policy = {
+  mode: PolicyMode
+  modes: PolicyMode[]
+  approvalTimeoutMs: number
+  pending: number
+  file: string
+  updatedAt: string | null
+  actionTypes: string[]
+  hardRedLines: { id: string; title: string }[]
+  note: string
+}
+export type ApprovalRequest = {
+  actionType?: string
+  command?: string | null
+  targetPaths?: string[]
+  cwd?: string | null
+  reason?: string
+  keepData?: boolean
+  deleteExternalPaths?: string[]
+}
+export type Approval = {
+  id: string
+  kind: 'custom_action' | 'uninstall' | string
+  appId: string | null
+  title: string
+  request: ApprovalRequest
+  actor: string
+  createdAt: string
+  expiresAt: string
+}
+export type ApprovalResolved = {
+  id: string
+  kind: string
+  appId: string | null
+  decision: ApprovalDecision
+  by: string
+  note: string | null
+  reason: string
+  at: string
+}
+export type SystemLogEntry = {
+  id: string
+  at: string
+  category: LogCategory
+  action: string
+  appId: string | null
+  status: LogStatus
+  actor: string
+  summary: string
+  detail: unknown
+  durationMs: number | null
+}
+export type SystemLogQuery = {
+  category?: LogCategory | ''
+  appId?: string
+  status?: LogStatus | ''
+  limit?: number
+}
+export type SystemLogPage = { file: string; total: number; entries: SystemLogEntry[] }
+export type McpConfig = {
+  config: { mcpServers: { agenttrace: { command: string; args: string[]; env: Record<string, string> } } }
+  nodePath: string
+  serverPath: string
+  daemon: string
+  note: string
+}
+export type DaemonConfig = {
+  root: string
+  appsDir: string
+  backupsDir: string
+  desktopDir: string
+  host: string
+  port: number
+  metricsIntervalMs: number
+  snapshotIntervalMs: number
+  metricsRetentionHours: number
+  logMaxBytes: number
+  idleDays: number
+  sneakRunHours: number
+  writeRateWarnMBPerMin: number
+  logBytesWarn: number
+  diskBytesWarn: number
+  corsOrigins: string[]
+}
+export type ConfigPatch = { appsDir?: string; migrate?: boolean }
+export type ConfigUpdateResult = { config: DaemonConfig; migrated: string[]; previousAppsDir: string }
+export type Health = {
+  service: string
+  version: string
+  ok: boolean
+  root: string
+  appsDir: string
+  host: string
+  port: number
+  pid: number
+  node: string
+  startedAt: string
+  uptimeSec: number
+  extensions: Record<string, boolean>
+}
+export type AgentTraceEvent = {
+  type: 'pending_approval' | 'approval_resolved' | 'system_log' | 'app_state'
+  payload: unknown
+}
+
+// 双模仓库：页面只依赖这个接口，不关心数据来自本机守护进程还是公网演示。
+export interface AgentTraceRepository {
+  readonly mode: RepositoryMode
+  health(signal?: AbortSignal): Promise<Health>
+  listApps(options?: { fresh?: boolean }, signal?: AbortSignal): Promise<AppSummary[]>
+  appDetail(id: string, options?: { fresh?: boolean; hours?: number }, signal?: AbortSignal): Promise<AppDetail>
+  appLogs(id: string, tail?: number, signal?: AbortSignal): Promise<AppLogs>
+  startApp(id: string): Promise<StartResult>
+  stopApp(id: string): Promise<StopResult>
+  runOnce(id: string): Promise<RunResult>
+  createShortcut(id: string): Promise<ShortcutResult>
+  removeShortcut(id: string): Promise<ShortcutResult>
+  uninstall(id: string, options: { keepData: boolean; deleteExternalPaths: string[] }): Promise<UninstallReceipt>
+  checkup(): Promise<CheckupResult>
+  policy(): Promise<Policy>
+  updatePolicy(patch: { mode?: PolicyMode }): Promise<Policy>
+  approvals(): Promise<Approval[]>
+  decide(id: string, decision: ApprovalDecision, note?: string): Promise<ApprovalResolved>
+  systemLogs(query: SystemLogQuery, signal?: AbortSignal): Promise<SystemLogPage>
+  mcpConfig(): Promise<McpConfig>
+  config(): Promise<DaemonConfig>
+  updateConfig(patch: ConfigPatch): Promise<ConfigUpdateResult>
+  subscribe(listener: (event: AgentTraceEvent) => void): () => void
+  // 仅演示仓库提供：模拟外部 AI 发起一条待审批请求。
+  simulateEscalation?(): Promise<void>
+}

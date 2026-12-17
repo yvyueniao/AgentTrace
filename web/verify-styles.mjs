@@ -3,7 +3,12 @@ import postcss from 'postcss'
 
 const root = new URL('./src/', import.meta.url)
 const problems = []
-const pages = new Map([['features/settings/settings.css', '/settings']])
+const pages = new Map([
+  ['features/apps/apps.css', '/apps'],
+  ['features/checkup/checkup.css', '/checkup'],
+  ['features/logs/logs.css', '/logs'],
+  ['features/settings/settings.css', '/settings'],
+])
 for (const file of readdirSync(root, { recursive: true })) {
   const path = file.replaceAll('\\', '/')
   if (!path.endsWith('.css') || path.endsWith('.generated.css')) continue

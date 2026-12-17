@@ -1,0 +1,69 @@
+:where([data-astra-page="/checkup"]) {
+  .checkupGroups {
+    display: grid;
+    gap: var(--unit);
+  }
+  .checkupGroup {
+    display: grid;
+    gap: var(--space-3);
+    padding: var(--unit);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--card-bg);
+  }
+  .checkupGroup header {
+    display: grid;
+    gap: var(--space-1);
+  }
+  .checkupGroup h3 {
+    font: var(--font-title-card);
+  }
+  .groupCount {
+    font: var(--font-text-meta);
+    color: var(--muted);
+  }
+  .checkupGroup header p {
+    color: var(--muted);
+  }
+  .checkupItems {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: var(--space-3);
+  }
+  .checkupItems li {
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--soft);
+  }
+  .itemHead {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .itemHead strong {
+    font: var(--font-text-control);
+  }
+  .itemTitle {
+    color: var(--muted);
+    font: var(--font-text-meta);
+  }
+  .itemDetail {
+    font: var(--font-text-body);
+    overflow-wrap: anywhere;
+  }
+  .itemHint {
+    color: var(--link);
+    font: var(--font-text-meta);
+  }
+  .itemActions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+}

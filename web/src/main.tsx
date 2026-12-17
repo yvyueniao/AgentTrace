@@ -1,8 +1,8 @@
 import './style.css'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createHashRouter, Navigate, Outlet, RouterProvider, useMatches, useOutletContext } from 'react-router'
-import { Layers3, LayoutGrid, Settings } from 'lucide-react'
+import { AppWindow, Layers3, ScrollText, Settings, Stethoscope } from 'lucide-react'
 import { usePreferences, Controls } from './theme/appearance'
 import { loadPage } from './app/router/page-loader'
 import { Shell } from './layouts/shell'
@@ -10,21 +10,39 @@ import { Mark } from './layouts/sidebar'
 import { createScope } from './app/bootstrap/scope'
 import { pages } from './app/page-map'
 import { PageBoundary, WorkspaceFailure } from './app/router/errors'
-
 import { readConfig } from './app/config'
 import { createAccess, type Capability } from './domain/access'
+import { agentTrace, ApprovalBanner, DemoHint, ModeControl, modeBadge } from './app/bootstrap/agenttrace'
+
 const config = readConfig({ name: import.meta.env.VITE_APP_NAME, role: import.meta.env.VITE_DEMO_ROLE })
 const can = createAccess(config.role)
-const WorkspacePage = loadPage('工作台', async () => (await import('./app/bootstrap/workspace')).WorkspacePage)
-const SettingsPage = loadPage('外观与配置', async () => (await import('./features/settings/settings')).SettingsPage)
-const settings = { path: pages.settings.path, title: '外观与配置', icon: Settings }
+const AppsPage = loadPage('我的软件', async () => (await import('./app/bootstrap/apps')).AppsPage)
+const CheckupPage = loadPage('一键体检', async () => (await import('./app/bootstrap/checkup')).CheckupPage)
+const LogsPage = loadPage('系统日志', async () => (await import('./app/bootstrap/logs')).LogsPage)
+const SettingsPage = loadPage('设置', async () => (await import('./features/settings/settings')).SettingsPage)
+const settings = { path: pages.settings.path, title: '设置', icon: Settings }
+// The navigation is deliberately limited to four pages: 我的软件 / 一键体检 / 系统日志 / 设置.
 const routes = [
   {
-    path: pages.workspace.path,
-    title: '工作台',
-    icon: LayoutGrid,
-    Component: WorkspacePage,
-    capability: pages.workspace.capability,
+    path: pages.apps.path,
+    title: '我的软件',
+    icon: AppWindow,
+    Component: AppsPage,
+    capability: pages.apps.capability,
+  },
+  {
+    path: pages.checkup.path,
+    title: '一键体检',
+    icon: Stethoscope,
+    Component: CheckupPage,
+    capability: pages.checkup.capability,
+  },
+  {
+    path: pages.logs.path,
+    title: '系统日志',
+    icon: ScrollText,
+    Component: LogsPage,
+    capability: pages.logs.capability,
   },
 ] satisfies (import('./layouts/sidebar').AppConfig['pages'][number] & {
   Component: React.ComponentType
@@ -39,6 +57,8 @@ const app = {
   pages: routes.filter((page) => can(page.capability)),
 }
 const startPages = app.pages.filter((page) => !('development' in page && page.development))
+// Probe the local daemon once at startup: connected means the real repository, otherwise the demo one.
+void agentTrace.init()
 function StartPage() {
   const { state } = useOutletContext<{ state: ReturnType<typeof usePreferences> }>()
   return <Navigate replace to={state.startPath ?? app.pages[0].path} />
@@ -47,13 +67,23 @@ function Workspace() {
   const pageId = useMatches().at(-1)?.id
   const state = usePreferences(startPages, pageId)
   const [context] = useState(() => createScope(can))
-  const page = [...app.pages, settings].find((p) => p.path === pageId) ?? app.pages[0]
+  const trace = useSyncExternalStore(agentTrace.subscribe, agentTrace.getSnapshot)
+  const view = {
+    ...app,
+    badge: modeBadge(trace.mode),
+    pages: app.pages.map((page) =>
+      page.path === pages.logs.path ? { ...page, badge: trace.approvals.length || undefined } : page,
+    ),
+  }
+  const page = [...view.pages, settings].find((p) => p.path === pageId) ?? view.pages[0]
   useEffect(() => {
     document.title = page.title + ' · ' + app.name
   }, [page])
   return (
     <Controls state={state}>
-      <Shell app={app} state={state} page={page}>
+      <Shell app={view} state={state} page={page} headerExtra={<ModeControl />}>
+        <ApprovalBanner />
+        <DemoHint />
         <PageBoundary key={page.path} name={page.title}>
           <Outlet context={{ ...context, state }} />
         </PageBoundary>

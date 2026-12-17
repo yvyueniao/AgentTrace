@@ -7,6 +7,7 @@ import { navigationTheme as tokens } from '../../theme/navigation.generated'
 import { background, densities, initial, modes, useMedia } from '../../theme/appearance'
 import type { PreferencesState } from '../../theme/appearance'
 import { PageActions } from '../../layouts/actions'
+import { BusinessSettings } from './business-settings'
 import './settings.css'
 
 function Group({
@@ -308,6 +309,7 @@ export function SettingsPage() {
           {narrow && resetButton}
         </footer>
       </section>
+      <BusinessSettings />
       <Modal
         interaction="confirm"
         centered

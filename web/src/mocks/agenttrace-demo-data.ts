@@ -1,0 +1,495 @@
+import type {
+  AppStatus,
+  AppType,
+  ApprovalRequest,
+  LogCategory,
+  LogStatus,
+  MetricPoint,
+  ProcessInfo,
+  RunMode,
+  SystemLogEntry,
+} from '../domain/agenttrace'
+
+// 公网演示数据：完全虚构、脱敏，不含任何真实用户名、真实路径或凭据。
+const MB = 1024 * 1024
+export const DEMO_ROOT = 'C:\\AgentTraceDemo'
+export const DEMO_APPS_DIR = DEMO_ROOT + '\\apps'
+export const DEMO_BACKUPS_DIR = DEMO_ROOT + '\\backups'
+export const DEMO_DESKTOP_DIR = 'C:\\Users\\DemoUser\\Desktop'
+
+export type DemoApp = {
+  id: string
+  name: string
+  type: AppType
+  version: string
+  description: string
+  cage: string
+  status: AppStatus
+  mode: RunMode | null
+  errorReason: string | null
+  note: string | null
+  static: boolean
+  pids: number[]
+  ports: number[]
+  port: number | null
+  portOwner: { pid: number; name: string } | null
+  url: string | null
+  memMB: number | null
+  establishedExternal: number
+  runningSince: string | null
+  lastUsedAt: string | null
+  lastExitCode: number | null
+  dataPaths: string[]
+  outputPaths: string[]
+  externalPaths: { path: string; bytes: number }[]
+  envKeyNames: string[]
+  disk: { programBytes: number; dataBytes: number; logBytes: number }
+  processes: ProcessInfo[]
+  metrics: MetricPoint[]
+  logs: string[]
+  shortcut: boolean
+  removed: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+type MetricSpec = {
+  seed: number
+  fromMinutes: number
+  toMinutes: number
+  memBase: number
+  memSwing: number
+  memNoise: number
+  readBase: number
+  writeBase: number
+  writeSpikes?: { minute: number; value: number }[]
+  gaps?: number[]
+}
+
+const round1 = (value: number) => Math.round(value * 10) / 10
+const round2 = (value: number) => Math.round(value * 100) / 100
+
+function lcg(seed: number) {
+  let state = seed >>> 0
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0
+    return state / 4294967296
+  }
+}
+
+// 最近一小时每分钟一个点，更早的每 10 分钟一个点，时间严格递增，方便前端按窗口切分。
+function buildMetrics(now: number, spec: MetricSpec, mode: RunMode): MetricPoint[] {
+  const random = lcg(spec.seed)
+  const offsets: number[] = []
+  for (let minute = Math.min(60, spec.fromMinutes); minute >= spec.toMinutes; minute -= 1) offsets.push(minute)
+  for (let minute = 1440; minute > Math.max(60, spec.fromMinutes); minute -= 10) offsets.push(minute)
+  return offsets
+    .filter((minute) => minute <= spec.fromMinutes && minute >= spec.toMinutes)
+    .sort((a, b) => b - a)
+    .map((minute) => {
+      const phase = (now / 60000 + minute) / 37
+      const mem = round1(spec.memBase + spec.memSwing * Math.sin(phase) + (random() - 0.5) * spec.memNoise)
+      const spike = spec.writeSpikes?.find((item) => item.minute === minute)
+      const write = spike ? spike.value : round2(Math.max(0, spec.writeBase * (0.4 + random())))
+      const read = round2(Math.max(0, spec.readBase * (0.4 + random())))
+      const missing = spec.gaps?.includes(minute) ?? false
+      return {
+        t: new Date(now - minute * 60000).toISOString(),
+        mode,
+        kind: 'process',
+        pids: [],
+        memMB: missing ? null : mem,
+        readMB: round1(read * 20),
+        writeMB: round1(write * 20),
+        readMBpm: missing ? null : read,
+        writeMBpm: missing ? null : write,
+        listenPorts: [],
+        establishedExternal: 0,
+      }
+    })
+}
+
+function stamp(now: number, minutesAgo: number) {
+  return new Date(now - minutesAgo * 60000).toISOString()
+}
+
+function log(now: number, minutesAgo: number, level: string, text: string) {
+  return `${stamp(now, minutesAgo).slice(0, 19).replace('T', ' ')} [${level}] ${text}`
+}
+
+function process(pid: number, name: string, exe: string, cmd: string, memMB: number): ProcessInfo {
+  return { pid, ppid: 4120, name, exe, cmd, memMB }
+}
+
+export function buildDemoApps(now: number): DemoApp[] {
+  const notesCage = DEMO_APPS_DIR + '\\course-notes'
+  const signupCage = DEMO_APPS_DIR + '\\club-signup'
+  const renamerCage = DEMO_APPS_DIR + '\\thesis-renamer'
+  const dictCage = DEMO_APPS_DIR + '\\offline-dict'
+  return [
+    {
+      id: 'course-notes',
+      name: '课程笔记整理器',
+      type: 'web_service',
+      version: '1.4.2',
+      description: '把课堂录音转成文字并按课程归档的本地小工具，带一个网页界面。',
+      cage: notesCage,
+      status: 'error',
+      mode: null,
+      errorReason: '启动失败：端口 4521 已被本机其他程序占用（EADDRINUSE）',
+      note: null,
+      static: false,
+      pids: [],
+      ports: [],
+      port: 4521,
+      portOwner: { pid: 8123, name: 'python.exe' },
+      url: null,
+      memMB: null,
+      establishedExternal: 0,
+      runningSince: null,
+      lastUsedAt: stamp(now, 55),
+      lastExitCode: 1,
+      dataPaths: ['data/notes.db'],
+      outputPaths: ['outputs/exports'],
+      externalPaths: [{ path: 'C:\\Users\\DemoUser\\Documents\\课程笔记导出', bytes: Math.round(12.4 * MB) }],
+      envKeyNames: ['NOTES_API_KEY'],
+      disk: { programBytes: Math.round(148 * MB), dataBytes: Math.round(42 * MB), logBytes: Math.round(3.1 * MB) },
+      processes: [],
+      metrics: buildMetrics(
+        now,
+        {
+          seed: 20261,
+          fromMinutes: 1440,
+          toMinutes: 41,
+          memBase: 182,
+          memSwing: 18,
+          memNoise: 9,
+          readBase: 0.6,
+          writeBase: 1.4,
+        },
+        'managed',
+      ),
+      logs: [
+        log(now, 60, 'info', '服务启动，监听 127.0.0.1:4521'),
+        log(now, 58, 'info', '已加载 12 门课程、418 条笔记'),
+        log(now, 47, 'warn', '转写队列积压 3 条，已自动降速'),
+        log(now, 41, 'error', 'listen EADDRINUSE: address already in use 127.0.0.1:4521'),
+        log(now, 41, 'error', '服务退出，退出码 1'),
+        log(now, 41, 'info', '上游接口返回 401，已忽略（Authorization: Bearer ***）'),
+      ],
+      shortcut: true,
+      removed: false,
+      createdAt: stamp(now, 60 * 24 * 46),
+      updatedAt: stamp(now, 41),
+    },
+    {
+      id: 'club-signup',
+      name: '社团报名页',
+      type: 'static_web',
+      version: '1.0.0',
+      description: '社团招新用的静态报名页，报名表存在本地文件里。',
+      cage: signupCage,
+      status: 'stopped',
+      mode: null,
+      errorReason: null,
+      note: null,
+      static: false,
+      pids: [],
+      ports: [],
+      port: null,
+      portOwner: null,
+      url: null,
+      memMB: null,
+      establishedExternal: 0,
+      runningSince: null,
+      lastUsedAt: stamp(now, 60 * 24 * 23),
+      lastExitCode: 0,
+      dataPaths: ['data/signups.json'],
+      outputPaths: [],
+      externalPaths: [],
+      envKeyNames: [],
+      disk: { programBytes: Math.round(6.2 * MB), dataBytes: Math.round(0.8 * MB), logBytes: Math.round(0.2 * MB) },
+      processes: [],
+      metrics: [],
+      logs: [
+        log(now, 60 * 24 * 23, 'info', '静态服务由守护进程内置提供，端口 4533'),
+        log(now, 60 * 24 * 23, 'info', '收到 1 条报名表，已写入 data/signups.json'),
+        log(now, 60 * 24 * 23, 'info', '用户主动关闭服务'),
+      ],
+      shortcut: false,
+      removed: false,
+      createdAt: stamp(now, 60 * 24 * 120),
+      updatedAt: stamp(now, 60 * 24 * 23),
+    },
+    {
+      id: 'thesis-renamer',
+      name: '论文文件改名脚本',
+      type: 'script',
+      version: '0.3.1',
+      description: '按「学号-姓名-题目」批量改名的命令行小脚本，跑完即退出。',
+      cage: renamerCage,
+      status: 'running',
+      mode: 'managed',
+      errorReason: null,
+      note: null,
+      static: false,
+      pids: [9412],
+      ports: [],
+      port: null,
+      portOwner: null,
+      url: null,
+      memMB: 42.6,
+      establishedExternal: 0,
+      runningSince: stamp(now, 25),
+      lastUsedAt: stamp(now, 25),
+      lastExitCode: null,
+      dataPaths: [],
+      outputPaths: ['outputs/renamed'],
+      externalPaths: [],
+      envKeyNames: [],
+      disk: { programBytes: Math.round(2.1 * MB), dataBytes: 0, logBytes: Math.round(9.8 * MB) },
+      processes: [process(9412, 'node.exe', renamerCage + '\\env\\node.exe', 'node app/rename.mjs --batch', 42.6)],
+      metrics: buildMetrics(
+        now,
+        {
+          seed: 20262,
+          fromMinutes: 25,
+          toMinutes: 0,
+          memBase: 42,
+          memSwing: 4,
+          memNoise: 3,
+          readBase: 0.4,
+          writeBase: 0.9,
+        },
+        'managed',
+      ),
+      logs: [
+        log(now, 25, 'info', '开始批量改名，共 1280 个文件'),
+        log(now, 20, 'info', '已处理 400 个文件'),
+        log(now, 12, 'warn', '发现 2 个重名文件，已追加序号'),
+        log(now, 6, 'info', '已处理 1000 个文件'),
+        log(now, 1, 'info', '已处理 1240 个文件'),
+      ],
+      shortcut: false,
+      removed: false,
+      createdAt: stamp(now, 60 * 24 * 9),
+      updatedAt: stamp(now, 25),
+    },
+    {
+      id: 'offline-dict',
+      name: '离线词典查询器',
+      type: 'portable_exe',
+      version: '2.1.0',
+      description: '免安装的绿色词典程序，断网也能查词，词库放在笼子外。',
+      cage: dictCage,
+      status: 'running',
+      mode: 'external',
+      errorReason: null,
+      note: '外部启动：未接管终端输出，仅可监控与关闭',
+      static: false,
+      pids: [6210],
+      ports: [4590],
+      port: null,
+      portOwner: null,
+      url: null,
+      memMB: 96.4,
+      establishedExternal: 2,
+      runningSince: stamp(now, 60 * 31),
+      lastUsedAt: stamp(now, 60 * 31),
+      lastExitCode: null,
+      dataPaths: ['data/history.db'],
+      outputPaths: [],
+      externalPaths: [{ path: 'C:\\Users\\DemoUser\\Documents\\词典词库', bytes: Math.round(88 * MB) }],
+      envKeyNames: [],
+      disk: { programBytes: Math.round(612 * MB), dataBytes: Math.round(96 * MB), logBytes: Math.round(5.4 * MB) },
+      processes: [
+        process(6210, 'dict.exe', dictCage + '\\app\\dict.exe', 'dict.exe --minimized', 96.4),
+        process(6211, 'dict-helper.exe', dictCage + '\\app\\dict-helper.exe', 'dict-helper.exe', 21.8),
+      ],
+      metrics: buildMetrics(
+        now,
+        {
+          seed: 20263,
+          fromMinutes: 1440,
+          toMinutes: 0,
+          memBase: 96,
+          memSwing: 9,
+          memNoise: 6,
+          readBase: 0.8,
+          writeBase: 2.2,
+          writeSpikes: [
+            { minute: 0, value: 46.5 },
+            { minute: 12, value: 38.2 },
+          ],
+          gaps: [3, 4, 17],
+        },
+        'external',
+      ),
+      logs: [
+        log(now, 60 * 31, 'info', '检测到外部启动，未接管终端输出'),
+        log(now, 60 * 12, 'info', '词库索引校验完成'),
+        log(now, 60 * 3, 'warn', '写入速率异常升高，疑似正在重建索引'),
+        log(now, 12, 'warn', '索引重建写入 38.2 MB/min'),
+        log(now, 2, 'warn', '索引重建写入 46.5 MB/min'),
+      ],
+      shortcut: false,
+      removed: false,
+      createdAt: stamp(now, 60 * 24 * 200),
+      updatedAt: stamp(now, 60 * 31),
+    },
+  ]
+}
+
+type LedgerSeed = {
+  minutesAgo: number
+  category: LogCategory
+  action: string
+  appId?: string | null
+  status: LogStatus
+  actor: string
+  summary: string
+  detail?: unknown
+  durationMs?: number | null
+}
+
+const LEDGER: LedgerSeed[] = [
+  {
+    minutesAgo: 41,
+    category: 'system',
+    action: 'app.start',
+    appId: 'course-notes',
+    status: 'failed',
+    actor: 'user',
+    summary: '启动失败：端口 4521 已被本机其他程序占用',
+    detail: { code: 'EADDRINUSE', port: 4521 },
+    durationMs: 320,
+  },
+  {
+    minutesAgo: 38,
+    category: 'mcp',
+    action: 'list_apps',
+    status: 'ok',
+    actor: 'mcp',
+    summary: 'list_apps 成功',
+    detail: { tool: 'list_apps', args: { query: {}, body: null } },
+    durationMs: 48,
+  },
+  {
+    minutesAgo: 36,
+    category: 'mcp',
+    action: 'get_app_logs',
+    appId: 'course-notes',
+    status: 'ok',
+    actor: 'mcp',
+    summary: 'get_app_logs 成功',
+    detail: { tool: 'get_app_logs', args: { query: { tail: 80 }, body: null } },
+    durationMs: 22,
+  },
+  {
+    minutesAgo: 30,
+    category: 'escalation',
+    action: 'custom_action.blocked',
+    appId: 'course-notes',
+    status: 'denied',
+    actor: 'mcp',
+    summary: '命中硬红线：禁止提权或新增管理员',
+    detail: { actionType: 'run_command', command: 'runas /user:Administrator cmd', reason: '想以管理员身份重启服务' },
+  },
+  {
+    minutesAgo: 26,
+    category: 'system',
+    action: 'checkup',
+    status: 'ok',
+    actor: 'user',
+    summary: '一键体检完成，发现 6 个问题',
+    detail: { counts: { runaway: 2, port: 1, disk: 2, idle: 1 } },
+    durationMs: 410,
+  },
+  {
+    minutesAgo: 24,
+    category: 'mcp',
+    action: 'uninstall_app',
+    appId: 'club-signup',
+    status: 'denied',
+    actor: 'mcp',
+    summary: 'uninstall_app 失败（POLICY_DENIED）',
+    detail: { tool: 'uninstall_app', args: { body: { keepData: true, deleteExternalPaths: [] } } },
+    durationMs: 120000,
+  },
+  {
+    minutesAgo: 24,
+    category: 'escalation',
+    action: 'approval.reject',
+    appId: 'club-signup',
+    status: 'denied',
+    actor: 'user',
+    summary: 'AI 申请卸载应用 club-signup → 拒绝',
+    detail: { note: '这个报名页还要用，先别删' },
+  },
+  {
+    minutesAgo: 18,
+    category: 'system',
+    action: 'policy.update',
+    status: 'ok',
+    actor: 'user',
+    summary: '越界执行策略更新为 ask',
+    detail: { mode: 'ask', approvalTimeoutMs: 120000 },
+  },
+  {
+    minutesAgo: 9,
+    category: 'mcp',
+    action: 'run_checkup',
+    status: 'ok',
+    actor: 'mcp',
+    summary: 'run_checkup 成功',
+    detail: { tool: 'run_checkup', args: { body: {} } },
+    durationMs: 380,
+  },
+  {
+    minutesAgo: 4,
+    category: 'system',
+    action: 'app.shortcut.create',
+    appId: 'course-notes',
+    status: 'ok',
+    actor: 'user',
+    summary: '已生成桌面托管快捷方式',
+    detail: { file: DEMO_DESKTOP_DIR + '\\AgentTrace - 课程笔记整理器.lnk' },
+  },
+]
+
+export function buildDemoLedger(now: number): SystemLogEntry[] {
+  return LEDGER.map((seed, index) => ({
+    id: 'demo-seed-' + (index + 1),
+    at: stamp(now, seed.minutesAgo),
+    category: seed.category,
+    action: seed.action,
+    appId: seed.appId ?? null,
+    status: seed.status,
+    actor: seed.actor,
+    summary: seed.summary,
+    detail: seed.detail ?? null,
+    durationMs: seed.durationMs ?? null,
+  }))
+}
+
+// 「模拟 AI 发起越界审批」按钮使用的两套申请模板，轮流出现。
+export const DEMO_ESCALATIONS: { kind: string; appId: string; title: string; request: ApprovalRequest }[] = [
+  {
+    kind: 'custom_action',
+    appId: 'offline-dict',
+    title: 'AI 申请在 offline-dict 内执行 run_command',
+    request: {
+      actionType: 'run_command',
+      command: 'npm run rebuild-index',
+      targetPaths: [],
+      cwd: 'app',
+      reason: '词库索引损坏导致查询报错，标准流程无法修复，需要在笼子内重建索引',
+    },
+  },
+  {
+    kind: 'uninstall',
+    appId: 'club-signup',
+    title: 'AI 申请卸载应用 club-signup',
+    request: { keepData: true, deleteExternalPaths: [] },
+  },
+]

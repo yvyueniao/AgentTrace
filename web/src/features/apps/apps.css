@@ -1,0 +1,288 @@
+:where([data-astra-page="/apps"]) {
+  .appGrid {
+    display: grid;
+    gap: var(--unit);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .appCard {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+    padding: var(--unit);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--card-bg);
+  }
+  .appHead {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .appName {
+    font: var(--font-title-card);
+    color: var(--color-text);
+    text-align: left;
+  }
+  .appName:hover {
+    color: var(--link);
+  }
+  .typeTag {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--space-6);
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--soft);
+    color: var(--muted);
+    font: var(--font-text-meta);
+  }
+  .appHead .status {
+    margin-left: auto;
+  }
+  .reason {
+    color: var(--status-error);
+    font: var(--font-text-meta);
+  }
+  .facts,
+  .detailFacts {
+    display: grid;
+    gap: var(--space-3);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .facts > div,
+  .detailFacts > div {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .facts span,
+  .detailFacts span {
+    color: var(--muted);
+    font: var(--font-text-meta);
+  }
+  .facts strong,
+  .detailFacts strong {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    font: var(--font-text-control);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .diskBar {
+    display: flex;
+    height: var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--soft);
+    overflow: hidden;
+  }
+  .diskBar.large {
+    height: var(--space-3);
+  }
+  .diskBar i {
+    display: block;
+    height: 100%;
+  }
+  .diskBar .program,
+  .diskList .program {
+    background: var(--tile-blue);
+  }
+  .diskBar .data,
+  .diskList .data {
+    background: var(--tile-teal);
+  }
+  .diskBar .logs,
+  .diskList .logs {
+    background: var(--tile-orange);
+  }
+  .diskNote,
+  .paths,
+  .networkNote,
+  .trendNote,
+  .logHint {
+    color: var(--muted);
+    font: var(--font-text-meta);
+  }
+  .logHint {
+    color: var(--link);
+  }
+  .appActions,
+  .detailActions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .appActions {
+    margin-top: auto;
+  }
+  .appDetail {
+    container-type: inline-size;
+    display: grid;
+    gap: var(--unit);
+  }
+  .detailSection {
+    display: grid;
+    gap: var(--space-3);
+    padding-bottom: var(--unit);
+    border-bottom: 1px solid var(--line);
+  }
+  .detailSection:last-of-type {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+  .detailSection h3 {
+    font: var(--font-title-card);
+  }
+  .detailFacts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .detailFacts .wide {
+    grid-column: 1 / -1;
+  }
+  .mono {
+    font-family: ui-monospace, Consolas, monospace;
+  }
+  .isolationList,
+  .diskList,
+  .wizardSteps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: var(--space-3);
+  }
+  .isolationList li,
+  .wizardSteps li {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--soft);
+  }
+  .isolationList strong,
+  .wizardSteps strong {
+    font: var(--font-text-control);
+    color: var(--color-text);
+  }
+  .isolationList p,
+  .wizardSteps p {
+    color: var(--muted);
+  }
+  .diskList li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .diskList i {
+    width: var(--space-3);
+    height: var(--space-3);
+    border-radius: var(--radius-sm);
+  }
+  .diskList strong {
+    font: var(--font-text-control);
+    font-variant-numeric: tabular-nums;
+  }
+  .diskList em {
+    font: var(--font-text-meta);
+    font-style: normal;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .trendGrid {
+    display: grid;
+    gap: var(--unit);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .trendChart {
+    margin: 0;
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .trendChart figcaption {
+    font: var(--font-text-control);
+  }
+  .trendLegend {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    flex-wrap: wrap;
+    color: var(--muted);
+    font: var(--font-text-meta);
+  }
+  .trendLegend span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .trendLegend i {
+    display: block;
+    width: var(--space-4);
+    height: var(--space-1);
+    border-radius: var(--radius-pill);
+    background: currentColor;
+  }
+  .trendLegend strong {
+    color: var(--color-text);
+  }
+  .logView {
+    margin: 0;
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--soft);
+    max-height: 50dvh;
+    overflow: auto;
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: var(--text-meta-size);
+    line-height: var(--text-meta-line);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .uninstallWizard {
+    display: grid;
+    gap: var(--unit);
+  }
+  .wizardSteps.done li {
+    background: color-mix(in srgb, var(--status-success-bg) 55%, var(--color-surface));
+  }
+  .externalPaths {
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+  }
+  .externalPaths legend {
+    padding-inline: var(--space-2);
+    font: var(--font-text-control);
+  }
+  @container (width >= 760px) {
+    .appGrid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @container (width >= 1240px) {
+    .appGrid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  @container (width >= 900px) {
+    .trendGrid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @container (width < 560px) {
+    .facts {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .detailFacts {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

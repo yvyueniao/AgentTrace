@@ -4,7 +4,7 @@ import { PanelLeftClose, PanelLeftOpen, ChevronsLeft, ChevronsRight } from 'luci
 import type { LucideIcon } from 'lucide-react'
 import './sidebar.css'
 
-type Item = { path: string; title: string; icon: LucideIcon; development?: boolean }
+type Item = { path: string; title: string; icon: LucideIcon; development?: boolean; badge?: number }
 export type AppConfig = {
   name: string
   logo: LucideIcon
@@ -42,18 +42,24 @@ export function Sidebar({ app, variant, active, compact, toggle, expanded, onNav
   const Fold = variant === 'A' ? (compact ? ChevronsRight : ChevronsLeft) : compact ? PanelLeftOpen : PanelLeftClose
   function entry(item: Item) {
     const selected = item.path === active
+    const pending = item.badge ? item.badge + ' 条待审批' : ''
     return (
       <Tooltip key={item.path} title={compact ? item.title : null} placement="right" trigger={['hover', 'focus']}>
         <Link
           to={item.path}
           data-development={item.development || undefined}
-          aria-label={item.title}
+          aria-label={pending ? item.title + '（' + pending + '）' : item.title}
           aria-current={selected ? 'page' : undefined}
           className={selected ? 'active' : undefined}
           onClick={() => onNavigate?.()}
         >
           <item.icon size={18} />
           {!compact && item.title}
+          {item.badge ? (
+            <span className="navDot" aria-hidden="true">
+              {item.badge}
+            </span>
+          ) : null}
         </Link>
       </Tooltip>
     )
