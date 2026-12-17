@@ -1,0 +1,16 @@
+{
+  "name": "agenttrace",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "daemon": "node daemon/http-server.mjs",
+    "cli": "node daemon/cli.mjs",
+    "selftest": "node daemon/selftest.mjs",
+    "web:dev": "npm --prefix web run dev",
+    "web:build": "npm --prefix web run build",
+    "web:check": "npm --prefix web run check"
+  }
+}

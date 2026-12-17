@@ -1,0 +1,431 @@
+// Real machine self test. It boots the daemon against an isolated temporary root,
+// exercises every core capability against real processes and files, then cleans up.
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { pathSize } from './core/fsx.mjs'
+import { killTrees, matchCageProcesses, scanSystem } from './core/sysprobe.mjs'
+
+const DAEMON_DIR = path.dirname(fileURLToPath(import.meta.url))
+const SERVER_PATH = path.join(DAEMON_DIR, 'http-server.mjs')
+const results = []
+const daemonLog = []
+let base = ''
+let root = ''
+let daemon = null
+
+function record(name, ok, detail = '') {
+  results.push({ name, ok, detail })
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  —— ${detail}` : ''}`)
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function freePort() {
+  const server = net.createServer()
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  await new Promise((resolve) => server.close(resolve))
+  return port
+}
+
+async function api(method, urlPath, body) {
+  const response = await fetch(base + urlPath, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(60000),
+  })
+  const payload = await response.json().catch(() => ({ ok: false, error: { code: 'BAD_RESPONSE', message: 'not json' } }))
+  return { status: response.status, ok: payload.ok === true, data: payload.data, error: payload.error }
+}
+
+async function must(method, urlPath, body) {
+  const result = await api(method, urlPath, body)
+  if (!result.ok) throw new Error(`${method} ${urlPath} 失败：${result.error?.code} ${result.error?.message}`)
+  return result.data
+}
+
+function write(file, content) {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, content, 'utf8')
+}
+
+const SERVER_JS = `import { spawn } from 'node:child_process'
+import http from 'node:http'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const outDir = process.env.DEMO_OUT ?? path.join(here, '..', 'outputs')
+const port = Number(process.env.DEMO_PORT ?? 0)
+console.log('demo-worker: boot out=' + outDir + ' port=' + port)
+for (let i = 0; i < 400; i += 1) console.log('demo-worker: startup line ' + i + ' ' + 'x'.repeat(120))
+const child = spawn(process.execPath, [path.join(here, 'child.js')], { cwd: here, stdio: ['ignore', 'inherit', 'inherit'], env: process.env })
+console.log('demo-worker: child pid=' + child.pid)
+const server = http.createServer((req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' })
+  res.end('demo-worker ok')
+})
+server.listen(port, '127.0.0.1', () => console.log('demo-worker: listening ' + port))
+`
+
+const CHILD_JS = `import fs from 'node:fs'
+import path from 'node:path'
+
+const outDir = process.env.DEMO_OUT ?? process.cwd()
+const file = path.join(outDir, 'churn.bin')
+const chunk = Buffer.alloc(128 * 1024, 7)
+console.log('demo-child: writing ' + file)
+const timer = setInterval(() => {
+  try {
+    fs.appendFileSync(file, chunk)
+  } catch (error) {
+    console.log('demo-child: write failed ' + error.message)
+  }
+}, 200)
+process.on('SIGTERM', () => {
+  clearInterval(timer)
+  process.exit(0)
+})
+`
+
+const MAIN_JS = `import fs from 'node:fs'
+import path from 'node:path'
+
+const outDir = process.env.DEMO_OUT ?? process.cwd()
+console.log('demo-script: start')
+console.log('demo-script: outDir=' + outDir)
+fs.mkdirSync(outDir, { recursive: true })
+fs.writeFileSync(path.join(outDir, 'run-result.txt'), 'ok ' + new Date().toISOString() + '\\n')
+console.log('demo-script: wrote run-result.txt')
+console.log('demo-script: done')
+`
+
+const NOOP_JS = "console.log('noop')\n"
+const INDEX_HTML = `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>demo-static</title></head>
+<body><h1>agenttrace demo static</h1></body></html>
+`
+
+async function recycleBinNames() {
+  const { execFile } = await import('node:child_process')
+  const { promisify } = await import('node:util')
+  const run = promisify(execFile)
+  const script = `$shell = New-Object -ComObject Shell.Application\n$bin = $shell.Namespace(0xA)\n$names = @()\nforeach ($item in $bin.Items()) { $names += $item.Name }\n$names -join '|'`
+  const encoded = Buffer.from(script, 'utf16le').toString('base64')
+  const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], {
+    timeout: 60000,
+    maxBuffer: 16 * 1024 * 1024,
+    windowsHide: true,
+  })
+  return stdout.trim().split('|')
+}
+
+async function waitFor(check, timeoutMs = 15000, stepMs = 400) {
+  const deadline = Date.now() + timeoutMs
+  let last
+  while (Date.now() < deadline) {
+    last = await check()
+    if (last) return last
+    await sleep(stepMs)
+  }
+  return last
+}
+
+async function run() {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'agenttrace-selftest-'))
+  const desktop = path.join(root, 'desktop')
+  const port = await freePort()
+  const workerPort = await freePort()
+  const externalPort = await freePort()
+  base = `http://127.0.0.1:${port}`
+  write(path.join(root, 'config.json'), JSON.stringify({ metricsIntervalMs: 1500, snapshotIntervalMs: 1500, logMaxBytes: 32768, idleDays: 14, sneakRunHours: 6 }, null, 2))
+  console.log(`临时根目录：${root}`)
+  console.log(`守护进程端口：${port}（默认 4399，自测用独立端口避免冲突）`)
+
+  daemon = spawn(process.execPath, [SERVER_PATH], {
+    env: { ...process.env, AGENTTRACE_ROOT: root, AGENTTRACE_PORT: String(port), AGENTTRACE_DESKTOP_DIR: desktop },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  })
+  daemon.stdout.on('data', (chunk) => daemonLog.push(chunk.toString()))
+  daemon.stderr.on('data', (chunk) => daemonLog.push(chunk.toString()))
+
+  const health = await waitFor(async () => {
+    try {
+      const result = await api('GET', '/api/health')
+      return result.ok ? result.data : null
+    } catch {
+      return null
+    }
+  }, 20000)
+  record('守护进程启动并只监听回环地址', Boolean(health) && health.host === '127.0.0.1', health ? `root=${health.root} pid=${health.pid} node=${health.node}` : '未启动')
+  if (!health) throw new Error('守护进程未启动')
+
+  const cfg = await must('GET', '/api/config')
+  record('配置读取（根目录/桌面目录已被隔离）', cfg.root === root && cfg.desktopDir === desktop, `appsDir=${cfg.appsDir} desktop=${cfg.desktopDir}`)
+
+  // ---- manifest safety ----
+  const badKey = await api('POST', '/api/apps', {
+    id: 'bad-secret',
+    type: 'script',
+    launch: { command: 'node', args: ['x.js'], env: { OPENAI_API_KEY: 'sk-abcdefghijklmnopqrstuvwx' } },
+  })
+  record('拒绝写入含密钥字段的说明书', badKey.status === 400 && badKey.error?.code === 'SENSITIVE_CONTENT', `${badKey.status} ${badKey.error?.code}`)
+  const badValue = await api('POST', '/api/apps', {
+    id: 'bad-token',
+    type: 'script',
+    description: 'token=abcdef1234567890',
+    launch: { command: 'node', args: ['x.js'] },
+  })
+  record('拒绝写入含凭据形态明文的说明书', badValue.status === 400 && badValue.error?.code === 'SENSITIVE_CONTENT', `${badValue.status} ${badValue.error?.code}`)
+
+  // ---- create fixtures ----
+  const externalStatic = path.join(root, 'external-demo-static')
+  const externalDemo = path.join(root, 'external-demo-external')
+  write(path.join(externalStatic, 'note.txt'), 'external static note\n')
+  write(path.join(externalDemo, 'note.txt'), 'external demo note\n')
+
+  await must('POST', '/api/apps', {
+    id: 'demo-static',
+    name: '演示静态页',
+    type: 'static_web',
+    static: { dir: 'app', index: 'index.html' },
+    externalPaths: [externalStatic],
+  })
+  await must('POST', '/api/apps', {
+    id: 'demo-script',
+    name: '演示脚本',
+    type: 'script',
+    launch: { command: 'node', args: ['main.js'], cwd: 'app', env: { DEMO_OUT: '${OUTPUTS}' } },
+  })
+  await must('POST', '/api/apps', {
+    id: 'demo-worker',
+    name: '演示常驻服务',
+    type: 'web_service',
+    port: workerPort,
+    launch: { command: 'node', args: ['server.js'], cwd: 'app', env: { DEMO_OUT: '${OUTPUTS}', DEMO_PORT: String(workerPort) } },
+  })
+  await must('POST', '/api/apps', {
+    id: 'demo-tier2',
+    name: '演示二档兼容',
+    type: 'script',
+    launch: { command: 'node', args: ['noop.js'], cwd: 'app' },
+    dataPaths: ['app/data'],
+    outputPaths: ['app/out'],
+  })
+  await must('POST', '/api/apps', {
+    id: 'demo-idle',
+    name: '演示久未使用',
+    type: 'script',
+    launch: { command: 'node', args: ['noop.js'], cwd: 'app' },
+    createdAt: new Date(Date.now() - 30 * 86400000).toISOString(),
+  })
+  await must('POST', '/api/apps', {
+    id: 'demo-external',
+    name: '演示外部路径',
+    type: 'script',
+    launch: { command: 'node', args: ['noop.js'], cwd: 'app' },
+    externalPaths: [externalDemo],
+  })
+
+  write(path.join(root, 'apps', 'demo-static', 'app', 'index.html'), INDEX_HTML)
+  write(path.join(root, 'apps', 'demo-script', 'app', 'main.js'), MAIN_JS)
+  write(path.join(root, 'apps', 'demo-worker', 'app', 'server.js'), SERVER_JS)
+  write(path.join(root, 'apps', 'demo-worker', 'app', 'child.js'), CHILD_JS)
+  write(path.join(root, 'apps', 'demo-tier2', 'app', 'noop.js'), NOOP_JS)
+  write(path.join(root, 'apps', 'demo-idle', 'app', 'noop.js'), NOOP_JS)
+  write(path.join(root, 'apps', 'demo-external', 'app', 'noop.js'), NOOP_JS)
+
+  const cageDirs = ['app', 'env', 'data', 'outputs', 'logs']
+  const cagesOk = ['demo-static', 'demo-script', 'demo-worker', 'demo-tier2', 'demo-idle', 'demo-external'].every((id) =>
+    cageDirs.every((dir) => fs.existsSync(path.join(root, 'apps', id, dir))) && fs.existsSync(path.join(root, 'apps', id, 'agenttrace.app.json')),
+  )
+  record('每个笼子都有 5 个子目录与说明书', cagesOk)
+
+  // ---- static web ----
+  const staticStart = await must('POST', '/api/apps/demo-static/start')
+  const page = await fetch(staticStart.url).then((response) => response.text())
+  record('static_web 由内置静态服务分配端口并可访问', page.includes('agenttrace demo static'), `url=${staticStart.url}`)
+  const staticInfo = await must('GET', '/api/apps/demo-static')
+  record('static_web 状态与诚实说明', staticInfo.running && staticInfo.mode === 'managed' && staticInfo.static === true, `note=${staticInfo.note}`)
+
+  // ---- script run once ----
+  const run1 = await must('POST', '/api/apps/demo-script/run')
+  const outputsFile = path.join(root, 'apps', 'demo-script', 'outputs', 'run-result.txt')
+  record('script 一键运行返回退出码与输出', run1.exitCode === 0 && run1.output.includes('demo-script: done'), `exit=${run1.exitCode} 输出 ${run1.output.split('\n').length} 行`)
+  record('第一档隔离：脚本通过环境变量写到 outputs/', fs.existsSync(outputsFile), outputsFile)
+
+  // ---- worker: managed start, tree, logs, metrics ----
+  const workerStart = await must('POST', '/api/apps/demo-worker/start')
+  const workerInfo = await waitFor(async () => {
+    const detail = await must('GET', '/api/apps/demo-worker')
+    return detail.ports.includes(workerPort) ? detail : null
+  }, 15000)
+  record('web_service 真实拉起并监听声明端口', Boolean(workerInfo) && workerInfo.running && workerInfo.mode === 'managed', `pid=${workerStart.pid} ports=${workerInfo?.ports.join(',')}`)
+  const body = await fetch(`http://127.0.0.1:${workerPort}/`).then((response) => response.text())
+  record('声明端口可真实访问', body === 'demo-worker ok', body)
+  record('进程树包含子进程（孙进程也在树内）', (workerInfo?.processes.length ?? 0) >= 2, `进程数=${workerInfo?.processes.length} pids=${workerInfo?.pids.join(',')}`)
+
+  const logs = await must('GET', '/api/apps/demo-worker/logs?tail=500')
+  const allLines = [...logs.lines, ...logs.archives.flatMap((archive) => archive.lines)]
+  const hasBoot = allLines.some((line) => line.includes('demo-worker: boot'))
+  const hasChild = allLines.some((line) => line.includes('demo-child: writing'))
+  record('stdout/stderr 代收进 logs/runtime.log（含子进程输出）', hasBoot && hasChild, `当前 ${logs.lines.length} 行，归档 ${logs.archives.length} 个文件`)
+  record('日志超过阈值自动滚动为 runtime.log.1', logs.rotatedExists === true)
+
+  const metrics = await waitFor(async () => {
+    const data = await must('GET', '/api/apps/demo-worker/metrics?hours=1')
+    const withRate = data.points.filter((point) => typeof point.writeMBpm === 'number')
+    return data.points.length >= 2 && withRate.length >= 1 ? data : null
+  }, 60000, 1000)
+  const points = metrics?.points ?? []
+  const last = points.at(-1)
+  record('运行期真实采样写入 logs/metrics.jsonl', points.length >= 2, `采样点=${points.length}`)
+  record('真实内存占用（进程树 WorkingSet）', typeof last?.memMB === 'number' && last.memMB > 0, `memMB=${last?.memMB}`)
+  record('真实磁盘写入速率（两次计数器求差）', typeof last?.writeMBpm === 'number' && last.writeMBpm > 0, `writeMBpm=${last?.writeMBpm} readMBpm=${last?.readMBpm}`)
+  record('网络只给连接数、不造假网速', typeof last?.establishedExternal === 'number' && !('netMBps' in (last ?? {})), `establishedExternal=${last?.establishedExternal}`)
+
+  const stopRequestedAt = Date.now()
+  const stopResult = await must('POST', '/api/apps/demo-worker/stop')
+  // A tick that started before the stop may still land; its timestamp stays earlier than the stop.
+  await sleep(6000)
+  const afterStop = await must('GET', '/api/apps/demo-worker/metrics?hours=1')
+  const sampledAfterStop = afterStop.points.filter((point) => new Date(point.t).getTime() > stopRequestedAt)
+  record('停止后不再采样（只在运行期采样）', sampledAfterStop.length === 0, `采样点=${afterStop.points.length} 停止后新增=${sampledAfterStop.length}`)
+  const treeGone = stopResult.remaining.length === 0 && stopResult.stoppedPids.length >= 2
+  record('taskkill /T /F 杀掉整棵进程树', treeGone, `roots=${stopResult.killed.map((item) => item.pid).join(',')} stoppedPids=${stopResult.stoppedPids.join(',')} remaining=${stopResult.remaining.join(',') || '无'}`)
+  const stoppedDetail = await must('GET', '/api/apps/demo-worker?fresh=1')
+  record('用户主动停止后状态回到 stopped（不误报 error）', stoppedDetail.status === 'stopped' && stoppedDetail.errorReason === null, `status=${stoppedDetail.status} errorReason=${stoppedDetail.errorReason}`)
+
+  // ---- external start detection ----
+  const cage = path.join(root, 'apps', 'demo-worker')
+  const external = spawn(process.execPath, [path.join(cage, 'app', 'server.js')], {
+    cwd: path.join(cage, 'app'),
+    env: { ...process.env, DEMO_OUT: path.join(cage, 'outputs'), DEMO_PORT: String(externalPort) },
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  external.stdout.resume()
+  external.stderr.resume()
+  const externalInfo = await waitFor(async () => {
+    const detail = await must('GET', '/api/apps/demo-worker')
+    return detail.running && detail.mode === 'external' ? detail : null
+  }, 20000)
+  record('外部启动被路径/端口指纹反查出来', Boolean(externalInfo) && externalInfo.pids.includes(external.pid), `mode=${externalInfo?.mode} pids=${externalInfo?.pids.join(',')} ports=${externalInfo?.ports.join(',')}`)
+  record('外部启动诚实标注未接管输出', externalInfo?.logCaptured === false && String(externalInfo?.note).includes('外部启动'), `note=${externalInfo?.note}`)
+  const externalStop = await must('POST', '/api/apps/demo-worker/stop')
+  await sleep(600)
+  const scan = await scanSystem()
+  const stillAlive = matchCageProcesses(scan, cage).all.length
+  record('外部启动的实例同样可一键关闭', externalStop.remaining.length === 0 && stillAlive === 0, `remaining=${externalStop.remaining.join(',') || '无'}`)
+
+  // ---- error status: a launch that cannot even spawn ----
+  await must('POST', '/api/apps', {
+    id: 'demo-broken',
+    name: '演示启动失败',
+    type: 'portable_exe',
+    launch: { command: 'app/missing.exe', cwd: 'app' },
+  })
+  await api('POST', '/api/apps/demo-broken/start')
+  const brokenDetail = await waitFor(async () => {
+    const detail = await must('GET', '/api/apps/demo-broken?fresh=1')
+    return detail.status === 'error' ? detail : null
+  }, 15000)
+  record('启动失败的应用状态为 error 并带原因', Boolean(brokenDetail) && String(brokenDetail.errorReason).includes('启动失败'), `status=${brokenDetail?.status} errorReason=${brokenDetail?.errorReason}`)
+
+  // ---- disk usage buckets ----
+  write(path.join(root, 'apps', 'demo-tier2', 'app', 'data', 'user.json'), 'x'.repeat(100 * 1024))
+  write(path.join(root, 'apps', 'demo-tier2', 'app', 'out', 'result.bin'), 'y'.repeat(50 * 1024))
+  const tier2 = await must('GET', '/api/apps/demo-tier2')
+  const appTotal = pathSize(path.join(root, 'apps', 'demo-tier2', 'app'))
+  const expectedData = 150 * 1024
+  record('磁盘三段统计且二档路径不重复计算', tier2.disk.dataBytes === expectedData && tier2.disk.programBytes === appTotal - expectedData, `program=${tier2.disk.programBytes} data=${tier2.disk.dataBytes} logs=${tier2.disk.logBytes} appTotal=${appTotal}`)
+
+  // ---- checkup ----
+  const checkup = await must('POST', '/api/checkup')
+  const idleItem = checkup.items.find((item) => item.appId === 'demo-idle' && item.category === 'idle')
+  record('一键体检查出久未使用', Boolean(idleItem), idleItem ? `${idleItem.title}：${idleItem.detail}` : `counts=${JSON.stringify(checkup.counts)}`)
+  const stormItem = checkup.items.find((item) => item.category === 'runaway')
+  record('一键体检查出异常写盘或偷跑', Boolean(stormItem), stormItem ? `${stormItem.appId} ${stormItem.title}：${stormItem.detail}` : '无')
+  console.log(`      体检汇总：checked=${checkup.checked} counts=${JSON.stringify(checkup.counts)}`)
+
+  // ---- shortcut ----
+  const shortcut = await must('POST', '/api/apps/demo-static/shortcut')
+  const shortcutExists = fs.existsSync(shortcut.file)
+  record('生成桌面托管快捷方式（写入隔离桌面目录）', shortcutExists && shortcut.file.startsWith(desktop), shortcut.file)
+
+  // ---- uninstall: backup + recycle bin ----
+  const uninstallWorker = await must('POST', '/api/apps/demo-worker/uninstall', { keepData: true })
+  const backup = uninstallWorker.backup
+  const backupOk = Boolean(backup) && fs.existsSync(backup.target) && backup.entries.length >= 2 && backup.totalBytes > 0
+  record('卸载第二步：data/outputs 备份到 backups/<id>-日期', backupOk, backup ? `target=${backup.target} entries=${backup.entries.length} bytes=${backup.totalBytes}` : '无备份')
+  record('卸载第三步：笼子整体移入回收站', uninstallWorker.recycled === true && !fs.existsSync(cage), `cage=${cage}`)
+  const binNames = await recycleBinNames()
+  record('回收站中确实存在该笼子', binNames.some((name) => name === 'demo-worker'), `回收站条目数=${binNames.length}`)
+
+  const uninstallStatic = await must('POST', '/api/apps/demo-static/uninstall', { keepData: false })
+  const externalKept = fs.existsSync(path.join(externalStatic, 'note.txt'))
+  record('卸载时移除桌面快捷方式', uninstallStatic.steps.find((step) => step.step === 'shortcut')?.removed === true && !fs.existsSync(shortcut.file))
+  record('externalPaths 未勾选时只列出不删除', externalKept && uninstallStatic.externalPaths[0].requested === false, `path=${uninstallStatic.externalPaths[0].path}`)
+
+  const uninstallExternal = await must('POST', '/api/apps/demo-external/uninstall', { keepData: false, deleteExternalPaths: [externalDemo] })
+  record('externalPaths 勾选后移入回收站', uninstallExternal.externalPaths[0].removed === true && !fs.existsSync(externalDemo), `path=${externalDemo}`)
+
+  for (const id of ['demo-script', 'demo-tier2', 'demo-idle', 'demo-broken']) {
+    await must('POST', `/api/apps/${id}/uninstall`, { keepData: false })
+  }
+  const remainingApps = await must('GET', '/api/apps')
+  record('卸载后台账清空', remainingApps.length === 0, `剩余应用=${remainingApps.length}`)
+
+  // ---- config update ----
+  const idleUpdate = await must('PUT', '/api/config', { idleDays: 21 })
+  record('PUT /api/config 可改阈值并落盘', idleUpdate.config.idleDays === 21, `idleDays=${idleUpdate.config.idleDays}`)
+  const unknownKeyResult = await api('PUT', '/api/config', { nope: 1 })
+  record('PUT /api/config 拒绝未知配置项', unknownKeyResult.status === 400 && unknownKeyResult.error?.code === 'UNKNOWN_CONFIG_KEY', `${unknownKeyResult.status} ${unknownKeyResult.error?.code}`)
+  const portUpdate = await api('PUT', '/api/config', { port: 5000 })
+  record('PUT /api/config 不允许改监听端口', portUpdate.status === 400, `${portUpdate.status} ${portUpdate.error?.code}`)
+  const dirUpdate = await must('PUT', '/api/config', { appsDir: 'apps2' })
+  const movedList = await must('GET', '/api/apps')
+  record('PUT /api/config 可切换托管目录并热更新', dirUpdate.config.appsDir.endsWith('apps2') && movedList.length === 0, `appsDir=${dirUpdate.config.appsDir}`)
+
+  const extension = await api('GET', '/api/events')
+  record('未接入的扩展槽返回 501 而不是假数据', extension.status === 501 && extension.error?.code === 'EXTENSION_NOT_READY', `${extension.status} ${extension.error?.code}`)
+}
+
+async function cleanup() {
+  if (daemon?.pid) await killTrees([daemon.pid]).catch(() => {})
+  await sleep(500)
+  if (root && fs.existsSync(root)) {
+    try {
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 })
+    } catch (error) {
+      console.log(`清理临时目录失败：${error.message}`)
+    }
+  }
+  const leftover = root ? matchCageProcesses(await scanSystem().catch(() => ({ processes: [], children: new Map() })), root).all : []
+  console.log(`清理：临时根目录${fs.existsSync(root) ? '仍存在' : '已删除'}；残留进程=${leftover.length}`)
+  if (leftover.length > 0) console.log(`残留 pid：${leftover.join(', ')}`)
+}
+
+try {
+  await run()
+} catch (error) {
+  record('自测流程异常中断', false, error.message)
+  if (daemonLog.length > 0) console.log('---- 守护进程输出 ----\n' + daemonLog.join('').slice(-2000))
+} finally {
+  await cleanup()
+}
+
+const failed = results.filter((item) => !item.ok)
+console.log(`\n自测结果：${results.length - failed.length}/${results.length} 通过`)
+if (failed.length > 0) {
+  for (const item of failed) console.log(`  未通过：${item.name} —— ${item.detail}`)
+  process.exit(1)
+}

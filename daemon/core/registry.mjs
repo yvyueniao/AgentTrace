@@ -1,0 +1,227 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { AppError } from './errors.mjs'
+import { isInside, readJson, writeJsonAtomic } from './fsx.mjs'
+import { APP_TYPES, CAGE_DIRS, MANIFEST_FILE } from './paths.mjs'
+
+const APP_ID = /^[a-z0-9][a-z0-9._-]{1,63}$/
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+const SENSITIVE_NAME = /(api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|authorization|cookie)/i
+const SENSITIVE_VALUE = [
+  /\bsk-[A-Za-z0-9_-]{16,}/,
+  /\bgh[pousr]_[A-Za-z0-9]{20,}/,
+  /\bAKIA[0-9A-Z]{16}\b/,
+  /\bAIza[0-9A-Za-z_-]{20,}/,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./,
+  /\bBearer\s+[A-Za-z0-9._-]{20,}/i,
+  /\b(api[_-]?key|token|secret|password)\s*[:=]\s*["']?[^\s"']{8,}/i,
+  /^\s*[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*\s*=\s*\S+/m,
+]
+
+function text(value) {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
+}
+
+function list(value) {
+  return Array.isArray(value) ? value : []
+}
+
+function relativeInside(value, field) {
+  const raw = text(value)
+  if (!raw) throw new AppError('INVALID_MANIFEST', `${field} 必须是非空相对路径`, 400)
+  const normalized = path.normalize(raw)
+  if (path.isAbsolute(normalized) || normalized.split(path.sep).includes('..')) {
+    throw new AppError('INVALID_MANIFEST', `${field} 必须是笼子内的相对路径：${raw}`, 400)
+  }
+  return normalized
+}
+
+// Nothing may reach disk with a credential in it. Secret looking values and
+// secret looking field names carrying a value are both rejected outright.
+function scanSensitive(value, where = '$') {
+  if (typeof value === 'string') {
+    for (const pattern of SENSITIVE_VALUE) {
+      if (pattern.test(value)) {
+        throw new AppError('SENSITIVE_CONTENT', `说明书 ${where} 疑似包含凭据或密钥明文，已拒绝写入`, 400)
+      }
+    }
+    return
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => scanSensitive(item, `${where}[${index}]`))
+    return
+  }
+  if (value && typeof value === 'object') {
+    for (const [key, child] of Object.entries(value)) {
+      const here = `${where}.${key}`
+      const hasValue = child !== null && child !== undefined && child !== '' && !(Array.isArray(child) && child.length === 0)
+      if (SENSITIVE_NAME.test(key) && hasValue) {
+        throw new AppError('SENSITIVE_CONTENT', `说明书字段 ${here} 的名称疑似敏感字段且带有值；只允许在 envKeyNames 中登记键名`, 400)
+      }
+      scanSensitive(child, here)
+    }
+  }
+}
+
+function normalizeManifest(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new AppError('INVALID_MANIFEST', '说明书必须是 JSON 对象', 400)
+  }
+  const id = text(input.id)
+  if (!id || !APP_ID.test(id)) {
+    throw new AppError('INVALID_APP_ID', 'app-id 只能使用小写字母、数字、点、下划线与连字符，长度 2-64', 400)
+  }
+  const type = input.type
+  if (!APP_TYPES.includes(type)) {
+    throw new AppError('INVALID_TYPE', `type 只能是 ${APP_TYPES.join(' / ')}`, 400)
+  }
+  const manifest = {
+    schemaVersion: 1,
+    id,
+    name: text(input.name) ?? id,
+    type,
+    version: text(input.version) ?? '0.0.0',
+    description: text(input.description) ?? '',
+    envKeyNames: list(input.envKeyNames).map((key) => {
+      const name = text(key)
+      if (!name || !ENV_NAME.test(name)) throw new AppError('INVALID_MANIFEST', `envKeyNames 只能登记环境变量键名：${key}`, 400)
+      return name
+    }),
+    dataPaths: list(input.dataPaths).map((item) => relativeInside(item, 'dataPaths')),
+    outputPaths: list(input.outputPaths).map((item) => relativeInside(item, 'outputPaths')),
+    externalPaths: list(input.externalPaths).map((item) => {
+      const value = text(item)
+      if (!value || !path.isAbsolute(value)) throw new AppError('INVALID_MANIFEST', 'externalPaths 必须登记绝对路径', 400)
+      return path.normalize(value)
+    }),
+    createdAt: text(input.createdAt) ?? new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  }
+  if (type === 'static_web') {
+    manifest.static = {
+      dir: relativeInside(input.static?.dir ?? 'app', 'static.dir'),
+      index: text(input.static?.index) ?? 'index.html',
+    }
+  } else {
+    const launch = input.launch
+    const command = text(launch?.command)
+    if (!command) throw new AppError('INVALID_MANIFEST', `${type} 必须在 launch.command 中声明启动命令`, 400)
+    manifest.launch = {
+      command,
+      args: list(launch.args).map((arg) => String(arg)),
+      cwd: relativeInside(launch.cwd ?? 'app', 'launch.cwd'),
+    }
+    if (launch.env && typeof launch.env === 'object' && !Array.isArray(launch.env)) {
+      manifest.launch.env = {}
+      for (const [key, value] of Object.entries(launch.env)) {
+        if (!ENV_NAME.test(key)) throw new AppError('INVALID_MANIFEST', `launch.env 的键名非法：${key}`, 400)
+        manifest.launch.env[key] = String(value)
+      }
+    }
+    if (type === 'web_service' && input.port !== undefined) {
+      const port = Number(input.port)
+      if (!Number.isInteger(port) || port < 1 || port > 65535) throw new AppError('INVALID_MANIFEST', 'port 必须是 1-65535 的整数', 400)
+      manifest.port = port
+      manifest.openPath = text(input.openPath) ?? '/'
+    }
+  }
+  scanSensitive(manifest)
+  return manifest
+}
+
+export class Registry {
+  constructor(config) {
+    this.config = config
+  }
+
+  assertId(id) {
+    if (typeof id !== 'string' || !APP_ID.test(id)) throw new AppError('INVALID_APP_ID', `非法 app-id：${id}`, 400)
+  }
+
+  cageDir(id) {
+    this.assertId(id)
+    return path.join(this.config.appsDir, id)
+  }
+
+  manifestFile(id) {
+    return path.join(this.cageDir(id), MANIFEST_FILE)
+  }
+
+  exists(id) {
+    try {
+      return fs.existsSync(this.manifestFile(id))
+    } catch {
+      return false
+    }
+  }
+
+  tryGet(id) {
+    this.assertId(id)
+    return readJson(this.manifestFile(id))
+  }
+
+  get(id) {
+    const manifest = this.tryGet(id)
+    if (!manifest) throw new AppError('APP_NOT_FOUND', `未找到已托管应用：${id}`, 404)
+    return manifest
+  }
+
+  list() {
+    let entries = []
+    try {
+      entries = fs.readdirSync(this.config.appsDir, { withFileTypes: true })
+    } catch {
+      return []
+    }
+    const apps = []
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !APP_ID.test(entry.name)) continue
+      const manifest = readJson(path.join(this.config.appsDir, entry.name, MANIFEST_FILE))
+      if (manifest) apps.push(manifest)
+    }
+    return apps.sort((a, b) => String(a.name).localeCompare(String(b.name), 'zh-CN'))
+  }
+
+  ensureCage(id) {
+    const cage = this.cageDir(id)
+    for (const dir of CAGE_DIRS) fs.mkdirSync(path.join(cage, dir), { recursive: true })
+    return cage
+  }
+
+  // Paths declared in the manifest must stay inside their own cage.
+  assertInsideCage(manifest) {
+    const cage = this.cageDir(manifest.id)
+    const targets = []
+    if (manifest.static) targets.push(['static.dir', manifest.static.dir])
+    if (manifest.launch) {
+      targets.push(['launch.cwd', manifest.launch.cwd])
+      if (/[\\/]/.test(manifest.launch.command)) targets.push(['launch.command', manifest.launch.command])
+    }
+    for (const [field, rel] of targets) {
+      const abs = path.resolve(cage, rel)
+      if (!isInside(cage, abs)) throw new AppError('INVALID_MANIFEST', `${field} 越出了应用笼子：${rel}`, 400)
+      if (manifest.type === 'portable_exe' && field === 'launch.command' && !isInside(path.join(cage, 'app'), abs)) {
+        throw new AppError('INVALID_MANIFEST', 'portable_exe 的可执行文件必须位于 app/ 目录内', 400)
+      }
+    }
+  }
+
+  create(input) {
+    const manifest = normalizeManifest(input)
+    if (this.exists(manifest.id)) throw new AppError('APP_EXISTS', `应用 ${manifest.id} 已存在，请改用更新接口`, 409)
+    this.assertInsideCage(manifest)
+    this.ensureCage(manifest.id)
+    writeJsonAtomic(this.manifestFile(manifest.id), manifest)
+    return manifest
+  }
+
+  update(id, patch) {
+    const current = this.get(id)
+    const merged = normalizeManifest({ ...current, ...patch, id, createdAt: current.createdAt })
+    this.assertInsideCage(merged)
+    this.ensureCage(id)
+    writeJsonAtomic(this.manifestFile(id), merged)
+    return merged
+  }
+}
