@@ -507,6 +507,11 @@ table.tbl td:last-child{text-align:right}
 @keyframes astraFadeIn{from{opacity:0;translate:0 var(--space-2)}to{opacity:1;translate:0 0}}
 [data-reduce-motion="true"] *,[data-reduce-motion="true"] *::before,[data-reduce-motion="true"] *::after{
   animation-duration:0s !important;animation-iteration-count:1 !important;transition:none !important;scroll-behavior:auto !important}
+/* 系统级「减少动态效果」：不点开关也必须尊重（与仓库 reduce-motion 上下文一致） */
+@media (prefers-reduced-motion: reduce){
+  * ,*::before,*::after{
+    animation-duration:0s !important;animation-iteration-count:1 !important;transition:none !important;scroll-behavior:auto !important}
+}
 </style>
 </head>
 <body>
@@ -1273,7 +1278,7 @@ table.tbl td:last-child{text-align:right}
 
   <div>
     <h3 style="margin-bottom:var(--space-2)">空间构成</h3>
-    <div class="bar bar--lg" id="dBar"></div>
+    <div id="dBar"></div>
     <ul class="legend" id="dLegend" style="margin-top:var(--space-2)"></ul>
   </div>
 
@@ -1316,7 +1321,7 @@ table.tbl td:last-child{text-align:right}
       <div class="step step--keep" data-step="2">
         <span class="ico"><svg class="ic ic-24"><use href="#i-shieldcheck"/></svg></span>
         <div>
-          <h4>② 保留我的数据</h4>
+          <h4>② 将保留的我的数据</h4>
           <p>下面这些会原样保留，并且先备份到备份文件夹：</p>
           <ul>
             <li>C:\AgentTraceDemo\apps\course-notes\data</li>
@@ -1401,6 +1406,10 @@ table.tbl td:last-child{text-align:right}
     if (q.get('strength') !== null && [0, 25, 50, 75, 100].indexOf(Number(q.get('strength'))) >= 0) state.strength = Number(q.get('strength'));
     if (q.get('dark') === '1') state.dark = true;
     if (q.get('motion') === 'reduce') state.reduceMotion = true;
+    // 系统级「减少动态效果」优先：评审稿默认跟随系统设置
+    try {
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) state.reduceMotion = true;
+    } catch (err) { /* 忽略：老浏览器无 matchMedia */ }
   })();
 
   // 与 web/src/theme/appearance.tsx 的 background() 同算法

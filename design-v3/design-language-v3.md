@@ -9,7 +9,7 @@
 
 | 项 | 情况 |
 |---|---|
-| 本沙箱仓库 | `trae/agent-082bd3de64000a69` @ `536dee4`（= v2 施工图写的基线 `origin/main`） |
+| 本沙箱仓库 | `trae/agent-082bd3de64000a69` @ `536dee4`（= v2 施工图写的基线 `origin/main`）。交付时 HEAD 已前进到 `a3999a9`（`feat: update workspace`），该提交**只新增 `design-v3/` 下本稿两个文件**，`git diff 536dee4 a3999a9 -- web daemon mcp skill` 为空，token 映射不受影响 |
 | 任务里提到的 `feat/v2-upgrade` @ `a14506e` | **本沙箱不可见**：本地无该分支/commit，远端 `git ls-remote` 需要凭据（CI 无 TTY）而失败 |
 | 我实际读过的文件 | `web/AI_CONTRACT.md`、`web/src/theme/*`（`navigation.generated.ts/css`、`measures.generated.ts/css`、`measures.json`、`surfaces.css`、`appearance.tsx`）、`web/src/style.css`、`web/verify-styles.mjs`、`web/verify-boundaries.mjs`、`web/src/components/**`、`web/src/layouts/**`、`web/src/features/{apps,checkup,logs,approvals,settings,plain.ts,open-dir.ts}`、`web/src/app/bootstrap/agenttrace.tsx`、`web/src/main.tsx`、`web/src/mocks/agenttrace-demo-data.ts`、`docs/DESIGN.md`、`docs/DESIGN_REFERENCE.md` |
 | v2 之后的文件 | 按共享盘 `ui-plan/v2-blueprint.md`（施工图）与 `ui-plan/v2-plan.md` 对齐：`features/apps/{status.ts,overview-bar.tsx,params-panel.tsx,overlays.css}`、`features/mode/mode-console.tsx`、`features/office/*`。**这些文件我看不到源码，细则里一律标注「待核对」** |
@@ -315,7 +315,7 @@ appsPage
 | 步 | 图标 | 标题 | 内容 | 视觉 |
 |---|---|---|---|---|
 | ① | `Power` | 关闭软件 | 会被停止的程序（人话名称 + 运行编号）；没有进程时「没有程序在运行」 | 中性卡 `--paper-sunken` |
-| ② | `Folder` + `ShieldCheck` | 保留我的数据 | **醒目绿色卡**：列出将保留的 `data/` `outputs/` 路径 + 「先备份到备份文件夹」开关（默认开） | `--state-running-soft` 底 + 绿色描边 + 48px 盾牌底座 |
+| ② | `Folder` + `ShieldCheck` | 将保留的我的数据 | **醒目绿色卡**：列出将保留的 `data/` `outputs/` 路径 + 「先备份到备份文件夹」开关（默认开） | `--state-running-soft` 底 + 绿色描边 + 48px 盾牌底座 |
 | ③ | `Trash2` | 移入回收站 | 独立文件夹会进回收站（需要时可还原）+ 桌面快捷方式一并移除；**暖色区域**勾选「其他位置的文件」（默认不勾） | `--state-write-soft` 底 + 虚线描边 |
 
 底部：取消（`Pill outline`）/ 确认卸载（`danger-solid`，仅最终确认）。完成后给**三步回执卡**（已停止 / 已备份 / 已移入回收站），每步带 `Check` 微弹。
@@ -463,7 +463,7 @@ appsPage
 | 步骤 | 标题 | 文案 |
 |---|---|---|
 | ① | 关闭软件 | 「{程序名}（运行编号 {pid}）会被停止」/「没有程序在运行」 |
-| ② | 保留我的数据 | 「下面这些会原样保留：」+ 路径列表；开关「先备份到备份文件夹」（默认开） |
+| ② | 将保留的我的数据 | 「下面这些会原样保留：」+ 路径列表；开关「先备份到备份文件夹」（默认开） |
 | ③ | 移入回收站 | 「独立文件夹会移入回收站，需要时可以还原；桌面快捷方式一并移除」；暖色区「其他位置的文件（默认不动）」 |
 | 底部 | 取消 / 确认卸载 | — |
 | 回执 | 已停止 / 已备份 / 已移入回收站 | 每步一句人话 + 数字（停止了几个、备份了多大） |
@@ -659,6 +659,8 @@ appsPage
 - 单文件、零外部依赖，双击即可在浏览器打开。
 - 顶部控制台可实时切换：**背景主题 5 种 × 背景强度 5 档 × 交互主色 6 种 × 浅 / 深 × 密度 3 档 × 减少动效**；切换算法与仓库 `appearance.tsx` 一致。
 - 每个区块右上角标注了所用 token 名与尺寸；右上角「显示标注」开关可隐藏标注。
+- 评审稿默认**跟随系统「减少动态效果」**（`prefers-reduced-motion`）：系统开了该选项时，控件动效会全部归零、顶部「减少动效」开关显示为按下状态；想看动效请在控制台把它关掉。
+- 外观可用链接参数分享：`?skin=forest&strength=50&accent=emerald&dark=1&motion=reduce`。
 - 所有数据为**评审示意数据**，不代表真实运行结果。
 - 交互可试：卡片悬浮抬起、点击卡片开抽屉、抽屉内「安全卸载」走三步、体检卡展开 / 折叠、审批允许 / 拒绝、记录时间线 / 表格切换与分页、设置三档盾牌、3 步步骤条、体验控制台浮窗。
 
