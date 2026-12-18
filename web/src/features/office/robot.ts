@@ -1,109 +1,95 @@
-import {
-  CanvasTexture,
-  CapsuleGeometry,
-  CylinderGeometry,
-  Group,
-  Mesh,
-  MeshStandardMaterial,
-  PlaneGeometry,
-  SphereGeometry,
-  SRGBColorSpace,
-  TorusGeometry,
-} from 'three'
-import type { ScenePalette } from './scene-palette'
+import { AdditiveBlending, Group, Mesh, MeshBasicMaterial, PlaneGeometry, PointLight, RingGeometry, Vector3, type BufferGeometry, type Material } from 'three'
+import { GEO, glow, lam } from './build'
+import { sceneInk, type ScenePalette } from './scene-palette'
+import { signTexture } from './textures'
+import { createStem, createTag, type Anchor } from './workstation'
 
-const SIGN_WIDTH = 512
-const SIGN_HEIGHT = 320
+export type RobotRequest = { appName: string; uninstall: boolean; count: number }
+export type Robot = Anchor & {
+  group: Group
+  ball: Mesh
+  halo: Mesh<BufferGeometry, MeshBasicMaterial>
+  sign: Mesh
+}
 
-// 门口审批机器人：举牌、脚下光环、天线微光；有待审批请求时才出现。
-export function buildRobot(palette: ScenePalette) {
+// 门口举牌机器人访客：有待审批的 AI 请求时才出现。
+export function buildRobot(th: ScenePalette, request: RobotRequest, labels: HTMLElement): Robot {
   const group = new Group()
-  const bodyMaterial = new MeshStandardMaterial({ color: palette.accent, roughness: 0.5, metalness: 0.2 })
-  const shellMaterial = new MeshStandardMaterial({ color: palette.wall, roughness: 0.4, metalness: 0.1 })
-
-  const body = new Mesh(new CapsuleGeometry(0.36, 0.72, 8, 16), bodyMaterial)
-  body.position.y = 1.1
-  body.castShadow = true
-  group.add(body)
-
-  const head = new Mesh(new SphereGeometry(0.34, 22, 16), shellMaterial)
-  head.position.y = 1.86
-  head.castShadow = true
-  group.add(head)
-
-  const visor = new Mesh(
-    new SphereGeometry(0.35, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2),
-    new MeshStandardMaterial({ color: palette.status.external, roughness: 0.25, metalness: 0.3 }),
-  )
-  visor.rotation.x = Math.PI / 2
-  visor.position.set(0, 1.91, 0.08)
-  group.add(visor)
-
-  const antenna = new Mesh(new CylinderGeometry(0.02, 0.02, 0.34, 8), bodyMaterial)
-  antenna.position.y = 2.26
-  group.add(antenna)
-  const antennaLight = new Mesh(
-    new SphereGeometry(0.07, 12, 10),
-    new MeshStandardMaterial({ color: palette.accent, emissive: palette.accent, emissiveIntensity: 1.1 }),
-  )
-  antennaLight.position.y = 2.46
-  group.add(antennaLight)
-
-  for (const side of [-1, 1]) {
-    const arm = new Mesh(new CapsuleGeometry(0.07, 0.5, 6, 10), bodyMaterial)
-    arm.position.set(side * 0.4, 1.14, 0.12)
-    arm.rotation.z = side * 0.34
-    group.add(arm)
+  group.position.set(-7.5, 0, 4.6)
+  group.rotation.y = -Math.PI / 2 - 0.55
+  group.scale.setScalar(1.3)
+  const body = lam(th.robot)
+  const dark = lam(th.robotDark)
+  const accent = th.accent
+  const add = (geo: BufferGeometry, mat: Material, x: number, y: number, z: number, sx: number, sy: number, sz: number) => {
+    const mesh = new Mesh(geo, mat)
+    mesh.position.set(x, y, z)
+    mesh.scale.set(sx, sy, sz)
+    mesh.castShadow = true
+    group.add(mesh)
+    return mesh
   }
+  add(GEO.cyl, dark, 0, 0.12, 0, 0.3, 0.2, 0.3)
+  add(GEO.rbox, body, 0, 0.72, 0, 0.72, 0.8, 0.52)
+  add(GEO.rbox, body, 0, 1.42, 0, 0.66, 0.48, 0.5)
+  add(GEO.box, dark, 0, 1.44, -0.255, 0.5, 0.22, 0.02)
+  for (const s of [-1, 1]) add(GEO.box, glow(sceneInk.robotEye), s * 0.12, 1.44, -0.27, 0.09, 0.09, 0.02)
+  add(GEO.cyl, dark, 0, 1.78, 0, 0.02, 0.26, 0.02)
+  const ball = add(GEO.sphere, glow(accent), 0, 1.94, 0, 0.07, 0.07, 0.07)
+  add(GEO.box, dark, -0.44, 0.82, 0, 0.1, 0.5, 0.1)
+  add(GEO.box, dark, 0.5, 0.95, -0.1, 0.1, 0.1, 0.5)
+  add(GEO.cyl, dark, 0.84, 0.9, -0.34, 0.03, 0.5, 0.03)
+  const sign = add(GEO.box, lam(th.sign), 0.84, 1.4, -0.34, 1.15, 0.72, 0.04)
 
-  const ring = new Mesh(
-    new TorusGeometry(0.78, 0.045, 10, 48),
-    new MeshStandardMaterial({ color: palette.accent, emissive: palette.accent, emissiveIntensity: 0.8 }),
+  const verb = request.uninstall ? '卸载「' : '越界「'
+  const face = new Mesh(
+    new PlaneGeometry(1.09, 0.66),
+    new MeshBasicMaterial({ map: signTexture(['AI 申请', verb + request.appName.slice(0, 6) + '」', '点我处理']) }),
   )
-  ring.rotation.x = -Math.PI / 2
-  ring.position.y = 0.04
-  group.add(ring)
+  face.position.set(0.84, 1.4, -0.365)
+  face.rotation.y = Math.PI
+  group.add(face)
 
-  const canvas = document.createElement('canvas')
-  canvas.width = SIGN_WIDTH
-  canvas.height = SIGN_HEIGHT
-  const context = canvas.getContext('2d')
-  const texture = new CanvasTexture(canvas)
-  texture.colorSpace = SRGBColorSpace
-  const sign = new Mesh(
-    new PlaneGeometry(1.16, 0.72),
-    new MeshStandardMaterial({ map: texture, roughness: 0.7, side: 2 }),
+  const halo = new Mesh(
+    new RingGeometry(0.42, 0.62, 40),
+    new MeshBasicMaterial({
+      color: accent,
+      transparent: true,
+      opacity: 0.5,
+      depthWrite: false,
+      blending: AdditiveBlending,
+    }),
   )
-  sign.position.set(0, 1.66, 0.44)
-  group.add(sign)
+  halo.rotation.x = -Math.PI / 2
+  halo.position.y = 0.035
+  group.add(halo)
 
-  function setSign(lines: string[]) {
-    if (!context) return
-    context.fillStyle = '#f8fafc'
-    context.fillRect(0, 0, SIGN_WIDTH, SIGN_HEIGHT)
-    context.strokeStyle = '#2563eb'
-    context.lineWidth = 10
-    context.strokeRect(10, 10, SIGN_WIDTH - 20, SIGN_HEIGHT - 20)
-    context.fillStyle = '#0f172a'
-    context.textAlign = 'center'
-    lines.slice(0, 3).forEach((line, index) => {
-      context.font = index === 0 ? '700 54px "Microsoft YaHei", sans-serif' : '600 44px "Microsoft YaHei", sans-serif'
-      context.fillText(line, SIGN_WIDTH / 2, 96 + index * 78)
-    })
-    texture.needsUpdate = true
+  const light = new PointLight(accent, th.night ? 9 : 3, 5, 1.8)
+  light.position.set(0, 1.5, -0.6)
+  group.add(light)
+
+  const proxy = new Mesh(GEO.box, new MeshBasicMaterial())
+  proxy.scale.set(1.7, 2.6, 1.5)
+  proxy.position.set(0, 1.3, -0.15)
+  proxy.visible = false
+  proxy.userData.approval = true
+  group.add(proxy)
+
+  const tag = createTag('', 'accent', '待审批', request.count > 1 ? request.count + ' 条待处理' : request.appName, 'approval')
+  labels.append(tag)
+
+  return {
+    group,
+    ball,
+    halo,
+    sign,
+    tag,
+    stem: createStem(labels),
+    anchor: new Vector3(-7.5, 3.45, 4.6),
+    w: 0,
+    h: 0,
+    sx: 0,
+    sy: 0,
+    depth: 0,
   }
-
-  setSign(['AI 申请', '待你处理', '点我前往'])
-
-  function dispose() {
-    group.traverse((node) => {
-      if (!(node instanceof Mesh)) return
-      node.geometry.dispose()
-      const materials = Array.isArray(node.material) ? node.material : [node.material]
-      for (const item of materials) item.dispose()
-    })
-    texture.dispose()
-  }
-
-  return { group, setSign, dispose, ring, antennaLight }
 }

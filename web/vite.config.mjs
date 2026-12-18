@@ -112,10 +112,12 @@ export default {
   build: {
     // Preserve native nesting instead of repeating the portal scope on every selector.
     cssTarget: ['chrome120', 'safari17.2', 'firefox121'],
+    // three-vendor 是 3D 办公室按需加载的独立块（约 575 kB，gzip 后约 142 kB），不进首屏；单独放宽这一档的体积提示。
+    chunkSizeWarningLimit: 700,
     rolldownOptions: {
       output: {
         // 保留 three 的 MIT 许可头，压缩后也不丢。
-        legalComments: 'inline',
+        comments: { legal: true },
         codeSplitting: {
           groups: [
             {

@@ -4,7 +4,7 @@
     justify-items: center;
     align-content: center;
     gap: var(--space-2);
-    min-height: 37.5rem;
+    min-height: min(25rem, 38vh);
     border: 1px solid var(--line-subtle);
     border-radius: var(--radius-card);
     background: var(--paper-sunken);
@@ -25,208 +25,349 @@
     background: var(--tone-warning-soft);
     color: var(--ink-1);
   }
+  /* 舞台吃掉内容区剩余高度：整页不出现滚动条，顶部总览卡不会被挤出去。 */
   .officeStage {
     position: relative;
-    min-height: 37.5rem;
-    border: 1px solid var(--line-subtle);
+    flex: 1 1 auto;
+    min-height: min(25rem, 38vh);
+    overflow: hidden;
     border-radius: var(--radius-card);
     background: var(--paper-sunken);
-    overflow: hidden;
     container-type: inline-size;
   }
   .officeCanvas {
+    position: absolute;
+    inset: 0;
     display: block;
     width: 100%;
-    height: 37.5rem;
+    height: 100%;
+    touch-action: none;
+    cursor: grab;
+    outline: none;
+  }
+  .officeCanvas:active {
+    cursor: grabbing;
   }
   .officeLabelLayer {
     position: absolute;
     inset: 0;
+    overflow: hidden;
     pointer-events: none;
   }
-  /* 头顶浮标：DOM 覆盖层，深色半透明胶囊，两套皮肤都用反相 token。 */
-  .officeLabel {
+  /* 头顶浮标：深色毛玻璃胶囊，两套皮肤同值，压得住 3D 画面。 */
+  .officeTag {
     position: absolute;
-    top: 0;
     left: 0;
+    top: 0;
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
     height: 1.5rem;
-    padding-inline: var(--space-2);
+    padding: 0 var(--space-3) 0 var(--space-2);
     border: 0;
     border-radius: var(--radius-pill);
-    background: var(--inverse-bg);
-    color: var(--inverse-fg);
+    background: color-mix(in srgb, var(--glass-ink) 86%, transparent);
+    color: var(--glass-fg);
     font: var(--font-text-meta);
+    font-weight: var(--title-card-weight);
     white-space: nowrap;
+    cursor: pointer;
     pointer-events: auto;
-    box-shadow: var(--shadow-control);
+    box-shadow: 0 0.125rem 0.5rem color-mix(in srgb, var(--glass-ink) 28%, transparent);
+    will-change: transform;
+    transition: background-color var(--motion-fast) ease;
   }
-  .officeLabel[data-lifted]::after {
-    content: '';
+  .officeTag b {
+    font-weight: var(--title-card-weight);
+  }
+  .officeTag span {
+    padding-left: var(--space-1);
+    border-left: 1px solid color-mix(in srgb, var(--glass-fg) 24%, transparent);
+    font-weight: var(--text-control-weight);
+    opacity: 0.8;
+  }
+  .officeTag:hover,
+  .officeTag:focus-visible {
+    background: var(--glass-ink);
+    outline: none;
+  }
+  .officeTag:focus-visible {
+    box-shadow: 0 0 0 var(--focus-width) var(--accent);
+  }
+  .officeTag.approval {
+    background: color-mix(in srgb, var(--accent) 92%, transparent);
+  }
+  .officeStem {
     position: absolute;
-    top: 100%;
-    left: 50%;
-    height: var(--lift, 0px);
-    border-left: 2px solid var(--line-strong);
-  }
-  .labelDot {
-    display: inline-block;
-    flex: none;
-    width: var(--dot);
-    height: var(--dot);
-    border-radius: var(--radius-pill);
-  }
-  .labelName {
-    max-width: 4.5rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .labelSep {
-    opacity: 0.5;
-  }
-  .labelState {
-    color: var(--inverse-fg);
-    opacity: 0.86;
-  }
-  .officeLegend,
-  .officeRecent {
-    position: absolute;
-    display: grid;
-    gap: var(--space-1);
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--line-subtle);
-    border-radius: var(--radius-control);
-    background: color-mix(in srgb, var(--paper) 88%, transparent);
-    box-shadow: var(--shadow-control);
+    left: 0;
+    top: 0;
+    width: 0.125rem;
+    border-radius: 0;
+    background: color-mix(in srgb, var(--glass-ink) 55%, transparent);
     pointer-events: none;
+    will-change: transform;
   }
+  .officeDot {
+    flex: none;
+    width: var(--space-2);
+    height: var(--space-2);
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--glass-fg) 55%, var(--glass-ink));
+  }
+  .officeTag[data-tone='success'] .officeDot,
+  .legendChip[data-tone='success'] i {
+    background: var(--status-success);
+  }
+  .officeTag[data-tone='info'] .officeDot,
+  .legendChip[data-tone='info'] i {
+    background: var(--status-info);
+  }
+  .officeTag[data-tone='warning'] .officeDot,
+  .legendChip[data-tone='warning'] i {
+    background: var(--status-warning);
+  }
+  .officeTag[data-tone='danger'] .officeDot,
+  .legendChip[data-tone='danger'] i {
+    background: var(--status-error);
+  }
+  .officeTag[data-tone='accent'] .officeDot,
+  .legendChip[data-tone='accent'] i {
+    background: var(--accent);
+  }
+  /* 图例：两行深色胶囊，上行状态计数，下行四类软件形态。 */
   .officeLegend {
-    top: var(--space-3);
-    left: var(--space-3);
+    position: absolute;
+    left: 0.875rem;
+    top: 0.875rem;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    pointer-events: auto;
   }
   .legendRow {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2);
-    color: var(--ink-2);
-    font: var(--font-text-meta);
+    gap: var(--space-1);
+    max-width: 48.75rem;
   }
-  .legendTypes {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-  }
-  .legendType {
+  .legendChip {
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
-    color: var(--ink-3);
+    height: 1.625rem;
+    padding: 0 var(--space-3) 0 var(--space-2);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--glass-ink) 84%, transparent);
+    color: var(--glass-fg);
     font: var(--font-text-meta);
+    font-weight: var(--title-card-weight);
+    white-space: nowrap;
   }
-  .officeTheme {
-    position: absolute;
-    top: var(--space-3);
-    right: var(--space-3);
+  .legendChip[data-tone='kind'] {
+    background: color-mix(in srgb, var(--glass-ink) 70%, transparent);
   }
-  .officeRecent {
-    bottom: var(--space-3);
-    left: var(--space-3);
-    max-width: 16rem;
-  }
-  .officeRecent strong {
-    font: var(--font-text-meta);
-    color: var(--ink-2);
-  }
-  .recentLine {
-    display: flex;
-    gap: var(--space-2);
-    color: var(--ink-3);
-    font-size: var(--text-tiny);
-    line-height: var(--leading-reading);
-  }
-  .recentLine time {
+  .legendChip i {
     flex: none;
-    font-variant-numeric: tabular-nums;
+    width: 0.5625rem;
+    height: 0.5625rem;
+    border-radius: 0;
+    background: color-mix(in srgb, var(--glass-fg) 55%, var(--glass-ink));
   }
-  .recentEmpty {
-    color: var(--ink-3);
+  .officeMore {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: 1.625rem;
+    padding: 0 var(--space-3) 0 var(--space-2);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--glass-ink) 84%, transparent);
+    color: var(--glass-fg);
     font: var(--font-text-meta);
+    font-weight: var(--title-card-weight);
+    white-space: nowrap;
   }
-  .officeView {
+  /* 右上昼夜胶囊与底部视角胶囊：选中态分别是白底与黄色高亮。 */
+  .officeCtl,
+  .officeViews {
     position: absolute;
-    bottom: var(--space-3);
+    display: inline-flex;
+    gap: var(--space-1);
+    padding: var(--space-1);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--glass-ink) 84%, transparent);
+  }
+  .officeCtl {
+    right: 0.875rem;
+    top: 0.875rem;
+  }
+  .officeViews {
     left: 50%;
+    bottom: 1rem;
     transform: translateX(-50%);
+  }
+  .officeCtl button,
+  .officeViews button {
+    height: 1.75rem;
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--glass-fg);
+    font: var(--font-text-meta);
+    font-weight: var(--title-card-weight);
+    cursor: pointer;
+    transition:
+      background-color var(--motion-fast) ease,
+      color var(--motion-fast) ease;
+  }
+  .officeCtl button:hover,
+  .officeViews button:hover {
+    background: color-mix(in srgb, var(--glass-fg) 14%, transparent);
+  }
+  .officeCtl button[aria-pressed='true'] {
+    background: var(--glass-fg);
+    color: var(--glass-ink);
+  }
+  .officeViews button {
+    height: 2.125rem;
+    padding: 0 var(--space-4);
+  }
+  .officeViews button[aria-pressed='true'] {
+    background: var(--spot);
+    color: var(--glass-ink);
+  }
+  .officeCtl button:focus-visible,
+  .officeViews button:focus-visible {
+    outline: var(--focus-width) solid var(--glass-fg);
+    outline-offset: 1px;
+  }
+  /* 最近动态：贴左下角的毛玻璃小卡，最多三行。 */
+  .officeFeed {
+    position: absolute;
+    left: 0.875rem;
+    bottom: 1rem;
+    width: min(21.25rem, 42%);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--paper) 86%, transparent);
+    box-shadow: var(--shadow-control);
+    backdrop-filter: blur(8px);
+    pointer-events: auto;
+  }
+  .officeFeed strong {
+    display: block;
+    margin-bottom: var(--space-1);
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+    font-weight: var(--title-card-weight);
+  }
+  .officeFeed p {
+    margin: 0;
+    overflow: hidden;
+    color: var(--ink-1);
+    font: var(--font-text-meta);
+    font-weight: var(--text-control-weight);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .officeFeed time {
+    display: inline-block;
+    min-width: 2.75rem;
+    margin-right: var(--space-1);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
   }
   .officeHint {
     position: absolute;
-    right: var(--space-3);
-    bottom: var(--space-3);
-    color: var(--ink-3);
+    right: 0.875rem;
+    bottom: 1.375rem;
+    display: inline-flex;
+    align-items: center;
+    height: 1.75rem;
+    margin: 0;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--glass-ink) 72%, transparent);
+    color: var(--glass-fg);
     font: var(--font-text-meta);
+    font-weight: var(--text-control-weight);
     pointer-events: none;
   }
-  .officeMore {
+  /* 悬浮快捷卡：宽度固定，位置由小人头顶换算，点击不进 3D 画布。 */
+  .officeQuick {
     position: absolute;
-    top: 8.5rem;
-    left: var(--space-3);
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-1) var(--space-2);
-    border-radius: var(--radius-pill);
-    background: color-mix(in srgb, var(--paper) 88%, transparent);
-    color: var(--ink-3);
-    font: var(--font-text-meta);
-    box-shadow: var(--shadow-control);
-  }
-  .officeRobotTip {
-    position: absolute;
-    right: var(--space-3);
-    bottom: 4.5rem;
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-pill);
-    background: var(--accent-soft-strong);
-    color: var(--ink-1);
-    font: var(--font-text-meta);
-    box-shadow: var(--shadow-control);
-  }
-  /* 悬浮快捷卡：宽度固定，位置由指针换算，点击不进 3D 画布。 */
-  .officeHoverCard {
-    position: absolute;
-    z-index: 2;
+    left: 0;
+    top: 0;
+    z-index: 2000;
     display: grid;
-    gap: var(--space-2);
+    gap: var(--space-1);
     width: 14.5rem;
     padding: var(--space-3);
     border: 1px solid var(--line-subtle);
-    border-radius: var(--radius-card);
+    border-radius: var(--radius-control);
     background: var(--paper-raised);
     box-shadow: var(--shadow-popover);
+    pointer-events: auto;
   }
-  .officeHoverCard header {
+  .quickHead {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: var(--space-2);
+    margin-bottom: var(--space-2);
   }
-  .officeHoverCard header strong {
+  .quickHead i {
+    flex: none;
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: var(--radius-icon);
+  }
+  .quickHead strong {
+    flex: 1;
     overflow: hidden;
-    text-overflow: ellipsis;
+    color: var(--ink-1);
+    font: var(--font-text-control);
+    font-weight: var(--title-card-weight);
     white-space: nowrap;
+    text-overflow: ellipsis;
   }
-  .hoverMeta {
+  .quickHead span {
     color: var(--ink-3);
     font: var(--font-text-meta);
+    font-weight: var(--text-control-weight);
   }
-  .hoverActions {
+  .quickRow {
     display: flex;
-    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-1) 0;
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+    font-weight: var(--text-control-weight);
+  }
+  .quickRow b {
+    color: var(--ink-1);
+    font-weight: var(--title-card-weight);
+    text-align: right;
+  }
+  .quickActions {
+    display: flex;
     gap: var(--space-2);
+    margin-top: var(--space-3);
+  }
+  .quickActions > * {
+    flex: 1;
+  }
+
+  @container (width < 56.25rem) {
+    .officeHint {
+      display: none;
+    }
+    .officeFeed {
+      width: 16.25rem;
+    }
+    .legendRow {
+      max-width: 32.5rem;
+    }
   }
 }

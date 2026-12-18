@@ -1,17 +1,19 @@
 /**
  * @license three.js r187 (MIT License, https://threejs.org)
- * 同时使用同协议模块：OrbitControls（MIT）。
+ * 同时使用同协议模块：OrbitControls、RoundedBoxGeometry、BufferGeometryUtils（MIT）。
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { buildRoom, buildWorkstation, type PersonRef } from './build'
-import { buildRobot } from './robot'
-import { createWallScreen } from './wall-screen'
-import { layoutSeats, officeApps } from './layout'
-import { scenePalette, type ScenePalette, type SceneTheme } from './scene-palette'
+import { buildRoom, releaseTree, type Room } from './build'
+import { applyPose } from './character'
+import { officeApps } from './layout'
+import { buildRobot, type Robot } from './robot'
+import { scenePalette, type SceneTheme } from './scene-palette'
 import { resolveAppState, type AppStateView } from './state'
-import { OfficeOverlay, type OfficeHover, type OfficeRecent, type OfficeThemeMode, type OfficeView } from './overlay'
+import { buildWorkstations, type Anchor, type Workstation } from './workstation'
+import { createWallScreen } from './wall-screen'
+import { OfficeOverlay, type OfficeRecent, type OfficeThemeMode, type OfficeView } from './overlay'
 import type { AppsFilter } from '../apps/overview-bar'
 import { actionLabel } from '../plain'
 import type { AgentTraceRepository, AppSummary, Approval } from '../../domain/agenttrace'
@@ -30,37 +32,13 @@ type Props = {
   onFallback: (reason: string) => void
 }
 
-const DOT_VAR: Record<string, string> = {
-  running: 'var(--status-success)',
-  external: 'var(--status-info)',
-  'write-alert': 'var(--status-warning)',
-  failed: 'var(--status-error)',
-  idle: 'var(--status-neutral)',
-  stopped: 'var(--status-neutral)',
-}
+// 精确相机参数：主视角与俯视各一组，巡视在主视角附近缓慢摆动。
+const VIEWS = {
+  main: { pos: [13.9, 12.9, 18.8], tgt: [-0.6, 0.9, 0.2] },
+  top: { pos: [0.6, 34, 7.5], tgt: [0, 0, -0.3] },
+} as const
 
-function labelText(app: AppSummary, state: AppStateView) {
-  if (state.kind === 'idle') return `Zzz ${app.daysIdle} 天未用`
-  if (state.kind === 'failed') return '启动异常'
-  if (state.kind === 'write-alert') return `写盘异常 ${app.writeMBpm ?? 0} MB/min`
-  if (state.kind === 'external') return `外部启动 · ${Math.round(app.memMB ?? 0)} MB`
-  if (state.kind === 'running') return `运行中 · ${Math.round(app.memMB ?? 0)} MB`
-  return '已关闭'
-}
-
-function disposeTree(root: THREE.Object3D) {
-  root.traverse((node) => {
-    if (!(node instanceof THREE.Mesh)) return
-    node.geometry.dispose()
-    const materials = Array.isArray(node.material) ? node.material : [node.material]
-    for (const item of materials) {
-      for (const value of Object.values(item)) {
-        if (value instanceof THREE.Texture) value.dispose()
-      }
-      item.dispose()
-    }
-  })
-}
+type Tween = { t0: number; dur: number; p0: THREE.Vector3; q0: THREE.Vector3; p1: THREE.Vector3; q1: THREE.Vector3 }
 
 export default function OfficeStage({
   apps,
@@ -76,16 +54,16 @@ export default function OfficeStage({
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const labelLayerRef = useRef<HTMLDivElement>(null)
+  const quickRef = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<OfficeView>('main')
   const [themeMode, setThemeMode] = useState<OfficeThemeMode>('auto')
   const [dark, setDark] = useState(() => document.documentElement.dataset.dark === 'true')
-  const [hover, setHover] = useState<OfficeHover | null>(null)
+  const [hoverId, setHoverId] = useState<string | null>(null)
   const [recent, setRecent] = useState<OfficeRecent[]>([])
-  const [stageWidth, setStageWidth] = useState(0)
 
   const viewRef = useRef<OfficeView>('main')
-  const skipFly = useRef(false)
-  const apiRef = useRef<{ fly: (view: OfficeView) => void; rebuild: () => void; setApprovals: (list: Approval[]) => void } | null>(null)
+  const hoverRef = useRef<string | null>(null)
+  const apiRef = useRef<{ fly: (view: OfficeView) => void; refresh: () => void; closeHover: () => void } | null>(null)
 
   const states = useMemo(() => {
     const map = new Map<string, AppStateView>()
@@ -103,11 +81,11 @@ export default function OfficeStage({
   }, [apps, filter, sort, states])
   const { shown, hidden } = officeApps(visible)
   const signature = shown
-    .map((app) => `${app.id}:${states.get(app.id)?.kind}:${Math.round(app.memMB ?? 0)}:${app.daysIdle}`)
+    .map((app) => `${app.id}:${states.get(app.id)?.kind}:${Math.round(app.memMB ?? 0)}:${app.daysIdle}:${app.name}`)
     .join('|')
 
-  const latest = useRef({ shown, states, approvals, apps, visible })
-  latest.current = { shown, states, approvals, apps, visible }
+  const latest = useRef({ shown, states, approvals, apps })
+  latest.current = { shown, states, approvals, apps }
   const callbacks = useRef({ onOpenApp, onOpenApprovals, onFallback })
   callbacks.current = { onOpenApp, onOpenApprovals, onFallback }
 
@@ -126,21 +104,13 @@ export default function OfficeStage({
 
   useEffect(() => {
     viewRef.current = view
-    if (skipFly.current) {
-      skipFly.current = false
-      return
-    }
     apiRef.current?.fly(view)
   }, [view])
 
+  const approvalKey = approvals.map((item) => `${item.id}:${item.kind}:${item.appId}`).join('|')
   useEffect(() => {
-    apiRef.current?.rebuild()
-  }, [signature, theme])
-
-  const approvalKey = approvals.map((item) => item.id).join('|')
-  useEffect(() => {
-    apiRef.current?.setApprovals(latest.current.approvals)
-  }, [approvalKey])
+    apiRef.current?.refresh()
+  }, [signature, theme, approvalKey])
 
   // 最近动态用真实操作账本，取最近 3 条。
   useEffect(() => {
@@ -168,8 +138,10 @@ export default function OfficeStage({
 
   useEffect(() => {
     const host = hostRef.current
-    if (!host) return
+    const labels = labelLayerRef.current
+    if (!host || !labels) return
     const stage: HTMLDivElement = host
+    const labelLayer: HTMLDivElement = labels
     const probe = document.createElement('canvas')
     const gl = probe.getContext('webgl2') ?? probe.getContext('webgl')
     if (!gl) {
@@ -193,24 +165,19 @@ export default function OfficeStage({
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     renderer.shadowMap.enabled = true
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap
-    renderer.outputColorSpace = THREE.SRGBColorSpace
-    renderer.toneMapping = THREE.ACESFilmicToneMapping
-    renderer.toneMappingExposure = 1.02
-    stage.append(renderer.domElement)
-    renderer.domElement.className = 'officeCanvas'
-    renderer.domElement.addEventListener('webglcontextlost', (event) => {
+    renderer.shadowMap.type = THREE.PCFShadowMap
+    const canvas = renderer.domElement
+    canvas.className = 'officeCanvas'
+    // 画布放最底层：浮标层与覆盖层都排在它后面，叠在画面之上。
+    stage.prepend(canvas)
+    canvas.addEventListener('webglcontextlost', (event) => {
       event.preventDefault()
       fail('浏览器画不出 3D 画面')
     })
 
     const scene = new THREE.Scene()
-    scene.background = new THREE.Color(scenePalette.day.background)
-    const camera = new THREE.PerspectiveCamera(30, 1, 2, 140)
-    camera.position.set(13.9, 12.9, 18.8)
-
-    const controls = new OrbitControls(camera, renderer.domElement)
-    controls.target.set(-0.6, 0.9, 0.2)
+    const camera = new THREE.PerspectiveCamera(30, 16 / 9, 2, 140)
+    const controls = new OrbitControls(camera, canvas)
     controls.enableDamping = true
     controls.dampingFactor = 0.08
     controls.enablePan = false
@@ -223,404 +190,325 @@ export default function OfficeStage({
     controls.rotateSpeed = 0.7
     controls.zoomSpeed = 0.8
 
-    const ambient = new THREE.AmbientLight(0xffffff, 0.9)
-    const sun = new THREE.DirectionalLight(0xffffff, 1.5)
-    sun.position.set(6, 12, 8)
-    sun.castShadow = true
-    sun.shadow.mapSize.set(2048, 2048)
-    sun.shadow.camera.left = -16
-    sun.shadow.camera.right = 16
-    sun.shadow.camera.top = 16
-    sun.shadow.camera.bottom = -16
-    sun.shadow.bias = -0.0004
-    const lamp = new THREE.PointLight(0xffffff, 0, 26, 2)
-    lamp.position.set(0, 5.2, 0)
-    scene.add(ambient, sun, lamp)
+    const screen = createWallScreen()
+    scene.add(screen.mesh)
 
-    const world = new THREE.Group()
-    scene.add(world)
-
-    let palette: ScenePalette = scenePalette[themeRef.current]
-    let screen: ReturnType<typeof createWallScreen> | null = null
-    let robot: ReturnType<typeof buildRobot> | null = null
-    let robotVisible = false
-    let people: PersonRef[] = []
-    let labels = new Map<string, { element: HTMLButtonElement; dot: HTMLElement; text: HTMLElement; person: PersonRef }>()
-    let flying: { fromPos: THREE.Vector3; toPos: THREE.Vector3; fromTarget: THREE.Vector3; toTarget: THREE.Vector3; start: number } | null = null
-    let tourStart = 0
+    let env: Room | null = null
+    let built: SceneTheme | null = null
+    let dyn: THREE.Group | null = null
+    let chars: Workstation[] = []
+    let robot: Robot | null = null
+    let tween: Tween | null = null
+    let tourT = 0
     let raf = 0
-    let hoveredId = ''
-    let pointerDown: { x: number; y: number } | null = null
-    const clock = new THREE.Clock()
-    const raycaster = new THREE.Raycaster()
-    const statesNow = () => latest.current.states
+    let visible = true
+    let down: { x: number; y: number; t: number } | null = null
+    const ray = new THREE.Raycaster()
+    const ndc = new THREE.Vector2()
+    const proj = new THREE.Vector3()
     const reduced = () =>
       document.documentElement.dataset.reduceMotion === 'true' ||
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-    function clearLabels() {
-      for (const item of labels.values()) item.element.remove()
-      labels = new Map()
-    }
-
-    function makeLabel(app: AppSummary, state: AppStateView, person: PersonRef) {
-      const element = document.createElement('button')
-      element.type = 'button'
-      element.className = 'officeLabel'
-      element.dataset.id = app.id
-      const dot = document.createElement('i')
-      dot.className = 'labelDot'
-      dot.style.background = DOT_VAR[state.kind] ?? 'var(--status-neutral)'
-      const name = document.createElement('span')
-      name.className = 'labelName'
-      name.textContent = app.name
-      const sep = document.createElement('span')
-      sep.className = 'labelSep'
-      sep.textContent = '|'
-      const text = document.createElement('span')
-      text.className = 'labelState'
-      text.textContent = labelText(app, state)
-      element.append(dot, name, sep, text)
-      element.addEventListener('click', (event) => {
-        event.stopPropagation()
-        callbacks.current.onOpenApp(app.id)
-      })
-      labelLayerRef.current?.append(element)
-      labels.set(app.id, { element, dot, text, person })
-    }
-
-    function rebuildPeople() {
-      for (const person of people) {
-        world.remove(person.group)
-        disposeTree(person.group)
+    function setHover(id: string | null) {
+      if (hoverRef.current === id) return
+      hoverRef.current = id
+      for (const c of chars) {
+        // 被悬浮的小人回头看你；外部启动的小人本来就背对镜头，不再拧头。
+        c.character.lookYaw = id === c.id && c.state.kind !== 'external' ? 3.8 : 0
+        c.ring.visible = id === c.id
       }
-      people = []
-      clearLabels()
-      const seats = layoutSeats(latest.current.shown.length)
-      latest.current.shown.forEach((app, index) => {
-        const state = statesNow().get(app.id) ?? resolveAppState(app)
-        const person = buildWorkstation(palette, app, state, seats[index])
-        person.group.userData.appId = app.id
-        world.add(person.group)
-        people.push(person)
-        makeLabel(app, state, person)
-      })
-      screen?.draw({ apps: latest.current.apps, states: statesNow() })
+      setHoverId(id)
     }
 
-    function applyPalette() {
-      palette = scenePalette[themeRef.current]
-      scene.background = new THREE.Color(palette.background)
-      ambient.color.set(palette.ambient)
-      ambient.intensity = 0.95
-      sun.color.set(palette.sun)
-      sun.intensity = themeRef.current === 'day' ? 1.55 : 0.55
-      lamp.color.set(palette.lamp)
-      lamp.intensity = themeRef.current === 'day' ? 0 : 46
-      for (const child of [...world.children]) {
-        world.remove(child)
-        disposeTree(child)
+    function measure() {
+      for (const c of chars) {
+        c.w = c.tag.offsetWidth
+        c.h = c.tag.offsetHeight
       }
-      screen?.dispose()
-      robot?.dispose()
-      world.add(buildRoom(palette))
-      screen = createWallScreen(palette)
-      screen.mesh.position.set(0.4, 3.5, -6.36)
-      world.add(screen.mesh)
-      robot = buildRobot(palette)
-      robot.group.position.set(-7.5, 0, 4.6)
-      robot.group.scale.setScalar(1.3)
-      robot.group.visible = robotVisible
-      world.add(robot.group)
-      rebuildPeople()
+      if (robot) {
+        robot.w = robot.tag.offsetWidth
+        robot.h = robot.tag.offsetHeight
+      }
     }
 
-    function setApprovals(list: Approval[]) {
-      robotVisible = list.length > 0
-      if (!robot) return
-      robot.group.visible = robotVisible
-      if (!robotVisible) return
-      const first = list[0]
-      const name = latest.current.apps.find((app) => app.id === first.appId)?.name ?? first.appId ?? '这个软件'
-      robot.setSign(['AI 申请', first.kind === 'uninstall' ? `卸载「${name}」` : `越界「${name}」`, '点我处理'])
+    // 房间随昼夜重建；大屏、工位、小人、机器人随软件列表与审批重建。
+    function refresh() {
+      const { shown: list, states: map, approvals: pending, apps: all } = latest.current
+      const want = themeRef.current
+      if (!env || built !== want) {
+        if (env) {
+          scene.remove(env.group)
+          releaseTree(env.group)
+          for (const light of [env.lights.hemi, env.lights.amb, env.lights.sun, ...env.lights.lamps]) {
+            light.removeFromParent()
+            light.dispose()
+          }
+        }
+        env = buildRoom(scenePalette[want])
+        built = want
+        scene.add(env.group)
+        scene.add(env.lights.hemi, env.lights.amb, env.lights.sun, ...env.lights.lamps)
+        scene.background = new THREE.Color(scenePalette[want].bg)
+      }
+      const th = scenePalette[want]
+      if (dyn) {
+        scene.remove(dyn)
+        releaseTree(dyn)
+      }
+      labelLayer.textContent = ''
+      setHover(null)
+      const workstations = buildWorkstations(th, list, map, labelLayer)
+      dyn = workstations.group
+      chars = workstations.chars
+      robot = null
+      if (pending.length > 0) {
+        const first = pending[0]
+        const name = all.find((app) => app.id === first.appId)?.name ?? first.appId ?? '这个软件'
+        robot = buildRobot(th, { appName: name, uninstall: first.kind === 'uninstall', count: pending.length }, labelLayer)
+        dyn.add(robot.group)
+      }
+      scene.add(dyn)
+      measure()
+      screen.draw({ apps: all, states: map, palette: th, key: want })
     }
 
     function fly(next: OfficeView) {
       if (next === 'tour') {
-        tourStart = performance.now()
-        flying = null
-        controls.enabled = false
+        tourT = 0
+        tween = null
         return
       }
-      controls.enabled = true
-      const preset =
-        next === 'top'
-          ? { position: new THREE.Vector3(0.6, 34, 7.5), target: new THREE.Vector3(0, 0, -0.3) }
-          : { position: new THREE.Vector3(13.9, 12.9, 18.8), target: new THREE.Vector3(-0.6, 0.9, 0.2) }
-      flying = {
-        fromPos: camera.position.clone(),
-        toPos: preset.position,
-        fromTarget: controls.target.clone(),
-        toTarget: preset.target,
-        start: performance.now(),
+      if (next === 'free') return
+      const preset = VIEWS[next]
+      tween = {
+        t0: performance.now(),
+        dur: 700,
+        p0: camera.position.clone(),
+        q0: controls.target.clone(),
+        p1: new THREE.Vector3(...preset.pos),
+        q1: new THREE.Vector3(...preset.tgt),
       }
     }
 
     function resize() {
       const width = stage.clientWidth
       const height = stage.clientHeight
-      if (width === 0 || height === 0) return
+      if (!width || !height) return
       renderer.setSize(width, height, false)
+      canvas.style.width = '100%'
+      canvas.style.height = '100%'
       camera.aspect = width / height
       camera.updateProjectionMatrix()
-      setStageWidth(width)
     }
     const observer = new ResizeObserver(resize)
-    observer.observe(host)
+    observer.observe(stage)
+    const crossing = new IntersectionObserver((entries) => {
+      visible = entries[0].isIntersecting
+    }, { threshold: 0.02 })
+    crossing.observe(stage)
     resize()
 
-    function hit(event: PointerEvent) {
-      const rect = renderer.domElement.getBoundingClientRect()
-      const point = new THREE.Vector2(
-        ((event.clientX - rect.left) / rect.width) * 2 - 1,
-        -((event.clientY - rect.top) / rect.height) * 2 + 1,
-      )
-      raycaster.setFromCamera(point, camera)
-      const targets: THREE.Object3D[] = people.map((person) => person.group)
-      if (robot?.group.visible) targets.push(robot.group)
-      return raycaster.intersectObjects(targets, true)
-    }
-
-    function personOf(object: THREE.Object3D) {
-      let node: THREE.Object3D | null = object
-      while (node) {
-        const id = node.userData.appId
-        if (typeof id === 'string') return people.find((person) => person.group.userData.appId === id) ?? null
-        node = node.parent
-      }
-      return null
+    function pick(event: { clientX: number; clientY: number }) {
+      if (!dyn) return null
+      const rect = canvas.getBoundingClientRect()
+      ndc.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
+      ray.setFromCamera(ndc, camera)
+      const hits = ray.intersectObjects(dyn.children, true).filter((hit) => hit.object.userData.id || hit.object.userData.approval)
+      return hits.length ? (hits[0].object.userData as { id?: string; approval?: boolean }) : null
     }
 
     function onPointerMove(event: PointerEvent) {
-      const rect = stage.getBoundingClientRect()
-      const hits = hit(event)
-      const person = hits.length > 0 ? personOf(hits[0].object) : null
-      const id = (person?.group.userData.appId as string | undefined) ?? ''
-      renderer.domElement.style.cursor = hits.length > 0 ? 'pointer' : ''
-      if (id === hoveredId) return
-      hoveredId = id
-      if (!person) {
-        setHover(null)
-        return
-      }
-      const app = latest.current.shown.find((item) => item.id === id)
-      if (!app) return
-      setHover({
-        app,
-        state: statesNow().get(id) ?? resolveAppState(app),
-        x: event.clientX - rect.left,
-        y: event.clientY - rect.top,
-      })
+      const target = pick(event)
+      setHover(target?.id ?? null)
+      canvas.style.cursor = target ? 'pointer' : 'grab'
     }
-
     function onPointerLeave() {
-      hoveredId = ''
-      setHover(null)
+      if (!quickRef.current?.matches(':hover')) setHover(null)
     }
-
     function onPointerDown(event: PointerEvent) {
-      pointerDown = { x: event.clientX, y: event.clientY }
+      down = { x: event.clientX, y: event.clientY, t: performance.now() }
+    }
+    function onPointerUp(event: PointerEvent) {
+      if (!down || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 5 || performance.now() - down.t > 500) return
+      const target = pick(event)
+      down = null
+      if (target?.approval) callbacks.current.onOpenApprovals()
+      else if (target?.id) callbacks.current.onOpenApp(target.id)
+    }
+    function onLabelsOver(event: PointerEvent) {
+      const tag = (event.target as HTMLElement).closest('.officeTag')
+      if (tag instanceof HTMLElement && tag.dataset.id) setHover(tag.dataset.id)
+    }
+    function onLabelsOut(event: PointerEvent) {
+      const tag = (event.target as HTMLElement).closest('.officeTag')
+      if (tag instanceof HTMLElement && tag.dataset.id && !quickRef.current?.matches(':hover')) setHover(null)
+    }
+    function onLabelsClick(event: MouseEvent) {
+      const tag = (event.target as HTMLElement).closest('.officeTag')
+      if (!(tag instanceof HTMLElement)) return
+      if (tag.classList.contains('approval')) callbacks.current.onOpenApprovals()
+      else if (tag.dataset.id) callbacks.current.onOpenApp(tag.dataset.id)
+    }
+    // 用户一动手（拖动或缩放），巡视就停下，交还控制权。
+    function onControlsStart() {
+      if (viewRef.current !== 'tour') return
+      viewRef.current = 'free'
+      setView('free')
     }
 
-    function onClick(event: MouseEvent) {
-      if (pointerDown && Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y) > 5) return
-      const hits = hit(event as unknown as PointerEvent)
-      if (hits.length === 0) return
-      if (robot?.group.visible) {
-        let node: THREE.Object3D | null = hits[0].object
-        while (node) {
-          if (node === robot.group) {
-            callbacks.current.onOpenApprovals()
-            return
-          }
-          node = node.parent
-        }
-      }
-      const person = personOf(hits[0].object)
-      const id = person?.group.userData.appId
-      if (typeof id === 'string') callbacks.current.onOpenApp(id)
-    }
+    controls.addEventListener('start', onControlsStart)
+    canvas.addEventListener('pointermove', onPointerMove)
+    canvas.addEventListener('pointerleave', onPointerLeave)
+    canvas.addEventListener('pointerdown', onPointerDown)
+    canvas.addEventListener('pointerup', onPointerUp)
+    labelLayer.addEventListener('pointerover', onLabelsOver)
+    labelLayer.addEventListener('pointerout', onLabelsOut)
+    labelLayer.addEventListener('click', onLabelsClick)
 
-    controls.addEventListener('start', () => {
-      if (viewRef.current === 'tour') {
-        skipFly.current = true
-        setView('main')
-      }
-    })
-    renderer.domElement.addEventListener('pointermove', onPointerMove)
-    renderer.domElement.addEventListener('pointerleave', onPointerLeave)
-    renderer.domElement.addEventListener('pointerdown', onPointerDown)
-    renderer.domElement.addEventListener('click', onClick)
-
-    applyPalette()
-    setApprovals(latest.current.approvals)
-
-    const placed: { x: number; y: number; w: number; h: number }[] = []
     function placeLabels() {
-      placed.length = 0
       const width = stage.clientWidth
       const height = stage.clientHeight
-      if (width === 0 || height === 0) return
-      const entries = [...labels.values()]
-        .map((item) => {
-          const point = new THREE.Vector3()
-          item.person.group.getWorldPosition(point)
-          point.y += 2.52
-          const distance = point.distanceTo(camera.position)
-          point.project(camera)
-          return { item, point, distance }
-        })
-        .sort((a, b) => b.distance - a.distance)
-      for (const { item, point } of entries) {
-        const element = item.element
-        if (point.z > 1 || point.z < -1) {
-          element.style.display = 'none'
-          element.dataset.visible = 'false'
-          continue
-        }
-        element.style.display = ''
-        element.dataset.visible = 'true'
-        const boxWidth = element.offsetWidth || 150
-        let x = Math.min(Math.max(8, (point.x * 0.5 + 0.5) * width), width - boxWidth - 8)
-        let y = Math.min(Math.max(8, (-point.y * 0.5 + 0.5) * height), height - 34)
-        let lift = 0
-        let guard = 0
-        while (
-          guard < 8 &&
-          placed.some(
-            (box) => x < box.x + box.w + 4 && x + boxWidth + 4 > box.x && Math.abs(box.y - y) < 27,
+      if (!width || !height) return
+      const items: Anchor[] = []
+      const push = (item: Anchor) => {
+        proj.copy(item.anchor).project(camera)
+        if (proj.z > 1) return
+        item.sx = (proj.x * 0.5 + 0.5) * width
+        item.sy = (-proj.y * 0.5 + 0.5) * height
+        item.depth = proj.z
+        items.push(item)
+      }
+      chars.forEach(push)
+      if (robot) push(robot)
+      items.sort((a, b) => a.depth - b.depth) // 远的先放，近的后放
+      const placed: { x: number; y: number; w: number; h: number }[] = []
+      for (const item of items) {
+        const x = Math.min(width - item.w / 2 - 6, Math.max(item.w / 2 + 6, item.sx))
+        let y = item.sy
+        for (let k = 0; k < 8; k++) {
+          const hit = placed.find(
+            (box) => Math.abs(box.x - x) < (box.w + item.w) / 2 + 4 && Math.abs(box.y - y) < (box.h + item.h) / 2 + 2,
           )
-        ) {
-          y -= 27
-          lift += 27
-          guard += 1
+          if (!hit) break
+          y = hit.y - (hit.h + item.h) / 2 - 3
         }
-        y = Math.max(8, y)
-        placed.push({ x, y, w: boxWidth, h: 26 })
-        element.style.transform = `translate3d(${x}px, ${y}px, 0)`
-        if (lift > 0) {
-          element.dataset.lifted = 'true'
-          element.style.setProperty('--lift', lift + 'px')
-        } else {
-          delete element.dataset.lifted
-          element.style.setProperty('--lift', '0px')
-        }
+        y = Math.max(item.h + 4, y)
+        item.tag.style.transform = `translate3d(${Math.round(x - item.w / 2)}px,${Math.round(y - item.h)}px,0)`
+        item.tag.style.zIndex = String(Math.round((1 - item.depth) * 1000))
+        // 浮标被挤高时，用一根细线连回小人头顶。
+        const gap = Math.round(item.sy - y)
+        item.stem.style.transform = `translate3d(${Math.round(item.sx - 1)}px,${Math.round(y)}px,0)`
+        item.stem.style.height = Math.max(0, gap) + 'px'
+        placed.push({ x, y: y - item.h / 2, w: item.w, h: item.h })
+      }
+      const hovered = chars.find((c) => c.id === hoverRef.current)
+      const quick = quickRef.current
+      if (hovered && quick) {
+        const quickWidth = quick.offsetWidth
+        const left = Math.min(width - quickWidth - 8, Math.max(8, hovered.sx - quickWidth / 2))
+        quick.style.transform = `translate3d(${Math.round(left)}px,${Math.round(hovered.sy + 10)}px,0)`
       }
     }
 
-    function animate() {
+    let last = performance.now()
+    let t = 0
+    function animate(now: number) {
       raf = requestAnimationFrame(animate)
-      const elapsed = clock.getElapsedTime()
+      const dt = Math.min(0.05, (now - last) / 1000)
+      last = now
+      if (!visible || document.hidden) return
       const still = reduced()
-      controls.update()
+      if (!still) t += dt
 
-      if (flying) {
-        const k = Math.min(1, (performance.now() - flying.start) / 700)
-        const ease = 1 - (1 - k) ** 3
-        camera.position.lerpVectors(flying.fromPos, flying.toPos, ease)
-        controls.target.lerpVectors(flying.fromTarget, flying.toTarget, ease)
-        if (k >= 1) flying = null
+      if (tween) {
+        const k = Math.min(1, (now - tween.t0) / tween.dur)
+        const ease = 1 - Math.pow(1 - k, 3)
+        camera.position.lerpVectors(tween.p0, tween.p1, ease)
+        controls.target.lerpVectors(tween.q0, tween.q1, ease)
+        if (k >= 1) tween = null
       } else if (!still && viewRef.current === 'tour') {
-        const t = (performance.now() - tourStart) / 1000
-        const radius = 29 + 2.5 * Math.sin(0.19 * t)
-        const phi = 0.93 + 0.08 * Math.sin(0.33 * t)
-        const theta = 0.62 + 0.7 * Math.sin(0.24 * t)
-        const target = controls.target
+        // 巡视：镜头缓慢左右摆动、轻微推拉，不离开房间正面。
+        tourT += dt
+        const az = 0.62 + 0.7 * Math.sin(tourT * 0.24)
+        const pol = 0.93 + 0.08 * Math.sin(tourT * 0.33)
+        const radius = 29 + 2.5 * Math.sin(tourT * 0.19)
         camera.position.set(
-          target.x + radius * Math.sin(phi) * Math.sin(theta),
-          target.y + radius * Math.cos(phi),
-          target.z + radius * Math.sin(phi) * Math.cos(theta),
+          controls.target.x + radius * Math.sin(pol) * Math.sin(az),
+          controls.target.y + radius * Math.cos(pol),
+          controls.target.z + radius * Math.sin(pol) * Math.cos(az),
         )
-        camera.lookAt(target)
+      }
+      controls.update()
+      if (chars.length && !chars[0].w) measure()
+
+      // 挂钟走真实时间。
+      const clock = new Date()
+      if (env) {
+        env.clockHands[0].rotation.z = -(((clock.getHours() % 12) + clock.getMinutes() / 60) / 12) * Math.PI * 2
+        env.clockHands[1].rotation.z = -((clock.getMinutes() + clock.getSeconds() / 60) / 60) * Math.PI * 2
+        env.clockHands[2].rotation.z = -(clock.getSeconds() / 60) * Math.PI * 2
       }
 
-      const hovered = hoveredId
-      for (const person of people) {
-        const id = person.group.userData.appId
-        const state = statesNow().get(id)
-        if (!state) continue
-        if (state.kind === 'running' || state.kind === 'write-alert') {
-          const swing = still ? 0 : Math.sin(elapsed * 6 + person.phase * Math.PI * 2) * 0.22
-          person.leftArm.rotation.x = -0.75 + swing
-          person.rightArm.rotation.x = -0.75 - swing
+      for (const c of chars) {
+        applyPose(c.character, c.state.kind, t, hoverRef.current === c.id, still)
+        if (c.bang) c.bang.position.y = 1.9 + Math.sin(t * 4 + c.character.seed) * 0.04
+        if (c.state.kind === 'failed') c.screen.material.opacity = 0.6 + 0.4 * Math.sin(t * 7)
+        for (const puff of c.smoke) {
+          const p = (t * 0.42 + puff.p) % 1
+          puff.mesh.position.set(puff.x + Math.sin(p * 6 + puff.p * 9) * 0.12, 0.55 + p * 1.7, puff.z)
+          puff.mesh.scale.setScalar(0.1 + p * 0.26)
+          puff.mesh.material.opacity = (1 - p) * 0.55
         }
-        if (state.kind === 'idle' && !still) {
-          person.head.rotation.x = 0.5 + Math.sin(elapsed * 1.1 + person.phase * 3) * 0.05
+        for (const mark of c.sleeps) {
+          const p = (t * 0.28 + mark.p) % 1
+          mark.sprite.position.set(mark.x + p * 0.5, 1.25 + p * 1.0, mark.z)
+          mark.sprite.scale.setScalar(0.16 + p * 0.2)
+          mark.sprite.material.opacity = p < 0.15 ? p / 0.15 : 1 - (p - 0.15) / 0.85
         }
-        const turning = id === hovered
-        const targetYaw = turning
-          ? Math.atan2(camera.position.x - person.group.position.x, camera.position.z - person.group.position.z)
-          : 0
-        person.head.rotation.y += (targetYaw * 0.8 - person.head.rotation.y) * 0.12
-        person.body.rotation.y += (targetYaw * 0.2 - person.body.rotation.y) * 0.12
-        if (person.smoke && !still) {
-          person.smoke.children.forEach((puff, index) => {
-            puff.position.y = 1.42 + ((elapsed * 0.5 + index * 0.33 + person.phase) % 1) * 0.7
-            const fade = 0.55 - ((puff.position.y - 1.42) / 0.7) * 0.35
-            ;(puff as THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>).material.opacity = fade
-          })
-        }
-        if (person.alert && !still) {
-          person.alert.rotation.y += 0.02
-          person.alert.position.y = 2.28 + Math.sin(elapsed * 2.4 + person.phase * 4) * 0.05
-        }
+        if (c.ring.visible) c.ring.material.opacity = 0.6 + 0.25 * Math.sin(t * 3)
       }
-
-      if (robot?.group.visible && !still) {
-        robot.group.position.y = Math.sin(elapsed * 3.9) * 0.06
-        robot.ring.rotation.z += 0.008
-        robot.antennaLight.scale.setScalar(1 + Math.sin(elapsed * 3) * 0.12)
+      if (robot) {
+        robot.group.position.y = Math.sin(t * 1.6) * 0.04
+        robot.ball.scale.setScalar(0.07 + Math.sin(t * 5) * 0.012)
+        robot.halo.material.opacity = 0.35 + 0.25 * Math.sin(t * 2.4)
+        robot.halo.scale.setScalar(1 + 0.08 * Math.sin(t * 2.4))
+        robot.sign.rotation.z = Math.sin(t * 1.6) * 0.03
       }
 
       placeLabels()
       renderer.render(scene, camera)
     }
-    animate()
 
-    let currentTheme = themeRef.current
-    apiRef.current = {
-      fly,
-      rebuild: () => {
-        if (themeRef.current !== currentTheme) {
-          currentTheme = themeRef.current
-          flying = null
-          applyPalette()
-          return
-        }
-        rebuildPeople()
-        setApprovals(latest.current.approvals)
-        screen?.draw({ apps: latest.current.apps, states: statesNow() })
-      },
-      setApprovals,
-    }
+    camera.position.set(...VIEWS.main.pos)
+    controls.target.set(...VIEWS.main.tgt)
+    controls.update()
+    refresh()
+    apiRef.current = { fly, refresh, closeHover: () => setHover(null) }
+    raf = requestAnimationFrame(animate)
 
     return () => {
       cancelAnimationFrame(raf)
       observer.disconnect()
+      crossing.disconnect()
+      controls.removeEventListener('start', onControlsStart)
       controls.dispose()
-      renderer.domElement.removeEventListener('pointermove', onPointerMove)
-      renderer.domElement.removeEventListener('pointerleave', onPointerLeave)
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown)
-      renderer.domElement.removeEventListener('click', onClick)
-      clearLabels()
-      for (const child of [...world.children]) {
-        world.remove(child)
-        disposeTree(child)
+      canvas.removeEventListener('pointermove', onPointerMove)
+      canvas.removeEventListener('pointerleave', onPointerLeave)
+      canvas.removeEventListener('pointerdown', onPointerDown)
+      canvas.removeEventListener('pointerup', onPointerUp)
+      labelLayer.removeEventListener('pointerover', onLabelsOver)
+      labelLayer.removeEventListener('pointerout', onLabelsOut)
+      labelLayer.removeEventListener('click', onLabelsClick)
+      labelLayer.textContent = ''
+      if (dyn) releaseTree(dyn)
+      if (env) {
+        releaseTree(env.group)
+        for (const light of [env.lights.hemi, env.lights.amb, env.lights.sun, ...env.lights.lamps]) light.dispose()
       }
-      screen?.dispose()
-      robot?.dispose()
+      screen.dispose()
       renderer.dispose()
-      renderer.domElement.remove()
+      canvas.remove()
       apiRef.current = null
     }
   }, [])
@@ -638,12 +526,12 @@ export default function OfficeStage({
         view={view}
         onView={setView}
         recent={recent}
-        hover={hover}
+        hoverId={hoverId}
+        quickRef={quickRef}
+        sceneTheme={theme}
         onOpenApp={onOpenApp}
-        onOpenApprovals={onOpenApprovals}
-        onHoverClose={() => setHover(null)}
+        onHoverClose={() => apiRef.current?.closeHover()}
         onAction={onAction}
-        stageWidth={stageWidth}
       />
     </div>
   )

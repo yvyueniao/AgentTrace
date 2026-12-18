@@ -1,4 +1,12 @@
 :where([data-astra-page="/apps"]) {
+  /* 内容区按列排布：审批提示占完位置后，页面吃掉剩余高度，3D 办公室自适应，整页不滚动。 */
+  :where(main):has(> .appsPage) {
+    display: flex;
+    flex-direction: column;
+  }
+  .appsPage {
+    flex: 1 0 auto;
+  }
   .appGrid {
     display: grid;
     gap: var(--space-4);

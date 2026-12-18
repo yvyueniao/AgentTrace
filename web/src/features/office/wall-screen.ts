@@ -1,118 +1,153 @@
-import { CanvasTexture, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace } from 'three'
-import type { AppSummary } from '../../domain/agenttrace'
+import { Mesh, MeshBasicMaterial, PlaneGeometry } from 'three'
+import { ROOM } from './build'
+import { labelText } from './state'
+import { sceneFont, sceneInk, type ScenePalette } from './scene-palette'
+import { canvasTexture } from './textures'
 import type { AppStateView } from '../apps/status'
-import type { ScenePalette } from './scene-palette'
+import type { AppSummary } from '../../domain/agenttrace'
 
 const WIDTH = 1600
 const HEIGHT = 544
-const INK = '#e8eefc'
-const MUTED = '#93a4c4'
-const PANEL = '#16233a'
-const BOARD = '#0d1728'
 
-function hex(color: number) {
-  return '#' + color.toString(16).padStart(6, '0')
+const DOT_COLOR: Record<AppStateView['tone'], string> = {
+  success: sceneInk.wall.good,
+  info: sceneInk.wall.info,
+  warning: sceneInk.wall.warn,
+  error: sceneInk.wall.bad,
+  neutral: sceneInk.wall.muted,
 }
 
 // 后墙监控大屏：画布贴图，状态变化时重绘；所有数字来自真实应用列表。
-export function createWallScreen(palette: ScenePalette) {
-  const canvas = document.createElement('canvas')
-  canvas.width = WIDTH
-  canvas.height = HEIGHT
-  const context = canvas.getContext('2d')
-  const texture = new CanvasTexture(canvas)
-  texture.colorSpace = SRGBColorSpace
-  const mesh = new Mesh(
-    new PlaneGeometry(9.4, 3.2),
-    new MeshStandardMaterial({ map: texture, roughness: 0.62, emissive: 0xffffff, emissiveMap: texture, emissiveIntensity: 0.22 }),
-  )
+export function createWallScreen() {
+  const texture = canvasTexture(WIDTH, HEIGHT, () => {})
+  const mesh = new Mesh(new PlaneGeometry(10, 3.4), new MeshBasicMaterial({ map: texture }))
+  mesh.position.set(-0.6, 3.4, -ROOM.D / 2 + 0.13)
+  let last = ''
 
-  function draw(data: { apps: AppSummary[]; states: Map<string, AppStateView>; now?: Date }) {
-    if (!context) return
-    const now = data.now ?? new Date()
-    const total = data.apps.length
-    const running = data.apps.filter((app) => data.states.get(app.id)?.running)
+  function draw(data: { apps: readonly AppSummary[]; states: Map<string, AppStateView>; palette: ScenePalette; key: string }) {
+    const { apps, states, palette } = data
+    const signature = data.key + '|' + apps.map((app) => `${app.id}:${states.get(app.id)?.kind}:${app.memMB}:${app.name}`).join('|')
+    if (signature === last) return
+    last = signature
+    const canvas = texture.image as HTMLCanvasElement
+    const x = canvas.getContext('2d')
+    if (!x) return
+    const w = canvas.width
+    const h = canvas.height
+    const ink = sceneInk.wall
+
+    const bg = x.createLinearGradient(0, 0, 0, h)
+    bg.addColorStop(0, ink.top)
+    bg.addColorStop(1, ink.bottom)
+    x.fillStyle = bg
+    x.fillRect(0, 0, w, h)
+    x.strokeStyle = ink.grid
+    x.lineWidth = 1
+    for (let i = 0; i < w; i += 40) {
+      x.beginPath()
+      x.moveTo(i, 0)
+      x.lineTo(i, h)
+      x.stroke()
+    }
+    for (let j = 0; j < h; j += 40) {
+      x.beginPath()
+      x.moveTo(0, j)
+      x.lineTo(w, j)
+      x.stroke()
+    }
+
+    const view = (app: AppSummary) => states.get(app.id)
+    const running = apps.filter((app) => view(app)?.running)
     const memory = running.reduce((sum, app) => sum + (app.memMB ?? 0), 0)
-    const attention = data.apps.filter((app) => data.states.get(app.id)?.needsAttention).length
+    const attention = apps.filter((app) => view(app)?.needsAttention).length
 
-    context.fillStyle = BOARD
-    context.fillRect(0, 0, WIDTH, HEIGHT)
-    context.fillStyle = '#1b2a44'
-    context.fillRect(28, 28, WIDTH - 56, HEIGHT - 56)
+    x.fillStyle = ink.title
+    x.font = '800 46px ' + sceneFont
+    x.textBaseline = 'alphabetic'
+    x.textAlign = 'left'
+    x.fillText('AgentTrace 监控大屏', 48, 74)
+    x.fillStyle = ink.subtitle
+    x.font = '500 24px ' + sceneFont
+    x.textAlign = 'right'
+    x.fillText('本机实时 · ' + apps.length + ' 个托管软件', w - 48, 70)
 
-    context.fillStyle = INK
-    context.font = '600 44px "Microsoft YaHei", "Noto Sans SC", sans-serif'
-    context.fillText('AgentTrace 监控大屏', 64, 100)
-    context.fillStyle = MUTED
-    context.font = '400 24px "Microsoft YaHei", "Noto Sans SC", sans-serif'
-    context.textAlign = 'right'
-    context.fillText(`本机实时 · ${total} 个托管软件`, WIDTH - 64, 96)
-    context.textAlign = 'left'
-
-    const blocks = [
-      ['托管总数', String(total), '个'],
-      ['运行中', String(running.length), '个'],
-      ['总内存占用', memory.toFixed(0), 'MB'],
-      ['需关注', String(attention), '个'],
+    const kpis: [string, string | number, string][] = [
+      ['托管总数', apps.length, ink.title],
+      ['运行中', running.length, ink.good],
+      ['总内存占用', Math.round(memory) + ' MB', ink.info],
+      ['需关注', attention, attention ? ink.warn : ink.good],
     ]
-    blocks.forEach(([label, value, unit], index) => {
-      const x = 64 + index * 372
-      context.fillStyle = PANEL
-      context.fillRect(x, 140, 336, 118)
-      context.fillStyle = MUTED
-      context.font = '400 22px "Microsoft YaHei", "Noto Sans SC", sans-serif'
-      context.fillText(label, x + 22, 180)
-      context.fillStyle = INK
-      context.font = '700 48px "Microsoft YaHei", "Noto Sans SC", sans-serif'
-      context.fillText(value, x + 22, 236)
-      context.fillStyle = MUTED
-      context.font = '400 20px "Microsoft YaHei", "Noto Sans SC", sans-serif'
-      context.fillText(unit, x + 30 + context.measureText(value).width, 236)
+    kpis.forEach(([label, value, color], i) => {
+      const bx = 48 + i * 250
+      const by = 110
+      x.fillStyle = ink.panel
+      x.fillRect(bx, by, 226, 150)
+      x.fillStyle = ink.label
+      x.font = '500 24px ' + sceneFont
+      x.textAlign = 'left'
+      x.fillText(label, bx + 20, by + 44)
+      x.fillStyle = color
+      x.font = '800 58px ' + sceneFont
+      x.fillText(String(value), bx + 20, by + 118)
     })
 
-    // 右侧实时内存柱状：最多 6 个运行中的软件。
-    context.fillStyle = MUTED
-    context.font = '400 22px "Microsoft YaHei", "Noto Sans SC", sans-serif'
-    context.fillText('实时内存（运行中）', 64, 318)
-    const peak = Math.max(1, ...running.slice(0, 6).map((app) => app.memMB ?? 0))
-    running.slice(0, 6).forEach((app, index) => {
-      const height = Math.max(10, ((app.memMB ?? 0) / peak) * 104)
-      const x = 72 + index * 58
-      context.fillStyle = hex(palette.shirt[app.type])
-      context.fillRect(x, 448 - height, 34, height)
-      context.fillStyle = MUTED
-      context.font = '400 15px "Microsoft YaHei", "Noto Sans SC", sans-serif'
-      context.fillText(app.name.slice(0, 4), x - 6, 474)
+    // 右侧：每个运行中软件的内存柱。
+    const px = 1070
+    const py = 110
+    x.fillStyle = ink.panel
+    x.fillRect(px, py, 482, 390)
+    x.fillStyle = ink.label
+    x.font = '500 24px ' + sceneFont
+    x.fillText('实时内存（运行中）', px + 20, py + 40)
+    const max = Math.max(100, ...running.map((app) => app.memMB ?? 0))
+    running.slice(0, 6).forEach((app, i) => {
+      const yy = py + 70 + i * 52
+      const bw = Math.round(((app.memMB ?? 0) / max) * 250)
+      x.fillStyle = ink.bar
+      x.font = '500 22px ' + sceneFont
+      x.textAlign = 'left'
+      x.fillText(app.name.slice(0, 7), px + 20, yy + 22)
+      x.fillStyle = palette.kind[app.type] ?? palette.kind.web_service
+      x.fillRect(px + 180, yy, bw, 28)
+      x.fillStyle = ink.title
+      x.fillText(Math.round(app.memMB ?? 0) + ' MB', px + 190 + bw, yy + 22)
     })
+    if (!running.length) {
+      x.fillStyle = ink.label
+      x.font = '500 26px ' + sceneFont
+      x.fillText('现在没有软件在运行', px + 20, py + 110)
+    }
 
-    context.fillStyle = MUTED
-    context.font = '400 22px "Microsoft YaHei", "Noto Sans SC", sans-serif'
-    context.fillText('状态一览', 520, 318)
-    data.apps.slice(0, 12).forEach((app, index) => {
-      const state = data.states.get(app.id)
-      const x = 528 + (index % 6) * 74
-      const y = 352 + Math.floor(index / 6) * 46
-      context.fillStyle = state ? hex(palette.status[state.kind]) : hex(palette.status.stopped)
-      context.beginPath()
-      context.arc(x, y, 12, 0, Math.PI * 2)
-      context.fill()
-      context.fillStyle = MUTED
-      context.font = '400 14px "Microsoft YaHei", "Noto Sans SC", sans-serif'
-      context.fillText(app.name.slice(0, 5), x - 18, y + 32)
+    // 下方：全部软件状态点阵。
+    x.textAlign = 'left'
+    x.fillStyle = ink.label
+    x.font = '500 24px ' + sceneFont
+    x.fillText('状态一览', 48, 318)
+    apps.slice(0, 12).forEach((app, i) => {
+      const state = view(app)
+      const bx = 48 + (i % 6) * 168
+      const by = 342 + Math.floor(i / 6) * 86
+      x.fillStyle = ink.panel
+      x.fillRect(bx, by, 154, 70)
+      x.fillStyle = state ? DOT_COLOR[state.tone] : ink.muted
+      x.beginPath()
+      x.arc(bx + 22, by + 24, 9, 0, 7)
+      x.fill()
+      x.fillStyle = ink.title
+      x.font = '600 21px ' + sceneFont
+      x.fillText(app.name.slice(0, 6), bx + 40, by + 31)
+      x.fillStyle = ink.label
+      x.font = '500 18px ' + sceneFont
+      const text = state ? labelText(app, state).replace(/ · .*/, '') : ''
+      x.fillText(text.slice(0, 9), bx + 14, by + 58)
     })
-
-    context.fillStyle = MUTED
-    context.font = '400 20px "Microsoft YaHei", "Noto Sans SC", sans-serif'
-    context.textAlign = 'right'
-    context.fillText(now.toLocaleTimeString('zh-CN', { hour12: false }), WIDTH - 64, 500)
-    context.textAlign = 'left'
     texture.needsUpdate = true
   }
 
   function dispose() {
     texture.dispose()
     mesh.geometry.dispose()
-    ;(mesh.material as MeshStandardMaterial).dispose()
+    ;(mesh.material as MeshBasicMaterial).dispose()
   }
 
   return { mesh, draw, dispose }
