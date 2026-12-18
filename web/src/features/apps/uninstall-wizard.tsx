@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { CheckCircle2, Power, ShieldCheck, Trash2 } from 'lucide-react'
 import { Checkbox, Modal } from '../../components/primitives/ui'
 import { InlineError } from '../../components/overlays/feedback-controls'
 import { failureText } from '../../services/agenttrace-api'
@@ -13,39 +14,60 @@ function ReceiptView({ receipt }: { receipt: UninstallReceipt }) {
   return (
     <ol className="wizardSteps done">
       <li>
-        <strong>停掉进程</strong>
-        <p>
-          {stop?.stoppedPids?.length
-            ? `已停止 ${stop.stoppedPids.length} 个进程（运行编号 ${stop.stoppedPids.join('、')}），还剩 ${stop.remaining?.length ?? 0} 个`
-            : '没有进程需要停止'}
-        </p>
+        <span className="wizardStepIcon" aria-hidden="true">
+          <CheckCircle2 size={16} />
+        </span>
+        <div className="wizardStepBody">
+          <strong>停掉进程</strong>
+          <p>
+            {stop?.stoppedPids?.length
+              ? `已停止 ${stop.stoppedPids.length} 个进程（运行编号 ${stop.stoppedPids.join('、')}），还剩 ${stop.remaining?.length ?? 0} 个`
+              : '没有进程需要停止'}
+          </p>
+        </div>
       </li>
       <li>
-        <strong>备份数据</strong>
-        <p>
-          {backup?.skipped
-            ? '已跳过备份'
-            : `已备份到 ${backup?.target ?? '备份目录'}（${formatBytes(backup?.totalBytes ?? 0)}）`}
-          {backup?.failures?.length ? `，有 ${backup.failures.length} 项没有备份成功，请核对` : ''}
-        </p>
+        <span className="wizardStepIcon" aria-hidden="true">
+          <CheckCircle2 size={16} />
+        </span>
+        <div className="wizardStepBody">
+          <strong>备份数据</strong>
+          <p>
+            {backup?.skipped
+              ? '已跳过备份'
+              : `已备份到 ${backup?.target ?? '备份目录'}（${formatBytes(backup?.totalBytes ?? 0)}）`}
+            {backup?.failures?.length ? `，有 ${backup.failures.length} 项没有备份成功，请核对` : ''}
+          </p>
+        </div>
       </li>
       <li>
-        <strong>移入回收站</strong>
-        <p>
-          {recycle?.recycled ? '软件文件夹已移入回收站，需要时可以还原' : '没能移入回收站，请手动处理'}
-          {shortcut?.removed ? '；快捷方式已移除' : '；桌面上没有它的快捷方式'}
-        </p>
+        <span className="wizardStepIcon" aria-hidden="true">
+          <CheckCircle2 size={16} />
+        </span>
+        <div className="wizardStepBody">
+          <strong>移入回收站</strong>
+          <p>
+            {recycle?.recycled ? '软件文件夹已移入回收站，需要时可以还原' : '没能移入回收站，请手动处理'}
+            {shortcut?.removed ? '；快捷方式已移除' : '；桌面上没有它的快捷方式'}
+          </p>
+        </div>
       </li>
       {receipt.externalPaths.length > 0 && (
         <li>
-          <strong>管理范围之外的路径</strong>
-          <p>
-            {receipt.externalPaths
-              .map(
-                (item) => `${item.path}：${item.requested ? (item.removed ? '已移入回收站' : '删除失败') : '保留未动'}`,
-              )
-              .join('；')}
-          </p>
+          <span className="wizardStepIcon" aria-hidden="true">
+            <CheckCircle2 size={16} />
+          </span>
+          <div className="wizardStepBody">
+            <strong>管理范围之外的路径</strong>
+            <p>
+              {receipt.externalPaths
+                .map(
+                  (item) =>
+                    `${item.path}：${item.requested ? (item.removed ? '已移入回收站' : '删除失败') : '保留未动'}`,
+                )
+                .join('；')}
+            </p>
+          </div>
         </li>
       )}
     </ol>
@@ -104,7 +126,7 @@ export function UninstallWizard({
       interaction={running ? 'busy' : 'edit'}
       width="min(640px, 100vw - 24px)"
       title={receipt ? `「${app.name}」已卸载` : `安全卸载「${app.name}」`}
-      okText={receipt ? '完成' : '确认卸载'}
+      okText={receipt ? '完成' : '移入回收站并卸载'}
       cancelText="取消"
       okButtonProps={{ danger: !receipt, loading: running }}
       cancelButtonProps={{ disabled: running, hidden: !!receipt }}
@@ -117,23 +139,39 @@ export function UninstallWizard({
         ) : (
           <>
             <ol className="wizardSteps">
-              <li>
-                <strong>停掉进程</strong>
-                <p>
-                  {app.processes.length
-                    ? `${app.processes.map((item) => `${item.name}（运行编号 ${item.pid}）`).join('、')} 会被停止`
-                    : '没有进程在运行'}
-                </p>
+              <li data-step="stop">
+                <span className="wizardStepIcon" aria-hidden="true">
+                  <Power size={16} />
+                </span>
+                <div className="wizardStepBody">
+                  <strong>① 关闭运行中的程序</strong>
+                  <p>
+                    {app.processes.length
+                      ? `${app.processes.map((item) => `${item.name}（运行编号 ${item.pid}）`).join('、')} 会被停止`
+                      : '现在没有程序在运行，文件不会被改动'}
+                  </p>
+                </div>
               </li>
-              <li>
-                <strong>备份数据</strong>
-                <Checkbox checked={keepData} onChange={(event) => setKeepData(event.target.checked)}>
-                  先把我的数据与产出备份到备份目录
-                </Checkbox>
+              <li data-step="backup">
+                <span className="wizardStepIcon" aria-hidden="true">
+                  <ShieldCheck size={16} />
+                </span>
+                <div className="wizardStepBody">
+                  <strong>② 保留我的数据与产出（共 {formatBytes(app.disk.dataBytes)}）</strong>
+                  <Checkbox checked={keepData} onChange={(event) => setKeepData(event.target.checked)}>
+                    先把我的数据与产出额外备份到备份目录（推荐）
+                  </Checkbox>
+                  <p>整个软件文件夹都会进回收站，勾选后会在备份目录额外多留一份。</p>
+                </div>
               </li>
-              <li>
-                <strong>移入回收站</strong>
-                <p>软件文件夹 {cage} 会移入回收站，需要时可以还原；桌面快捷方式一并移除</p>
+              <li data-step="recycle">
+                <span className="wizardStepIcon" aria-hidden="true">
+                  <Trash2 size={16} />
+                </span>
+                <div className="wizardStepBody">
+                  <strong>③ 移入 Windows 回收站</strong>
+                  <p>软件文件夹 {cage} 会移入回收站，需要时可以还原；桌面快捷方式一并移除。</p>
+                </div>
               </li>
             </ol>
             {app.externalPaths.length > 0 && (

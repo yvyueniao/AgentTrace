@@ -1,11 +1,31 @@
 import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { AppWindow, Boxes, MoreHorizontal, Package, RefreshCw, ScrollText, ShieldAlert, X } from 'lucide-react'
-import { Dropdown, Skeleton } from '../../components/primitives/ui'
+import {
+  AlertTriangle,
+  AppWindow,
+  Box,
+  Boxes,
+  CircleAlert,
+  ExternalLink,
+  LayoutGrid,
+  Link2,
+  Moon,
+  MoreHorizontal,
+  Package,
+  Play,
+  RefreshCw,
+  ScrollText,
+  ShieldAlert,
+  Square,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { Dropdown, Segmented, Skeleton } from '../../components/primitives/ui'
 import { Drawer } from '../../components/overlays/drawer'
 import { HoverCard } from '../../components/overlays/hint'
 import { EmptyState, InlineError, useToast } from '../../components/overlays/feedback-controls'
 import { Pill } from '../../components/patterns/kit'
+import { PageActions } from '../../layouts/actions'
 import { useStore } from '../../app/bootstrap/scope'
 import { agentTrace, agentTraceScope, useTrace } from '../../app/bootstrap/agenttrace'
 import { failureText } from '../../services/agenttrace-api'
@@ -22,7 +42,10 @@ import './apps.css'
 // 第一次点「3D 办公室」才加载 three；不做空闲预取。
 const OfficeStage = lazy(() => import('../office/office-stage'))
 
-class OfficeBoundary extends Component<{ onError: (reason: string) => void; children: ReactNode }, { failed: boolean }> {
+class OfficeBoundary extends Component<
+  { onError: (reason: string) => void; children: ReactNode },
+  { failed: boolean }
+> {
   state = { failed: false }
   static getDerivedStateFromError() {
     return { failed: true }
@@ -44,7 +67,12 @@ function OccupancyCard({ disk, onOpenDir }: { disk: AppSummary['disk']; onOpenDi
       <dl className="occupancyList">
         {diskSegments(disk).map((segment) => (
           <div key={segment.key}>
-            <dt>{segment.label}</dt>
+            <dt>
+              <span className="occupancyLabel">
+                <i className="occupancyDot" data-seg={segment.key} aria-hidden="true" />
+                {segment.label}
+              </span>
+            </dt>
             <dd>
               {formatBytes(segment.bytes)}
               <em>{((segment.bytes / total) * 100).toFixed(0)}%</em>
@@ -63,6 +91,7 @@ function OccupancyCard({ disk, onOpenDir }: { disk: AppSummary['disk']; onOpenDi
 
 function AppCard({
   app,
+  selected,
   busy,
   writable,
   demo,
@@ -71,6 +100,7 @@ function AppCard({
   onMenu,
 }: {
   app: AppSummary
+  selected: boolean
   busy: boolean
   writable: boolean
   demo: boolean
@@ -86,36 +116,67 @@ function AppCard({
     diskSegments(app.disk)
       .map((segment) => `${segment.label} ${formatBytes(segment.bytes)}`)
       .join('，')
-  const primary =
-    app.type === 'script' && app.status !== 'running' ? (
-      <Pill kind="soft" disabled={!writable || busy} loading={busy} onClick={() => onAction('run')}>
-        运行一次
-      </Pill>
-    ) : app.status === 'running' ? (
-      <Pill kind="danger" disabled={!writable || busy} loading={busy} onClick={() => onAction('stop')}>
-        停止
-      </Pill>
-    ) : (
-      <Pill kind="soft" disabled={!writable || busy} loading={busy} onClick={() => onAction('start')}>
-        启动
-      </Pill>
-    )
+  const mainAction = view.running ? (
+    <Pill
+      kind="danger-outline"
+      className="cardBtn cardBtnMain"
+      icon={<Square size={12} />}
+      disabled={!writable || busy}
+      loading={busy}
+      onClick={() => onAction('stop')}
+    >
+      停止
+    </Pill>
+  ) : app.type === 'script' ? (
+    <Pill
+      kind="solid"
+      className="cardBtn cardBtnMain"
+      icon={<Play size={13} />}
+      disabled={!writable || busy}
+      loading={busy}
+      onClick={() => onAction('run')}
+    >
+      运行一次
+    </Pill>
+  ) : (
+    <Pill
+      kind="solid"
+      className="cardBtn cardBtnMain"
+      icon={<Play size={13} />}
+      disabled={!writable || busy}
+      loading={busy}
+      onClick={() => onAction('start')}
+    >
+      启动
+    </Pill>
+  )
+
+  const stateBadgeText = view.kind === 'external' ? '从其他地方打开' : view.kind === 'stopped' ? '未运行' : view.label
+  const stateNumberText =
+    view.kind === 'running' || view.kind === 'external' ? (app.static ? '内置服务' : formatMemory(app.memMB)) : ''
+
   return (
     <article
       className="appCard"
       data-type={app.type}
+      data-state={view.kind}
+      data-selected={selected || undefined}
       data-write-alert={view.kind === 'write-alert' || undefined}
       onClick={(event) => {
         if ((event.target as HTMLElement).closest('button, a, .atHover')) return
         onOpen()
       }}
     >
-      <header className="appHead">
-        <TypeIcon type={app.type} />
-        <button className="appName" onClick={onOpen} title={app.name}>
-          {app.name}
-        </button>
-        <span className="typeTag">{typeLabel(app.type)}</span>
+      <header className="cardTop">
+        <TypeIcon type={app.type} name={app.name} id={app.id} size="lg" />
+        <div className="cardTitle">
+          <button className="appName" onClick={onOpen} title={app.name}>
+            {app.name}
+          </button>
+          <p className="appDesc" title={app.description}>
+            {app.description || typeLabel(app.type)}
+          </p>
+        </div>
         <Dropdown
           trigger={['click']}
           menu={{
@@ -134,51 +195,88 @@ function AppCard({
           </button>
         </Dropdown>
       </header>
-      <div className="appState">
-        <span className="stateDot" data-tone={view.tone} aria-hidden="true" />
-        <span className="stateText">{view.label}</span>
-        {view.kind === 'write-alert' ? (
-          <span className="stateMeta">进程 I/O 写入 {app.writeMBpm} MB/min</span>
-        ) : (
-          <>
-            {view.running && app.ports.length > 0 && <span className="stateMeta">端口 {app.ports[0]}</span>}
-            {view.running && <span className="stateMeta">内存 {formatMemory(app.memMB)}</span>}
-          </>
-        )}
-        {view.idle && view.detail && <span className="stateMeta">{view.detail}</span>}
-      </div>
-      <div className="appMetric">
-        <HoverCard
-          label="查看占用明细"
-          content={
-            <OccupancyCard
-              disk={app.disk}
-              onOpenDir={(close) => {
-                close()
-                onMenu('openDir')
-              }}
-            />
-          }
-        >
-          <span className="metricText">
-            <strong>{size.value}</strong>
-            <span>{size.unit} 占用</span>
-          </span>
-          <span className="diskBar" role="img" aria-label={diskLabel}>
-            {diskSegments(app.disk).map(
-              (segment) =>
-                segment.bytes > 0 && (
-                  <i
-                    key={segment.key}
-                    className={segment.key}
-                    style={{ width: ((segment.bytes / total) * 100).toFixed(1) + '%' }}
-                  />
-                ),
+      <div className="cardMid">
+        <div className="cardStateRow">
+          <span className="statePill" data-state={view.kind}>
+            {view.kind === 'running' ? (
+              <span className="breatheDot" aria-hidden="true" />
+            ) : view.kind === 'external' ? (
+              <ExternalLink size={12} aria-hidden="true" />
+            ) : view.kind === 'failed' ? (
+              <CircleAlert size={12} aria-hidden="true" />
+            ) : view.kind === 'write-alert' ? (
+              <AlertTriangle size={12} aria-hidden="true" />
+            ) : view.kind === 'idle' ? (
+              <Moon size={12} aria-hidden="true" />
+            ) : (
+              <span className="stateDot" data-tone={view.tone} aria-hidden="true" />
             )}
+            <span>{stateBadgeText}</span>
           </span>
-        </HoverCard>
+          {stateNumberText && <span className="stateNum">{stateNumberText}</span>}
+          <span className="typeTag">{typeLabel(app.type)}</span>
+        </div>
       </div>
-      <footer className="appActions">{primary}</footer>
+      <footer className="cardFoot">
+        <div className="cardUsage">
+          <HoverCard
+            label="查看占用明细"
+            content={
+              <OccupancyCard
+                disk={app.disk}
+                onOpenDir={(close) => {
+                  close()
+                  onMenu('openDir')
+                }}
+              />
+            }
+          >
+            <div className="usageMeta">
+              <span className="metricText">
+                <span>占用空间</span>
+                <strong>
+                  {size.value} {size.unit}
+                </strong>
+              </span>
+            </div>
+            <span className="diskBar" role="img" aria-label={diskLabel}>
+              {diskSegments(app.disk).map(
+                (segment) =>
+                  segment.bytes > 0 && (
+                    <i
+                      key={segment.key}
+                      className={segment.key}
+                      style={{ width: ((segment.bytes / total) * 100).toFixed(1) + '%' }}
+                    />
+                  ),
+              )}
+            </span>
+          </HoverCard>
+        </div>
+        <div className="appActions">
+          {mainAction}
+          <Pill
+            kind="outline"
+            className="cardBtn"
+            icon={<Link2 size={13} />}
+            title="生成桌面托管快捷方式"
+            disabled={!writable || busy}
+            onClick={() => onMenu('shortcut')}
+          >
+            快捷方式
+          </Pill>
+          <Pill
+            kind="outline"
+            className="cardBtn cardBtnDanger"
+            icon={<Trash2 size={13} />}
+            title="安全卸载（支持先备份个人数据）"
+            disabled={!writable || busy}
+            onClick={() => onMenu('uninstall')}
+          >
+            卸载
+          </Pill>
+        </div>
+      </footer>
     </article>
   )
 }
@@ -333,13 +431,7 @@ export function AppsPage() {
   }
   const selected = apps.find((app) => app.id === selectedId)
   const viewing =
-    sort === 'disk'
-      ? '按磁盘占用排序'
-      : filter === 'all'
-        ? '全部托管'
-        : filter === 'running'
-          ? '运行中'
-          : '需关注'
+    sort === 'disk' ? '按磁盘占用排序' : filter === 'all' ? '全部托管' : filter === 'running' ? '运行中' : '需关注'
   function officeFallback(reason: string) {
     setOfficeError(reason)
     setView('cards')
@@ -353,10 +445,57 @@ export function AppsPage() {
       toast('error', plainText(failureText(error)))
     }
   }
+  const filtered = filter !== 'all' || sort !== null
   const subline =
-    phase === 'ready' ? `正在看：${viewing} · ${visible.length} 个` : phase === 'failed' ? '软件列表没有读出来' : '正在读取软件列表…'
+    phase === 'ready'
+      ? filtered
+        ? `正在看：${viewing} · ${visible.length} 个`
+        : `共 ${apps.length} 个软件 · ${summary.running} 个正在运行`
+      : phase === 'failed'
+        ? '软件列表没有读出来'
+        : '正在读取软件列表…'
   return (
     <div className="appsPage stack">
+      <PageActions>
+        <div className="appsHeaderBar">
+          <div className="pageHeadStart">
+            <p className="pageSub" role="status">
+              {subline}
+            </p>
+            {phase === 'ready' && filtered && (
+              <Pill
+                kind="ghost"
+                onClick={() => {
+                  setFilter('all')
+                  setSort(null)
+                }}
+              >
+                显示全部
+              </Pill>
+            )}
+          </div>
+          <div className="pageHeadEnd">
+            {apps.length > 0 && (
+              <Segmented
+                value={view}
+                onChange={(nextView) => setView(nextView as 'cards' | 'office')}
+                options={[
+                  { value: 'cards', label: '卡片视图', icon: <LayoutGrid size={14} /> },
+                  { value: 'office', label: '3D 办公室', icon: <Box size={14} /> },
+                ]}
+              />
+            )}
+            <Pill
+              kind="outline"
+              icon={<RefreshCw size={13} />}
+              loading={phase === 'loading'}
+              onClick={() => void load(true)}
+            >
+              刷新
+            </Pill>
+          </div>
+        </div>
+      </PageActions>
       {demo && (
         <DemoGuideBar
           idleApp={idleApp}
@@ -366,21 +505,6 @@ export function AppsPage() {
         />
       )}
       {holder}
-      <div className="pageHead">
-        <p className="pageSub" role="status">
-          {subline}
-        </p>
-        <div className="pageHeadEnd">
-          <Pill
-            kind="ghost"
-            icon={<RefreshCw size={13} />}
-            loading={phase === 'loading'}
-            onClick={() => void load(true)}
-          >
-            刷新
-          </Pill>
-        </div>
-      </div>
       {phase === 'failed' ? (
         <InlineError>{message}</InlineError>
       ) : !repository || (phase === 'loading' && apps.length === 0) ? (
@@ -402,16 +526,9 @@ export function AppsPage() {
         />
       ) : (
         <>
-          <OverviewBar
-            summary={summary}
-            filter={filter}
-            sort={sort}
-            onFilter={setFilter}
-            onSort={setSort}
-            view={view}
-            onView={setView}
-            showViewSwitch
-          />
+          {view === 'cards' && (
+            <OverviewBar summary={summary} filter={filter} sort={sort} onFilter={setFilter} onSort={setSort} />
+          )}
           {officeError && (
             <div className="officeFallback" role="alert">
               <span>已回到卡片视图：{officeError}，软件状态不受影响。</span>
@@ -486,6 +603,7 @@ export function AppsPage() {
                 <AppCard
                   key={app.id}
                   app={app}
+                  selected={selectedId === app.id}
                   busy={busyId === app.id}
                   writable={writable}
                   demo={demo}
@@ -502,7 +620,7 @@ export function AppsPage() {
         open={!!selectedId}
         title={selected?.name ?? '软件详情'}
         preset="inspect"
-        size="min(100vw, 420px)"
+        size="min(100vw, 620px)"
         destroyOnHidden
         onClose={closeDetail}
       >

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { ArrowLeftRight, RotateCcw, ShieldAlert, Trash2 } from 'lucide-react'
 import { Tooltip } from '../../components/primitives/base'
 import { Pill, PillStatus } from '../../components/patterns/kit'
 import { agentTrace, modeLabel, useTrace } from '../../app/bootstrap/agenttrace'
@@ -25,7 +26,7 @@ export function ModeEntry() {
       const box = anchor.current?.getBoundingClientRect()
       if (!box) return
       setSpot({
-        left: Math.max(EDGE, Math.min(box.left, window.innerWidth - 320)),
+        left: Math.max(EDGE, Math.min(box.left, window.innerWidth - 344)),
         bottom: Math.max(EDGE, window.innerHeight - box.top + EDGE),
       })
     }
@@ -126,29 +127,36 @@ export function ModeConsole({
         className="atPop modeConsole"
         style={spot ? { left: spot.left, bottom: spot.bottom } : { visibility: 'hidden', left: 0, bottom: 0 }}
       >
-        <div className="atPopBody">
-          <strong>模式与演示控制台</strong>
-          <p className="modeCurrent">
-            <span className="modeDot" data-mode={trace.mode} aria-hidden="true" />
-            {modeLabel(trace.mode)}
-          </p>
-          <div className="atPopAction">
-            <Pill kind="soft" loading={busy === 'switch'} onClick={() => void switchMode()}>
-              {target === 'demo' ? '切换到演示模式' : '切换到本机模式'}
+        <div className="modeConsoleBody">
+          <header className="modeHead">
+            <strong>模式与演示控制台</strong>
+            <PillStatus tone={demo ? 'warning' : 'success'}>{demo ? '虚拟沙盒' : '本机真实'}</PillStatus>
+          </header>
+
+          <div className="modeSwitchCard">
+            <div className="modeCurrent">
+              <span className="modeDot" data-mode={trace.mode} aria-hidden="true" />
+              <span>{modeLabel(trace.mode)}</span>
+            </div>
+            <Pill kind="soft" icon={<ArrowLeftRight size={13} />} loading={busy === 'switch'} onClick={() => void switchMode()}>
+              {target === 'demo' ? '切到演示' : '切到本机'}
             </Pill>
           </div>
+
           {trace.reason && (
-            <p className="modeReason" role="status">
+            <p className="modeHint" role="status">
               {trace.reason}
             </p>
           )}
-          {demo && (
+
+          {demo ? (
             <section className="modeDemo" aria-label="演示控制台">
-              <PillStatus tone="warning">虚拟沙盒</PillStatus>
+              <span className="modeDemoTitle">快捷体验操作</span>
               <p className="modeNote">{DEMO_MODE_TEXT}</p>
               <div className="modeActions">
                 <Pill
                   kind="outline"
+                  icon={<ShieldAlert size={14} />}
                   loading={busy === 'escalation'}
                   onClick={() => void run('escalation', () => agentTrace.simulate())}
                 >
@@ -156,27 +164,33 @@ export function ModeConsole({
                 </Pill>
                 <Pill
                   kind="outline"
+                  icon={<Trash2 size={14} />}
                   loading={busy === 'uninstall'}
-                  onClick={() => void run('uninstall', async () => {
-                    const repo = agentTrace.getSnapshot().repository
-                    if (!repo?.simulateUninstall) throw new Error('当前没有可模拟的卸载申请')
-                    await repo.simulateUninstall()
-                  })}
+                  onClick={() =>
+                    void run('uninstall', async () => {
+                      const repo = agentTrace.getSnapshot().repository
+                      if (!repo?.simulateUninstall) throw new Error('当前没有可模拟的卸载申请')
+                      await repo.simulateUninstall()
+                    })
+                  }
                 >
                   模拟 AI 申请卸载
                 </Pill>
-                <Pill kind="ghost" loading={busy === 'reset'} onClick={() => void run('reset', () => agentTrace.resetDemo())}>
+              </div>
+              <div className="modeResetRow">
+                <Pill kind="ghost" icon={<RotateCcw size={13} />} loading={busy === 'reset'} onClick={() => void run('reset', () => agentTrace.resetDemo())}>
                   重置演示数据
                 </Pill>
               </div>
               {message && (
-                <p className="modeReason" role="alert">
+                <p className="modeError" role="alert">
                   {message}
                 </p>
               )}
             </section>
+          ) : (
+            <p className="modeNote">本机模式下的数据与操作都是真实的，模拟按钮已隐藏。</p>
           )}
-          {!demo && <p className="modeNote">本机模式下的数据与操作都是真实的，模拟按钮已隐藏。</p>}
         </div>
       </div>
     </div>,

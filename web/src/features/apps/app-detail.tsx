@@ -1,6 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Copy, FolderOpen, Link2, Trash2, Unlink } from 'lucide-react'
-import { Segmented, Status } from '../../components/primitives/ui'
+import {
+  AlertTriangle,
+  ChevronDown,
+  CircleAlert,
+  Copy,
+  ExternalLink,
+  FolderOpen,
+  Link2,
+  Play,
+  Square,
+  Trash2,
+  Unlink,
+} from 'lucide-react'
+import { Dropdown, Segmented, Status } from '../../components/primitives/ui'
 import { RowError } from '../../components/overlays/hint'
 import { InlineError, useToast } from '../../components/overlays/feedback-controls'
 import { Pill } from '../../components/patterns/kit'
@@ -8,18 +20,11 @@ import { copyText } from '../../lib/clipboard'
 import { failureText } from '../../services/agenttrace-api'
 import { plainText, runResultText } from '../plain'
 import { dirOpener } from '../open-dir'
-import {
-  aiPrompt,
-  diskSegments,
-  formatBytes,
-  formatMemory,
-  idleLabel,
-  metricSamples,
-  typeLabel,
-} from './format'
+import { aiPrompt, diskSegments, formatBytes, formatMemory, idleLabel, metricSamples, typeLabel } from './format'
 import { ParamsPanel } from './params-panel'
 import { resolveAppState } from './status'
 import { TrendChart } from './trend-chart'
+import { TypeIcon } from './type-icon'
 import { UninstallWizard } from './uninstall-wizard'
 import type { Axis } from '../../components/charts/chart-model'
 import type { AgentTraceRepository, AppDetail as AppDetailData, AppLogs } from '../../domain/agenttrace'
@@ -33,7 +38,7 @@ const DISK_SERIES = [
   { id: 'write', name: '进程 I/O 写入速率', color: 3 },
 ]
 
-// 软件详情抽屉：名称与形态、状态与内存、占用明细、所在目录、快捷方式、运行记录，最后是安全卸载向导。
+// 软件详情抽屉：顶部名片与异常置顶、3 格核心指标、文件位置、占用明细、参数面板、趋势图、折叠运行日志与安全卸载向导。
 export function AppDetail({
   appId,
   repository,
@@ -155,18 +160,40 @@ export function AppDetail({
     segments.map((s) => `${s.label} ${formatBytes(s.bytes)}`).join('，')
   const lines = logs?.lines ?? []
   const prominent =
-    detail.status === 'error' || lines.length >= 200 || detail.disk.logBytes > 2 * MB || Boolean(logs?.rotatedExists)
+    detail.status === 'error' ||
+    view.kind === 'write-alert' ||
+    lines.length >= 200 ||
+    detail.disk.logBytes > 2 * MB ||
+    Boolean(logs?.rotatedExists)
   const primary =
     detail.type === 'script' && detail.status !== 'running' ? (
-      <Pill kind="soft" disabled={!writable || busy} loading={busy} onClick={() => act('run')}>
+      <Pill
+        kind="solid"
+        icon={<Play size={13} />}
+        disabled={!writable || busy}
+        loading={busy}
+        onClick={() => act('run')}
+      >
         运行一次
       </Pill>
     ) : detail.status === 'running' ? (
-      <Pill kind="danger" disabled={!writable || busy} loading={busy} onClick={() => act('stop')}>
+      <Pill
+        kind="danger-outline"
+        icon={<Square size={12} />}
+        disabled={!writable || busy}
+        loading={busy}
+        onClick={() => act('stop')}
+      >
         停止
       </Pill>
     ) : (
-      <Pill kind="soft" disabled={!writable || busy} loading={busy} onClick={() => act('start')}>
+      <Pill
+        kind="solid"
+        icon={<Play size={13} />}
+        disabled={!writable || busy}
+        loading={busy}
+        onClick={() => act('start')}
+      >
         启动
       </Pill>
     )
@@ -175,68 +202,69 @@ export function AppDetail({
     <div className="appDetail">
       {holder}
       {phase === 'failed' && <InlineError>{plainText(message)}</InlineError>}
+
       <section className="detailSection">
-        <h3>基本信息</h3>
-        {detail.description && <p className="detailDesc">{plainText(detail.description)}</p>}
-        <div className="detailFacts">
-          <div>
-            <span>形态</span>
-            <strong>{typeLabel(detail.type)}</strong>
-          </div>
-          <div>
-            <span>运行状态</span>
-            <strong>
+        <div className="detailHero">
+          <TypeIcon type={detail.type} name={detail.name} id={detail.id} size="lg" />
+          <div className="detailHeroBody">
+            <div className="detailHeroMeta">
               <Status tone={view.tone}>{view.label}</Status>
-              {detail.note ? ` ${plainText(detail.note)}` : ''}
-            </strong>
-          </div>
-          <div>
-            <span>内存占用</span>
-            <strong>{formatMemory(detail.memMB)}</strong>
-          </div>
-          <div>
-            <span>上次使用</span>
-            <strong>
-              {idleLabel(detail.daysIdle, detail.lastUsedAt)}
-              {detail.idle && <Status tone="warning">久未使用</Status>}
-            </strong>
-          </div>
-          {detail.version && (
-            <div>
-              <span>版本</span>
-              <strong>{detail.version}</strong>
+              <span className="typeTag">{typeLabel(detail.type)}</span>
+              {detail.version && <span className="paths">v{detail.version}</span>}
+              {detail.note && <span className="paths">{plainText(detail.note)}</span>}
             </div>
-          )}
-          {detail.errorReason && (
-            <div className="wide">
-              <span>出了什么问题</span>
-              <strong className="reason">{plainText(detail.errorReason)}</strong>
-            </div>
-          )}
-          {detail.processes.length > 0 && (
-            <div className="wide">
-              <span>正在运行的相关程序</span>
-              <strong>
-                {detail.processes.map((item) => `${item.name}（运行编号 ${item.pid}，${item.memMB} MB）`).join('、')}
-              </strong>
-            </div>
-          )}
+            {detail.description && <p className="detailDesc">{plainText(detail.description)}</p>}
+          </div>
         </div>
+
+        {(detail.status === 'error' || view.kind === 'write-alert') && (
+          <div className="detailAlert" data-tone={detail.status === 'error' ? 'error' : 'warning'} role="alert">
+            <div className="detailAlertIcon" aria-hidden="true">
+              {detail.status === 'error' ? <CircleAlert size={16} /> : <AlertTriangle size={16} />}
+            </div>
+            <div className="detailAlertBody">
+              <strong>{detail.status === 'error' ? '启动出了问题' : '正在大量写入文件'}</strong>
+              <p>
+                {detail.status === 'error'
+                  ? plainText(detail.errorReason || '上次启动没有成功')
+                  : `进程 I/O 写入速率 ${detail.writeMBpm ?? 0} MB/min，超出提醒线`}
+              </p>
+            </div>
+            <Pill kind="outline" icon={<Copy size={13} />} onClick={copyPrompt}>
+              复制问题给 AI
+            </Pill>
+          </div>
+        )}
+
         <div className="detailActions">
           {primary}
           {detail.url && (
-            <a className="link" href={detail.url} target="_blank" rel="noreferrer">
+            <Pill
+              kind="outline"
+              icon={<ExternalLink size={13} />}
+              onClick={() => window.open(detail.url!, '_blank', 'noopener')}
+            >
               打开网页
-            </a>
+            </Pill>
           )}
-          <Pill kind="outline" icon={<Link2 size={13} />} disabled={!writable || busy} onClick={() => act('shortcut')}>
-            生成快捷方式
-          </Pill>
-          <Pill kind="ghost" icon={<Unlink size={13} />} disabled={!writable || busy} onClick={() => act('unlink')}>
-            移除快捷方式
-          </Pill>
+          <Dropdown
+            trigger={['click']}
+            disabled={!writable || busy}
+            menu={{
+              items: [
+                { key: 'shortcut', icon: <Link2 size={14} />, label: '生成桌面快捷方式' },
+                { key: 'unlink', icon: <Unlink size={14} />, label: '移除桌面快捷方式' },
+              ],
+              onClick: ({ key }) => void act(key as 'shortcut' | 'unlink'),
+            }}
+          >
+            <Pill kind="outline" icon={<Link2 size={13} />} disabled={!writable || busy}>
+              快捷方式
+              <ChevronDown size={13} aria-hidden="true" />
+            </Pill>
+          </Dropdown>
           <Pill
-            kind="danger"
+            kind="danger-outline"
             icon={<Trash2 size={13} />}
             disabled={!writable || busy}
             onClick={() => setUninstallOpen(true)}
@@ -244,54 +272,118 @@ export function AppDetail({
             安全卸载
           </Pill>
         </div>
+
+        <div className="detailMetrics">
+          <div className="detailMetricBox">
+            <span>内存占用</span>
+            <strong>{formatMemory(detail.memMB)}</strong>
+          </div>
+          <div className="detailMetricBox">
+            <span>磁盘总占用</span>
+            <strong>{formatBytes(detail.disk.totalBytes)}</strong>
+          </div>
+          <div className="detailMetricBox">
+            <span>上次使用</span>
+            <strong>
+              {idleLabel(detail.daysIdle, detail.lastUsedAt)}
+              {detail.idle && <Status tone="warning">久未使用</Status>}
+            </strong>
+          </div>
+        </div>
+
+        {detail.processes.length > 0 && (
+          <div className="cageRow">
+            <span>运行中程序</span>
+            <strong>
+              {detail.processes.map((item) => `${item.name}（运行编号 ${item.pid}，${item.memMB} MB）`).join('、')}
+            </strong>
+          </div>
+        )}
         {rowError !== null && <RowError error={rowError} />}
       </section>
 
       <section className="detailSection">
         <h3>文件放在哪里</h3>
-        <div className="cageRow">
-          <span>所在文件夹</span>
-          <strong className="mono">{detail.cage}</strong>
-          <Pill kind="outline" icon={<FolderOpen size={13} />} onClick={() => void openDir({ key: 'app', appId })}>
-            打开
-          </Pill>
-        </div>
-        <ul className="isolationList">
-          <li>
-            <strong>程序与依赖</strong>
-            <span className="mono">app/ · env/</span>
-          </li>
-          <li>
-            <strong>我的数据与产出</strong>
-            <span className="mono">data/ · outputs/</span>
-          </li>
-          <li>
-            <strong>日志</strong>
-            <span className="mono">logs/</span>
-          </li>
-        </ul>
-        {(detail.dataPaths.length > 0 || detail.outputPaths.length > 0 || detail.externalPaths.length > 0) && (
-          <ul className="pathChips">
-            {detail.dataPaths.map((path) => (
-              <li key={'data-' + path} className="mono">
-                {path}
-              </li>
-            ))}
-            {detail.outputPaths.map((path) => (
-              <li key={'output-' + path} className="mono">
-                {path}
-              </li>
-            ))}
-            {detail.externalPaths.map((path) => (
-              <li key={'external-' + path} className="mono outside">
-                管理范围之外 · {path}
-              </li>
-            ))}
+        <div className="detailFileCard">
+          <div className="cageRow">
+            <span>所在文件夹</span>
+            <strong className="mono">{detail.cage}</strong>
+            <Pill kind="outline" icon={<FolderOpen size={13} />} onClick={() => void openDir({ key: 'app', appId })}>
+              打开
+            </Pill>
+          </div>
+          <ul className="isolationList">
+            <li>
+              <span className="fileLabel">
+                <i className="fileDot" data-seg="program" aria-hidden="true" />
+                <strong>程序与依赖</strong>
+              </span>
+              <span className="mono">app/ · env/</span>
+            </li>
+            <li>
+              <span className="fileLabel">
+                <i className="fileDot" data-seg="data" aria-hidden="true" />
+                <strong>我的数据与产出</strong>
+              </span>
+              <span className="mono">data/ · outputs/</span>
+            </li>
+            <li>
+              <span className="fileLabel">
+                <i className="fileDot" data-seg="logs" aria-hidden="true" />
+                <strong>日志</strong>
+              </span>
+              <span className="mono">logs/</span>
+            </li>
           </ul>
-        )}
-        {detail.envKeyNames.length > 0 && (
-          <p className="paths">用到的环境变量（只显示名称）：{detail.envKeyNames.join('、')}</p>
-        )}
+          {(detail.dataPaths.length > 0 ||
+            detail.outputPaths.length > 0 ||
+            detail.externalPaths.length > 0 ||
+            detail.envKeyNames.length > 0) && (
+            <div className="detailFileMeta">
+              {(detail.dataPaths.length > 0 || detail.outputPaths.length > 0) && (
+                <div className="detailFileMetaRow">
+                  <span>数据与产出</span>
+                  <ul className="pathChips">
+                    {detail.dataPaths.map((path) => (
+                      <li key={'data-' + path} className="mono">
+                        {path}
+                      </li>
+                    ))}
+                    {detail.outputPaths.map((path) => (
+                      <li key={'output-' + path} className="mono">
+                        {path}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {detail.externalPaths.length > 0 && (
+                <div className="detailFileMetaRow">
+                  <span>范围外路径</span>
+                  <ul className="pathChips">
+                    {detail.externalPaths.map((path) => (
+                      <li key={'external-' + path} className="mono outside">
+                        {path}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {detail.envKeyNames.length > 0 && (
+                <div className="detailFileMetaRow">
+                  <span>环境变量名</span>
+                  <ul className="pathChips">
+                    {detail.envKeyNames.map((name) => (
+                      <li key={'env-' + name} className="mono">
+                        {name}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </section>
 
       <section className="detailSection">
@@ -350,21 +442,26 @@ export function AppDetail({
       </section>
 
       <section className="detailSection">
-        <div className="sectionHead">
-          <h3>运行日志</h3>
-          <div className="tools">
-            <Pill kind="outline" onClick={() => load(false)}>
-              刷新
-            </Pill>
-            <Pill kind={prominent ? 'soft' : 'outline'} icon={<Copy size={13} />} onClick={copyPrompt}>
-              复制 AI 排障指令
-            </Pill>
+        <details className="detailLogs" open={prominent}>
+          <summary>
+            <span>运行日志（共 {lines.length} 行）</span>
+            <em>{prominent ? '异常时自动展开' : '点击展开查看'}</em>
+          </summary>
+          <div className="detailLogsBody">
+            <div className="detailLogsTools">
+              <Pill kind="outline" onClick={() => load(false)}>
+                刷新
+              </Pill>
+              <Pill kind={prominent ? 'soft' : 'outline'} icon={<Copy size={13} />} onClick={copyPrompt}>
+                复制 AI 排障指令
+              </Pill>
+            </div>
+            <pre className="logView" tabIndex={0} aria-label={detail.name + ' 的运行日志'}>
+              {lines.length ? lines.join('\n') : '还没有日志'}
+            </pre>
+            {logs?.rotatedExists && <p className="paths">另有 {logs.archives.length} 个历史日志文件</p>}
           </div>
-        </div>
-        <pre className="logView" tabIndex={0} aria-label={detail.name + ' 的运行日志'}>
-          {lines.length ? lines.join('\n') : '还没有日志'}
-        </pre>
-        {logs?.rotatedExists && <p className="paths">另有 {logs.archives.length} 个历史日志文件</p>}
+        </details>
       </section>
 
       {uninstallOpen && (

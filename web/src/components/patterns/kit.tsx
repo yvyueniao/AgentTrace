@@ -3,7 +3,7 @@ import { ChevronDown } from 'lucide-react'
 import { Button } from '../primitives/ui'
 import './kit.css'
 
-export type PillVariant = 'soft' | 'outline' | 'ghost' | 'danger'
+export type PillVariant = 'solid' | 'soft' | 'outline' | 'ghost' | 'danger' | 'danger-outline'
 type PillProps = ComponentProps<typeof Button> & {
   kind?: PillVariant
   // 演示模式等场景：外观置灰但仍可点击，点击后由调用方给一句温和提示。

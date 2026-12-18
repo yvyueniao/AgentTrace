@@ -1,21 +1,61 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { ChevronDown, Copy, FileText, MoreHorizontal, ShieldAlert } from 'lucide-react'
+import {
+  AlertTriangle,
+  ChevronDown,
+  CircleAlert,
+  Copy,
+  FileText,
+  Moon,
+  MoreHorizontal,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  Square,
+  Trash2,
+} from 'lucide-react'
 import { Dropdown } from '../../components/primitives/ui'
-import { RowError } from '../../components/overlays/hint'
-import { InlineError, useToast } from '../../components/overlays/feedback-controls'
-import { Pill, PillStatus } from '../../components/patterns/kit'
+import { Hint, HoverCard, RowError } from '../../components/overlays/hint'
+import { EmptyState, InlineError, useToast } from '../../components/overlays/feedback-controls'
+import { Pill } from '../../components/patterns/kit'
+import { PageActions } from '../../layouts/actions'
 import { useStore } from '../../app/bootstrap/scope'
 import { agentTraceScope, useTrace } from '../../app/bootstrap/agenttrace'
 import { copyText } from '../../lib/clipboard'
 import { failureText } from '../../services/agenttrace-api'
 import { checkupTitle, plainText, relativeTime } from '../plain'
-import { aiPrompt } from '../apps/format'
+import { aiPrompt, typeLabel } from '../apps/format'
 import { TypeIcon } from '../apps/type-icon'
 import type { AppSummary, AppType, CheckupItem, CheckupResult, Severity } from '../../domain/agenttrace'
 import './checkup.css'
 
 const SEVERITY_ORDER: Record<Severity, number> = { high: 0, medium: 1, low: 2 }
+const RING_R = 31
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_R
+
+const SEVERITY_LABELS: Record<Severity, string> = {
+  high: '需要马上处理',
+  medium: '建议处理',
+  low: '轻度提醒',
+}
+
+// 从真实描述里提取「当前值 + 阈值/提醒线」用于直观水位条，提取不到就不渲染。
+function parseThresholdMeter(detail: string) {
+  const match = detail.match(/(\d+(?:\.\d+)?)\s*(MB\/min|GB|MB|小时|天).*?(?:阈值|提醒线)\s*(\d+(?:\.\d+)?)/i)
+  if (!match) return null
+  const value = Number(match[1])
+  const unit = match[2]
+  const limit = Number(match[3])
+  if (!Number.isFinite(value) || !Number.isFinite(limit) || limit <= 0) return null
+  const ceiling = Math.max(limit * 1.4, value * 1.1)
+  return {
+    value,
+    limit,
+    unit,
+    fillPct: Math.min(100, Math.max(6, (value / ceiling) * 100)),
+    limitPct: Math.min(92, Math.max(12, (limit / ceiling) * 100)),
+  }
+}
 
 type RowProps = {
   item: CheckupItem
@@ -24,15 +64,38 @@ type RowProps = {
   writable: boolean
   error: unknown
   onStop: () => void
-  onLogs: () => void
+  onDetail: () => void
   onCopy: () => void
   onUninstall: () => void
 }
 
-// 每行只突出 1 个最核心的动作，其余收进「···」；动作全部是后端真实支持的。
-function CheckRow({ item, busy, done, writable, error, onStop, onLogs, onCopy, onUninstall }: RowProps) {
+function CheckRow({ item, busy, done, writable, error, onStop, onDetail, onCopy, onUninstall }: RowProps) {
   const canStop = item.actions.includes('stop')
   const canUninstall = item.actions.includes('uninstall')
+  const cleanDetail = plainText(item.detail)
+  const cleanHint = item.hint ? plainText(item.hint) : ''
+  const meter = parseThresholdMeter(cleanDetail)
+
+  const primaryBtn = canStop ? (
+    <Pill
+      kind="danger-outline"
+      icon={<Square size={12} />}
+      disabled={!writable || busy}
+      loading={busy}
+      onClick={onStop}
+    >
+      停止
+    </Pill>
+  ) : canUninstall ? (
+    <Pill kind="outline" icon={<Trash2 size={13} />} disabled={!writable} onClick={onUninstall}>
+      安全卸载
+    </Pill>
+  ) : (
+    <Pill kind="outline" icon={<FileText size={13} />} onClick={onDetail}>
+      查看详情
+    </Pill>
+  )
+
   return (
     <li
       className="checkRow"
@@ -41,36 +104,49 @@ function CheckRow({ item, busy, done, writable, error, onStop, onLogs, onCopy, o
       data-done={done || undefined}
       aria-busy={busy || undefined}
     >
-      <span className="sevDot" aria-hidden="true" />
+      <span className="sevIcon" aria-hidden="true">
+        {item.severity === 'high' ? (
+          <CircleAlert size={16} />
+        ) : item.severity === 'medium' ? (
+          <AlertTriangle size={16} />
+        ) : (
+          <Moon size={16} />
+        )}
+      </span>
       <div className="checkText">
-        <strong>{checkupTitle(item.title)}</strong>
-        <span className="checkImpact">{plainText(item.detail)}</span>
-        {item.hint && <span className="checkImpact">{plainText(item.hint)}</span>}
+        <div className="checkTitleRow">
+          <strong>{checkupTitle(item.title)}</strong>
+          {cleanHint && <Hint title="处理建议" points={[cleanHint]} label={checkupTitle(item.title) + ' 处理建议'} />}
+        </div>
+        <span className="checkImpact">{cleanDetail}</span>
+        {meter && (
+          <div className="checkMeter" aria-hidden="true">
+            <div className="checkMeterTrack">
+              <i className="checkMeterFill" style={{ width: `${meter.fillPct.toFixed(1)}%` }} />
+              <span className="checkMeterMark" style={{ left: `${meter.limitPct.toFixed(1)}%` }} />
+            </div>
+            <span className="checkMeterLegend">
+              提醒线 {meter.limit} {meter.unit}
+            </span>
+          </div>
+        )}
         {error !== null && <RowError error={error} />}
       </div>
       <div className="checkActions">
-        {canStop ? (
-          <Pill kind="danger" disabled={!writable || busy} loading={busy} onClick={onStop}>
-            停止
-          </Pill>
-        ) : (
-          <Pill kind="outline" onClick={onLogs}>
-            查看日志
-          </Pill>
-        )}
+        {primaryBtn}
         <Dropdown
           trigger={['click']}
           menu={{
             items: [
-              { key: 'copy', icon: <Copy size={14} />, label: '复制 AI 排障指令' },
-              ...(canStop ? [{ key: 'logs', icon: <FileText size={14} />, label: '查看日志' }] : []),
-              ...(canUninstall
-                ? [{ key: 'uninstall', icon: <ShieldAlert size={14} />, label: '打开安全卸载', danger: true }]
+              { key: 'copy', icon: <Copy size={14} />, label: '复制问题给 AI' },
+              ...(canStop || canUninstall ? [{ key: 'detail', icon: <FileText size={14} />, label: '查看详情' }] : []),
+              ...(canUninstall && canStop
+                ? [{ key: 'uninstall', icon: <ShieldAlert size={14} />, label: '安全卸载', danger: true }]
                 : []),
             ],
             onClick: ({ key }) => {
               if (key === 'copy') onCopy()
-              if (key === 'logs') onLogs()
+              if (key === 'detail') onDetail()
               if (key === 'uninstall') onUninstall()
             },
           }}
@@ -84,7 +160,6 @@ function CheckRow({ item, busy, done, writable, error, onStop, onLogs, onCopy, o
   )
 }
 
-// 「一键体检」：按软件分组，一行一个问题，每行只给一个现在最该点的按钮。
 export function CheckupPage() {
   const { store, can } = useStore(agentTraceScope)
   const trace = useTrace(store)
@@ -97,6 +172,7 @@ export function CheckupPage() {
   const [busyKey, setBusyKey] = useState('')
   const [doneKey, setDoneKey] = useState('')
   const [rowErrors, setRowErrors] = useState<Record<string, unknown>>({})
+  const [severityFilter, setSeverityFilter] = useState<Severity | 'all'>('all')
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [now, setNow] = useState(() => Date.now())
   const [toast, holder] = useToast()
@@ -123,9 +199,9 @@ export function CheckupPage() {
     [repository],
   )
   useEffect(() => {
-    // 切换本机/演示模式时仓库会换：先清掉上一份结果，并丢弃仍在路上的旧响应。
     setResult(null)
     setDoneKey('')
+    setSeverityFilter('all')
     const controller = new AbortController()
     void run(controller.signal)
     return () => controller.abort()
@@ -136,46 +212,65 @@ export function CheckupPage() {
     return () => clearInterval(timer)
   }, [result])
 
+  const counts = useMemo(() => {
+    const items = result?.items ?? []
+    const high = items.filter((item) => item.severity === 'high').length
+    const medium = items.filter((item) => item.severity === 'medium').length
+    const low = items.filter((item) => item.severity === 'low').length
+    const score = Math.max(0, 100 - high * 20 - medium * 6 - low * 2)
+    const tone: 'good' | 'warn' | 'bad' = score >= 90 ? 'good' : score >= 60 ? 'warn' : 'bad'
+    return { high, medium, low, total: items.length, score, tone }
+  }, [result])
+
+  // 按软件合并问题卡片：同一软件全部问题收进一张卡，不再上下重复。
   const groups = useMemo(() => {
     if (!result) return []
     const types = new Map(apps.map((app) => [app.id, app.type]))
-    const order = [...result.items].sort(
+    const items =
+      severityFilter === 'all' ? result.items : result.items.filter((item) => item.severity === severityFilter)
+    const sorted = [...items].sort(
       (a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || a.name.localeCompare(b.name, 'zh-CN'),
     )
-    const byApp = new Map<string, { name: string; type: AppType | undefined; items: CheckupItem[] }>()
-    for (const item of order) {
-      const group = byApp.get(item.appId) ?? { name: item.name, type: types.get(item.appId), items: [] }
-      group.items.push(item)
-      byApp.set(item.appId, group)
+    const byApp = new Map<
+      string,
+      { name: string; type: AppType | undefined; topSeverity: Severity; items: CheckupItem[] }
+    >()
+    for (const item of sorted) {
+      const existing = byApp.get(item.appId)
+      if (existing) {
+        existing.items.push(item)
+        if (SEVERITY_ORDER[item.severity] < SEVERITY_ORDER[existing.topSeverity]) {
+          existing.topSeverity = item.severity
+        }
+      } else {
+        byApp.set(item.appId, {
+          name: item.name,
+          type: types.get(item.appId),
+          topSeverity: item.severity,
+          items: [item],
+        })
+      }
     }
-    return [...byApp.entries()]
-  }, [result, apps])
+    return [...byApp.entries()].sort(
+      ([, a], [, b]) =>
+        SEVERITY_ORDER[a.topSeverity] - SEVERITY_ORDER[b.topSeverity] ||
+        b.items.length - a.items.length ||
+        a.name.localeCompare(b.name, 'zh-CN'),
+    )
+  }, [result, apps, severityFilter])
 
-  // 组数多时默认只展开第一组，其余可折叠；组数少则全部展开。
+  // 全量视图下仅含严重问题的卡默认展开，只有普通建议/轻度提醒的卡默认折叠；筛选时全展开。
   useEffect(() => {
-    if (groups.length < 5) {
+    if (severityFilter !== 'all') {
       setCollapsed(new Set())
       return
     }
-    const first = groups[0]?.[0]
     const next = new Set<string>()
-    for (const [appId] of groups) {
-      for (const band of ['blocking', 'advice']) {
-        if (!(appId === first && band === 'blocking')) next.add(band + ':' + appId)
-      }
+    for (const [appId, group] of groups) {
+      if (group.topSeverity !== 'high') next.add(appId)
     }
     setCollapsed(next)
-  }, [groups])
-
-  const bands = useMemo(() => {
-    const build = (high: boolean) =>
-      groups
-        .map(([appId, group]) => [appId, { ...group, items: group.items.filter((item) => (item.severity === 'high') === high) }] as const)
-        .filter(([, group]) => group.items.length > 0)
-    return { blocking: build(true), advice: build(false) }
-  }, [groups])
-  const blockers = result?.items.filter((item) => item.severity === 'high').length ?? 0
-  const advisories = (result?.items.length ?? 0) - blockers
+  }, [groups, severityFilter])
 
   async function stop(item: CheckupItem) {
     if (!repository) return
@@ -185,7 +280,6 @@ export function CheckupPage() {
     try {
       await repository.stopApp(item.appId)
       toast('success', `已停止「${item.name}」`)
-      // 整行淡出后再重新体检，仍然存在的问题会重新出现。
       setDoneKey(key)
       await new Promise((resolve) => {
         setTimeout(resolve, 200)
@@ -205,121 +299,227 @@ export function CheckupPage() {
   function openApp(appId: string, uninstall = false) {
     navigate('/apps?app=' + encodeURIComponent(appId) + (uninstall ? '&uninstall=1' : ''))
   }
-
-  const keyOf = (item: CheckupItem) => item.appId + item.title
-  function toggleGroup(key: string) {
+  function toggleGroup(appId: string) {
     setCollapsed((current) => {
       const next = new Set(current)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
+      if (next.has(appId)) next.delete(appId)
+      else next.add(appId)
       return next
     })
   }
-  function renderBand(band: 'blocking' | 'advice', title: string, list: typeof bands.blocking) {
-    if (list.length === 0) return null
-    const count = list.reduce((sum, [, group]) => sum + group.items.length, 0)
-    return (
-      <section className="checkupBand" aria-label={title}>
-        <h2 className="bandTitle">
-          {title}
-          <span>{count}</span>
-        </h2>
-        {list.map(([appId, group]) => {
-          const key = band + ':' + appId
-          const folded = collapsed.has(key)
-          const listId = 'checkup-' + key.replace(':', '-')
-          return (
-            <section key={key} className="checkupGroup" aria-label={group.name + ' 的问题'}>
-              <header className="groupHead">
-                <button
-                  type="button"
-                  className="groupToggle"
-                  aria-expanded={!folded}
-                  aria-controls={listId}
-                  onClick={() => toggleGroup(key)}
-                >
-                  <ChevronDown
-                    size={15}
-                    className="groupChevron"
-                    data-folded={folded || undefined}
-                    aria-hidden="true"
-                  />
-                  <TypeIcon type={group.type} small />
-                  <span className="groupName">{group.name}</span>
-                  <PillStatus tone={band === 'blocking' ? 'danger' : 'warning'}>{group.items.length} 个问题</PillStatus>
-                </button>
-              </header>
-              {!folded && (
-                <ul className="checkupItems" id={listId}>
-                  {group.items.map((item) => (
-                    <CheckRow
-                      key={item.appId + item.title}
-                      item={item}
-                      busy={busyKey === keyOf(item)}
-                      done={doneKey === keyOf(item)}
-                      writable={writable}
-                      error={rowErrors[keyOf(item)] ?? null}
-                      onStop={() => void stop(item)}
-                      onLogs={() => openApp(item.appId)}
-                      onCopy={() => void copyPrompt(item)}
-                      onUninstall={() => openApp(item.appId, true)}
-                    />
-                  ))}
-                </ul>
-              )}
-            </section>
-          )
-        })}
-      </section>
-    )
-  }
+
+  const keyOf = (item: CheckupItem) => item.appId + item.title
+  const dashOffset = RING_CIRCUMFERENCE * (1 - counts.score / 100)
+
   return (
     <div className="checkupPage stack">
-      {holder}
-      {result && (
-        <section className="checkupDash" aria-label="体检概览">
-          <div className="dashFacts">
-            <div>
-              <span>发现的问题</span>
-              <strong>{result.items.length}</strong>
-              <small>个</small>
-            </div>
-            <div>
-              <span>其中阻断运行</span>
-              <strong>{blockers}</strong>
-              <small>个</small>
-            </div>
-            <div>
-              <span>其中建议处理</span>
-              <strong>{advisories}</strong>
-              <small>个</small>
-            </div>
-            <div>
-              <span>上次检查</span>
-              <strong className="dashTime">{relativeTime(result.generatedAt, now)}</strong>
-            </div>
+      <PageActions>
+        <div className="checkupHeaderBar">
+          <div className="checkupHeaderStart">
+            <span className="checkupSub" role="status">
+              {result ? `上次检查：${relativeTime(result.generatedAt, now)}` : '正在检查本机软件…'}
+            </span>
+            {severityFilter !== 'all' && (
+              <Pill kind="ghost" onClick={() => setSeverityFilter('all')}>
+                显示全部
+              </Pill>
+            )}
           </div>
-          <Pill kind="soft" loading={phase === 'loading'} onClick={() => void run()}>
+          <Pill kind="solid" icon={<RefreshCw size={13} />} loading={phase === 'loading'} onClick={() => void run()}>
             重新检查
           </Pill>
+        </div>
+      </PageActions>
+      {holder}
+
+      {result && (
+        <section className="checkupOverview" aria-label="体检健康总览">
+          <div className="scoreCard">
+            <div className="scoreRingWrap">
+              <HoverCard
+                label="查看健康分计算规则"
+                content={
+                  <div className="atPopBody">
+                    <strong>健康分规则 · 当前 {counts.score} 分</strong>
+                    <dl className="occupancyList">
+                      <div>
+                        <dt>基础分</dt>
+                        <dd>100 分</dd>
+                      </div>
+                      <div>
+                        <dt>需要马上处理（-20/项）</dt>
+                        <dd>
+                          {counts.high} 项<em>-{counts.high * 20}</em>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>建议处理（-6/项）</dt>
+                        <dd>
+                          {counts.medium} 项<em>-{counts.medium * 6}</em>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>轻度提醒（-2/项）</dt>
+                        <dd>
+                          {counts.low} 项<em>-{counts.low * 2}</em>
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                }
+              >
+                <div className="scoreRing" data-tone={counts.tone}>
+                  <svg viewBox="0 0 80 80" aria-hidden="true">
+                    <circle className="scoreTrack" cx="40" cy="40" r={RING_R} />
+                    <circle
+                      className="scoreArc"
+                      cx="40"
+                      cy="40"
+                      r={RING_R}
+                      strokeDasharray={RING_CIRCUMFERENCE.toFixed(2)}
+                      strokeDashoffset={dashOffset.toFixed(2)}
+                    />
+                  </svg>
+                  <div className="scoreCenter">
+                    <strong>{counts.score}</strong>
+                  </div>
+                </div>
+              </HoverCard>
+            </div>
+            <div className="scoreBody">
+              <span className="heroMetricLabel">体检健康分</span>
+              <strong className="scoreStatus">
+                {counts.score >= 90 ? '状态良好' : counts.score >= 60 ? '轻度异常' : '需要关注'}
+              </strong>
+              <span className="scoreMeta">
+                {counts.total > 0 ? `已检查 ${result.checked} 个软件 · ${counts.total} 项问题` : '全部正常'}
+              </span>
+            </div>
+          </div>
+
+          {(
+            [
+              ['high', '需要马上处理', counts.high, ['端口被占用或写入活动异常，可能影响软件正常运行或磁盘空间。']],
+              ['medium', '建议处理', counts.medium, ['后台运行时间较长或日志/空间偏大，建议确认一下。']],
+              ['low', '轻度提醒', counts.low, ['超过 14 天没用过的软件，可以留着或点安全卸载清理。']],
+            ] as const
+          ).map(([sev, label, count, hintPoints]) => {
+            const active = severityFilter === sev
+            return (
+              <div key={sev} className="heroMetric" data-sev={sev} data-active={active || undefined}>
+                <button
+                  type="button"
+                  className="heroMetricHit"
+                  aria-pressed={active}
+                  aria-label={`筛选${label}：${count} 项`}
+                  onClick={() => setSeverityFilter(active ? 'all' : sev)}
+                />
+                <span className="heroMetricIcon" aria-hidden="true">
+                  {sev === 'high' ? (
+                    <CircleAlert size={18} strokeWidth={1.75} />
+                  ) : sev === 'medium' ? (
+                    <AlertTriangle size={18} strokeWidth={1.75} />
+                  ) : (
+                    <Moon size={18} strokeWidth={1.75} />
+                  )}
+                </span>
+                <div className="heroMetricBody">
+                  <span className="heroMetricLabel">{label}</span>
+                  <div className="heroMetricVal">
+                    <strong>{count}</strong>
+                    <small>项</small>
+                  </div>
+                </div>
+                <span className="heroMetricHint">
+                  <Hint title={label} points={[...hintPoints]} label={label + ' 说明'} />
+                </span>
+              </div>
+            )
+          })}
         </section>
       )}
+
       {phase === 'failed' ? (
         <InlineError>{plainText(message)}</InlineError>
       ) : !repository || (phase === 'loading' && !result) ? (
         <p role="status">正在检查本机软件…</p>
-      ) : !result || groups.length === 0 ? (
+      ) : !result || counts.total === 0 ? (
         <div className="checkupAllClear">
-          <span>都正常，没有要处理的事</span>
-          <Pill kind="outline" onClick={() => void run()}>
-            重新检查
-          </Pill>
+          <span className="allClearIcon" aria-hidden="true">
+            <ShieldCheck size={20} />
+          </span>
+          <strong>全部软件状态正常，没有需要处理的问题</strong>
         </div>
+      ) : groups.length === 0 ? (
+        <EmptyState
+          kind="filtered"
+          title={`没有「${SEVERITY_LABELS[severityFilter as Severity]}」的问题`}
+          description="点下方按钮可以查看全部检查结果。"
+          action={
+            <Pill kind="outline" onClick={() => setSeverityFilter('all')}>
+              显示全部问题
+            </Pill>
+          }
+        />
       ) : (
         <div className="checkupGroups">
-          {groups.length >= 5 && <p className="cardHint">已折叠其余 {groups.length - 1} 组，展开查看</p>}
-          {renderBand('blocking', '阻断运行', bands.blocking)}
-          {renderBand('advice', '建议处理', bands.advice)}
+          {groups.map(([appId, group]) => {
+            const folded = collapsed.has(appId)
+            const listId = 'checkup-' + appId
+            return (
+              <section
+                key={appId}
+                className="issueCard"
+                data-severity={group.topSeverity}
+                data-open={!folded || undefined}
+                aria-label={group.name + ' 的问题'}
+              >
+                <button
+                  type="button"
+                  className="issueCardHead"
+                  aria-expanded={!folded}
+                  aria-controls={listId}
+                  onClick={() => toggleGroup(appId)}
+                >
+                  <TypeIcon type={group.type} name={group.name} id={appId} size="lg" />
+                  <span className="issueHeadBody">
+                    <span className="groupName">{group.name}</span>
+                    <span className="issueHeadMeta">
+                      {group.type && <span className="typeTag">{typeLabel(group.type)}</span>}
+                      <span className="groupCount">共 {group.items.length} 项问题</span>
+                    </span>
+                  </span>
+                  <span className="sevPill" data-sev={group.topSeverity}>
+                    {SEVERITY_LABELS[group.topSeverity]}
+                  </span>
+                  <ChevronDown
+                    size={16}
+                    className="groupChevron"
+                    data-folded={folded || undefined}
+                    aria-hidden="true"
+                  />
+                </button>
+                {!folded && (
+                  <ul className="issueCardBody" id={listId}>
+                    {group.items.map((item) => (
+                      <CheckRow
+                        key={item.appId + item.title}
+                        item={item}
+                        busy={busyKey === keyOf(item)}
+                        done={doneKey === keyOf(item)}
+                        writable={writable}
+                        error={rowErrors[keyOf(item)] ?? null}
+                        onStop={() => void stop(item)}
+                        onDetail={() => openApp(item.appId)}
+                        onCopy={() => void copyPrompt(item)}
+                        onUninstall={() => openApp(item.appId, true)}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )
+          })}
         </div>
       )}
     </div>

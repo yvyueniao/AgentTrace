@@ -1,4 +1,16 @@
-:where([data-astra-ui]) {
+@keyframes astraBreathe {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.42;
+    transform: scale(0.84);
+  }
+}
+
+:where([data-astra-document]) {
   .atPill.ant-btn {
     display: inline-flex;
     align-items: center;
@@ -34,8 +46,8 @@
   }
   .atPill--outline.ant-btn {
     color: var(--ink-2);
-    background: var(--paper);
-    border-color: var(--line-strong);
+    background: color-mix(in srgb, var(--paper) 88%, var(--card-bg));
+    border-color: var(--card-ring);
     box-shadow: var(--shadow-control);
   }
   .atPill--outline.ant-btn:not(:disabled, .atPill--inactive):hover {
@@ -43,6 +55,22 @@
     border-color: var(--line-strong);
     box-shadow: var(--shadow-hover);
     translate: 0 calc(var(--space-1) * -1);
+  }
+  .atPill--solid.ant-btn {
+    color: var(--color-onAccent);
+    background: var(--accent);
+    border-color: var(--accent);
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, var(--color-onAccent) 28%, transparent),
+      0 1px 2px var(--shadow-card-ink);
+  }
+  .atPill--solid.ant-btn:not(:disabled, .atPill--inactive):hover {
+    color: var(--color-onAccent);
+    background: color-mix(in srgb, var(--accent) 88%, var(--ink-1));
+    border-color: color-mix(in srgb, var(--accent) 88%, var(--ink-1));
+  }
+  .atPill--solid.ant-btn:not(:disabled, .atPill--inactive):active {
+    translate: 0 1px;
   }
   .atPill--soft.ant-btn {
     color: var(--link);
@@ -73,6 +101,17 @@
     color: var(--color-onAccent);
     background: var(--status-error);
     border-color: var(--status-error);
+  }
+  .atPill--danger-outline.ant-btn {
+    color: var(--danger-ink);
+    background: var(--paper);
+    border-color: var(--danger-line);
+    box-shadow: var(--shadow-control);
+  }
+  .atPill--danger-outline.ant-btn:not(:disabled, .atPill--inactive):hover {
+    color: var(--danger);
+    background: var(--danger-soft);
+    border-color: var(--danger);
   }
   .atSelect {
     position: relative;
@@ -287,21 +326,46 @@
     height: var(--tile-small);
     border-radius: var(--radius-icon);
   }
+  .appIcon--lg {
+    width: var(--tile-xl);
+    height: var(--tile-xl);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--type-portable-ring);
+    box-shadow:
+      inset 0 1px 0 var(--highlight),
+      0 1px 2px var(--shadow-card-ink);
+  }
   .appIcon[data-type='web_service'] {
     color: var(--type-web);
     background: var(--type-web-soft);
+  }
+  .appIcon--lg[data-type='web_service'] {
+    background: var(--type-web-grad);
+    border-color: var(--type-web-ring);
   }
   .appIcon[data-type='static_web'] {
     color: var(--type-static);
     background: var(--type-static-soft);
   }
+  .appIcon--lg[data-type='static_web'] {
+    background: var(--type-static-grad);
+    border-color: var(--type-static-ring);
+  }
   .appIcon[data-type='script'] {
     color: var(--type-script);
     background: var(--type-script-soft);
   }
+  .appIcon--lg[data-type='script'] {
+    background: var(--type-script-grad);
+    border-color: var(--type-script-ring);
+  }
   .appIcon[data-type='portable_exe'] {
     color: var(--type-portable);
     background: var(--type-portable-soft);
+  }
+  .appIcon--lg[data-type='portable_exe'] {
+    background: var(--type-portable-grad);
+    border-color: var(--type-portable-ring);
   }
   .appMore,
   .rowMore {

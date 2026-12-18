@@ -1,4 +1,5 @@
 import dayjs from 'dayjs'
+import { AlertTriangle, ExternalLink, Moon, Play, ShieldAlert, Square } from 'lucide-react'
 import type { RefObject } from 'react'
 import { Hint } from '../../components/overlays/hint'
 import { Pill } from '../../components/patterns/kit'
@@ -39,6 +40,7 @@ export function OfficeOverlay({
   quickRef,
   sceneTheme,
   onOpenApp,
+  onHoverKeep,
   onHoverClose,
   onAction,
 }: {
@@ -55,6 +57,7 @@ export function OfficeOverlay({
   quickRef: RefObject<HTMLDivElement | null>
   sceneTheme: SceneTheme
   onOpenApp: (id: string) => void
+  onHoverKeep: () => void
   onHoverClose: () => void
   onAction: (app: AppSummary, action: 'start' | 'stop' | 'run') => void
 }) {
@@ -68,28 +71,28 @@ export function OfficeOverlay({
       <div className="officeLegend" aria-label="图例">
         <div className="legendRow">
           <span className="legendChip" data-tone="success">
-            <i aria-hidden="true" />
+            <Play size={11} strokeWidth={2.2} aria-hidden="true" />
             运行中 {counts.running}
           </span>
           <span className="legendChip" data-tone="info">
-            <i aria-hidden="true" />
+            <ExternalLink size={11} strokeWidth={2} aria-hidden="true" />
             外部启动 {counts.external}
           </span>
           <span className="legendChip" data-tone="warning">
-            <i aria-hidden="true" />
+            <AlertTriangle size={11} strokeWidth={2} aria-hidden="true" />
             需关注 {counts.attention}
           </span>
           <span className="legendChip" data-tone="muted">
-            <i aria-hidden="true" />
+            <Square size={10} strokeWidth={2} aria-hidden="true" />
             已关闭 {counts.stopped}
           </span>
-          <span className="legendChip" data-tone="muted">
-            <i aria-hidden="true" />
+          <span className="legendChip" data-tone="idle">
+            <Moon size={11} strokeWidth={2} aria-hidden="true" />
             久未使用 {counts.idle}
           </span>
           {approvals.length > 0 && (
             <span className="legendChip" data-tone="accent">
-              <i aria-hidden="true" />
+              <ShieldAlert size={11} strokeWidth={2} aria-hidden="true" />
               待审批 {approvals.length}
             </span>
           )}
@@ -116,7 +119,12 @@ export function OfficeOverlay({
 
       <div className="officeCtl" role="group" aria-label="灯光">
         {THEMES.map((item) => (
-          <button key={item.value} type="button" aria-pressed={themeMode === item.value} onClick={() => onThemeMode(item.value)}>
+          <button
+            key={item.value}
+            type="button"
+            aria-pressed={themeMode === item.value}
+            onClick={() => onThemeMode(item.value)}
+          >
             {item.label}
           </button>
         ))}
@@ -144,10 +152,10 @@ export function OfficeOverlay({
         ))}
       </div>
 
-      <p className="officeHint">拖动旋转 · 滚轮缩放 · 点小人看详情</p>
+      <p className="officeHint">拖动旋转 · 滚轮缩放 · 悬停名字看速览 · 点小人看详情</p>
 
       {hovered && hoveredState && (
-        <div className="officeQuick" ref={quickRef} onPointerLeave={onHoverClose}>
+        <div className="officeQuick" ref={quickRef} onPointerEnter={onHoverKeep} onPointerLeave={onHoverClose}>
           <div className="quickHead">
             <i style={{ background: kindColor(hovered.type) }} aria-hidden="true" />
             <strong>{hovered.name}</strong>
@@ -163,15 +171,15 @@ export function OfficeOverlay({
           </div>
           <div className="quickActions">
             {hoveredState.running ? (
-              <Pill kind="danger" onClick={() => onAction(hovered, 'stop')}>
+              <Pill kind="danger-outline" onClick={() => onAction(hovered, 'stop')}>
                 {hoveredState.kind === 'external' ? '接管并停止' : '停止'}
               </Pill>
             ) : hovered.type === 'script' ? (
-              <Pill kind="soft" onClick={() => onAction(hovered, 'run')}>
+              <Pill kind="solid" onClick={() => onAction(hovered, 'run')}>
                 运行一次
               </Pill>
             ) : (
-              <Pill kind="soft" onClick={() => onAction(hovered, 'start')}>
+              <Pill kind="solid" onClick={() => onAction(hovered, 'start')}>
                 启动
               </Pill>
             )}

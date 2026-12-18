@@ -35,6 +35,7 @@ const target = positional[1]
 
 const env = { ...process.env }
 if (typeof flags.root === 'string') env.AGENTTRACE_ROOT = flags.root
+if (typeof flags.port === 'string') env.AGENTTRACE_PORT = flags.port
 const config = loadConfig(env)
 const base = `http://127.0.0.1:${config.port}`
 

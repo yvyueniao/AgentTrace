@@ -27,10 +27,9 @@ export function legendCounts(apps: readonly AppSummary[]) {
     if (state.kind === 'failed') failed += 1
     if (state.kind === 'write-alert') writeAlert += 1
   }
-  const running = apps.filter((app) => resolveAppState(app).kind === 'running').length
   return {
     total: summary.total,
-    running,
+    running: summary.running,
     external,
     attention: summary.attention,
     failed,

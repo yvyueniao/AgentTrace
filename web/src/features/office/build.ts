@@ -137,14 +137,52 @@ export function batch() {
     base: (matrix: Matrix4 | null) => {
       base = matrix
     },
-    box: (w: number, h: number, d: number, color: string, x: number, y: number, z: number, rx?: number, ry?: number, rz?: number) =>
-      add(GEO.box, color, x, y, z, rx, ry, rz, w, h, d),
-    rbox: (w: number, h: number, d: number, color: string, x: number, y: number, z: number, rx?: number, ry?: number, rz?: number) =>
-      add(GEO.rbox, color, x, y, z, rx, ry, rz, w, h, d),
-    cyl: (r: number, h: number, color: string, x: number, y: number, z: number, rx?: number, ry?: number, rz?: number) =>
-      add(GEO.cyl, color, x, y, z, rx, ry, rz, r, h, r),
-    cone: (r: number, h: number, color: string, x: number, y: number, z: number, rx?: number, ry?: number, rz?: number) =>
-      add(GEO.cone, color, x, y, z, rx, ry, rz, r, h, r),
+    box: (
+      w: number,
+      h: number,
+      d: number,
+      color: string,
+      x: number,
+      y: number,
+      z: number,
+      rx?: number,
+      ry?: number,
+      rz?: number,
+    ) => add(GEO.box, color, x, y, z, rx, ry, rz, w, h, d),
+    rbox: (
+      w: number,
+      h: number,
+      d: number,
+      color: string,
+      x: number,
+      y: number,
+      z: number,
+      rx?: number,
+      ry?: number,
+      rz?: number,
+    ) => add(GEO.rbox, color, x, y, z, rx, ry, rz, w, h, d),
+    cyl: (
+      r: number,
+      h: number,
+      color: string,
+      x: number,
+      y: number,
+      z: number,
+      rx?: number,
+      ry?: number,
+      rz?: number,
+    ) => add(GEO.cyl, color, x, y, z, rx, ry, rz, r, h, r),
+    cone: (
+      r: number,
+      h: number,
+      color: string,
+      x: number,
+      y: number,
+      z: number,
+      rx?: number,
+      ry?: number,
+      rz?: number,
+    ) => add(GEO.cone, color, x, y, z, rx, ry, rz, r, h, r),
     sph: (
       r: number,
       color: string,
@@ -227,7 +265,9 @@ export function buildRoom(th: ScenePalette): Room {
     const d = 0.1
     const ou = d / 2
     const B = (su: number, sv: number, lu: number, lv: number) =>
-      alongZ ? shell.box(d, sv, su, th.trim, x + ou, y + lv, z + lu) : shell.box(su, sv, d, th.trim, x + lu, y + lv, z + ou)
+      alongZ
+        ? shell.box(d, sv, su, th.trim, x + ou, y + lv, z + lu)
+        : shell.box(su, sv, d, th.trim, x + lu, y + lv, z + ou)
     B(w + 2 * t, t, 0, h / 2 + t / 2)
     B(w + 2 * t, t, 0, -h / 2 - t / 2)
     B(t, h, -w / 2 - t / 2, 0)
@@ -254,10 +294,18 @@ export function buildRoom(th: ScenePalette): Room {
   for (const y of [0.06, 0.72, 1.38, 2.06]) props.box(0.62, 0.08, sw, th.shelf, sx, y, sz)
   const r = seeded(23)
   for (const y of [0.1, 0.76, 1.42]) {
-    for (let z = sz - sw / 2 + 0.2; z < sz + sw / 2 - 0.3; ) {
+    for (let z = sz - sw / 2 + 0.2; z < sz + sw / 2 - 0.3;) {
       const bw = 0.1 + r() * 0.1
       const bh = 0.36 + r() * 0.18
-      props.box(0.34, bh, bw, sceneInk.books[Math.floor(r() * sceneInk.books.length)], sx + 0.06, y + bh / 2, z + bw / 2)
+      props.box(
+        0.34,
+        bh,
+        bw,
+        sceneInk.books[Math.floor(r() * sceneInk.books.length)],
+        sx + 0.06,
+        y + bh / 2,
+        z + bw / 2,
+      )
       z += bw + 0.02
     }
   }
@@ -347,21 +395,13 @@ export function buildRoom(th: ScenePalette): Room {
     )
   }
 
-  // 黄色吊灯：挂在剖开的顶棚高度上；灯罩不投影（免得地上出现悬空的黑斑）；位置避开后墙大屏的视线。
+  // 顶部柔和照明点光源坐标（不再放置吊灯实体，避免遮挡监控大屏与窗户视线）。
   const lamps: [number, number][] = [
     [-1.6, 0.6],
     [5.0, 0.6],
     [-1.6, 3.2],
     [5.0, 3.2],
   ]
-  for (const [x, z] of lamps) {
-    shell.cyl(0.025, H - 5.0, th.rod, x, (H + 5.0) / 2, z)
-    shell.cone(0.5, 0.44, th.lamp, x, 5.0, z)
-    const bulb = new Mesh(GEO.sphere, new MeshBasicMaterial({ color: th.bulb }))
-    bulb.scale.setScalar(0.15)
-    bulb.position.set(x, 4.82, z)
-    g.add(bulb)
-  }
   g.add(shell.build(false))
   g.add(props.build(true))
 

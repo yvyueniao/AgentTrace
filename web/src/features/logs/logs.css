@@ -1,49 +1,170 @@
 :where([data-astra-page="/logs"]) {
+  /* 页头融入顶部标题栏 */
+  .pageActions:has(.logsHeaderBar) {
+    margin-left: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .logsHeaderBar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    width: 100%;
+    min-width: 0;
+  }
+  .logsHeaderStart {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .logsSub {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+    font-variant-numeric: tabular-nums;
+  }
+  .pendingBadge {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--space-6);
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-pill);
+    background: var(--ai-tone-soft);
+    color: var(--ai-tone);
+    font: var(--text-control-weight) var(--text-meta-size) / 1 var(--font-family);
+  }
+  .viewSegItem {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  /* 待确认区：无请求时紧凑绿条，有请求时紫色 AI 专属卡 */
   .approvalsArea {
     display: grid;
     gap: var(--space-3);
   }
-  .approvalsArea h2 {
-    font: var(--font-title-card);
+  .approvalClearBar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid color-mix(in srgb, var(--status-success) 26%, transparent);
+    border-radius: var(--radius-card);
+    background: color-mix(in srgb, var(--tone-success-soft) 72%, var(--card-bg));
+    box-shadow: var(--shadow-card);
   }
-  .approvalsEmpty {
-    color: var(--muted);
+  .approvalClearIcon {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: var(--tile);
+    height: var(--tile);
+    border-radius: var(--radius-pill);
+    background: var(--status-success);
+    color: var(--color-onAccent);
   }
+  .approvalClearText {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: var(--status-success);
+    font: var(--font-text-control);
+  }
+
   .approvalList {
     display: grid;
-    gap: var(--space-3);
+    gap: var(--space-4);
   }
   .approvalCard {
     display: grid;
-    gap: var(--space-3);
-    padding: var(--unit);
-    border: 1px solid var(--status-warning);
-    border-radius: var(--radius-md);
-    background: color-mix(in srgb, var(--status-warning-bg) 45%, var(--color-surface));
+    gap: var(--space-4);
+    padding: var(--space-6);
+    border: 1px solid var(--ai-tone-line);
+    border-radius: var(--radius-card);
+    background: color-mix(in srgb, var(--ai-tone-soft) 55%, var(--card-bg));
+    box-shadow: var(--shadow-card);
   }
-  .approvalCard header {
+  .approvalHeader {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+  }
+  .approvalBotIcon {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: var(--tile-lg);
+    height: var(--tile-lg);
+    border-radius: var(--radius-icon);
+    background: var(--ai-tone);
+    color: var(--color-onAccent);
+  }
+  .approvalTitleGroup {
+    display: grid;
+    gap: var(--space-1);
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .approvalTitleTop {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     flex-wrap: wrap;
   }
-  .approvalCard header strong {
+  .approvalTitleTop strong {
     font: var(--font-title-card);
+    color: var(--ink-1);
   }
-  .countdown {
-    margin-left: auto;
-    color: var(--status-warning);
-    font: var(--font-text-meta);
-    font-variant-numeric: tabular-nums;
+  .approvalKindBadge {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--space-6);
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--ai-tone-soft);
+    border: 1px solid var(--ai-tone-line);
+    color: var(--ai-tone);
+    font: var(--text-control-weight) var(--text-meta-size) / 1 var(--font-family);
   }
   .approvalSource {
-    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex-wrap: wrap;
+    margin: 0;
+    color: var(--ink-3);
     font: var(--font-text-meta);
+  }
+  .approvalAppRef {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--ink-2);
+  }
+  .countdown {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: var(--space-6);
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-pill);
+    background: var(--tone-warning-soft);
+    color: var(--status-warning);
+    font: var(--text-control-weight) var(--text-meta-size) / 1 var(--font-family);
+    font-variant-numeric: tabular-nums;
   }
   .approvalFacts {
     display: grid;
     gap: var(--space-3);
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: var(--space-4);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--paper-sunken) 56%, var(--card-bg));
+    border: 1px solid color-mix(in srgb, var(--line-subtle) 80%, transparent);
   }
   .approvalFacts > div {
     display: grid;
@@ -54,170 +175,448 @@
     grid-column: 1 / -1;
   }
   .approvalFacts span {
-    color: var(--muted);
+    color: var(--ink-3);
     font: var(--font-text-meta);
   }
   .approvalFacts strong {
+    color: var(--ink-1);
     font: var(--font-text-control);
     overflow-wrap: anywhere;
   }
-  .approvalCard footer {
-    display: flex;
-    gap: var(--space-2);
-    flex-wrap: wrap;
-  }
-  .logTimeline {
-    display: grid;
-  }
-  .logEntry {
-    padding: var(--space-2) var(--space-3);
-    border-top: 1px solid var(--line-subtle);
-    border-radius: var(--radius-control);
-    transition: background-color var(--motion-base) var(--ease-out);
-  }
-  .logEntry:first-child {
-    border-top: 0;
-  }
-  .logEntry:hover {
-    background: var(--paper-sunken);
-  }
-  .logEntry summary {
+  .approvalFooter {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     flex-wrap: wrap;
-    min-height: var(--control);
-    cursor: pointer;
   }
-  .logEntry summary::before {
-    content: '▸';
-    color: var(--muted);
+
+  /* 顶部四维筛选工具卡 */
+  .logsFilterCard {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--card-ring);
+    border-radius: var(--radius-card);
+    background: var(--card-bg);
+    box-shadow: var(--shadow-card);
   }
-  .logEntry[open] summary::before {
-    content: '▾';
-  }
-  .logEntry time {
-    color: var(--muted);
-    font: var(--font-text-meta);
-    font-variant-numeric: tabular-nums;
-  }
-  .entryCategory {
-    color: var(--muted);
-    font: var(--font-text-meta);
-  }
-  .entryApp {
-    color: var(--link);
-    font: var(--font-text-meta);
-  }
-  .entrySummary {
-    color: var(--muted);
-    overflow-wrap: anywhere;
-  }
-  .entryDetail {
-    display: grid;
+  .logsFilterControls {
+    display: flex;
+    align-items: center;
     gap: var(--space-2);
-    padding-top: var(--space-2);
-    border-top: 1px solid var(--line);
+    flex-wrap: wrap;
+    margin-left: auto;
   }
-  .entryDetail p {
-    color: var(--muted);
+  .logsRangeSelect {
+    min-width: 8.25rem;
+  }
+  .logsStatusSelect {
+    min-width: 7.75rem;
+  }
+  .logsAppSelect {
+    min-width: 9rem;
+    max-width: 14rem;
+  }
+  .logsLoading {
+    color: var(--ink-3);
+    font: var(--font-text-body);
+  }
+  .logNote {
+    margin: 0;
+    color: var(--ink-3);
     font: var(--font-text-meta);
   }
-  .entryDetail pre {
-    margin: 0;
-    padding: var(--space-3);
-    border-radius: var(--radius-md);
-    background: var(--soft);
-    max-height: 40dvh;
-    overflow: auto;
-    font-family: ui-monospace, Consolas, monospace;
-    font-size: var(--text-meta-size);
-    line-height: var(--text-meta-line);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+
+  /* 身份标签 & 关联软件胶囊 */
+  .actorBadge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex: none;
+    min-height: var(--space-6);
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-pill);
+    font: var(--text-control-weight) var(--text-meta-size) / 1 var(--font-family);
+    background: color-mix(in srgb, var(--paper-sunken) 80%, var(--card-bg));
+    color: var(--ink-2);
+    white-space: nowrap;
   }
-  .logHeadingTools {
+  .actorBadge[data-actor='ai'] {
+    background: var(--ai-tone-soft);
+    color: var(--ai-tone);
+  }
+  .actorBadge[data-actor='system'] {
+    background: var(--tone-info-soft);
+    color: var(--status-info);
+  }
+
+  .appChip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex: none;
+    max-width: 13rem;
+    min-height: var(--space-6);
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--paper-sunken) 65%, var(--card-bg));
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+  }
+  .appChip span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .appChipDot {
+    flex: none;
+    width: var(--dot);
+    height: var(--dot);
+    border-radius: var(--radius-pill);
+    background: var(--type-portable);
+  }
+  .appChip[data-type='web_service'] .appChipDot {
+    background: var(--type-web);
+  }
+  .appChip[data-type='static_web'] .appChipDot {
+    background: var(--type-static);
+  }
+  .appChip[data-type='script'] .appChipDot {
+    background: var(--type-script);
+  }
+
+  /* 时间线视图：左侧竖轴状态点 + 右侧独立轻拟物圆角卡 */
+  .timelineList {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .timelineItem {
+    display: grid;
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+    gap: var(--space-3);
+    padding-bottom: var(--space-3);
+  }
+  .timelineItem:last-child {
+    padding-bottom: 0;
+  }
+  .timelineRail {
+    position: relative;
+    display: flex;
+    justify-content: center;
+  }
+  .timelineRail::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    width: 2px;
+    background: color-mix(in srgb, var(--line-strong) 55%, transparent);
+  }
+  .timelineItem:first-child .timelineRail::before {
+    inset-block-start: var(--space-6);
+  }
+  .timelineItem:last-child .timelineRail::before {
+    inset-block-end: calc(100% - var(--space-6));
+  }
+  .timelineItem:only-child .timelineRail::before {
+    display: none;
+  }
+  .timelineDot {
+    position: relative;
+    z-index: 1;
+    width: var(--space-3);
+    height: var(--space-3);
+    margin-top: var(--space-6);
+    border-radius: var(--radius-pill);
+    background: var(--status-success);
+    box-shadow: 0 0 0 4px var(--tone-success-soft);
+  }
+  .timelineItem[data-status='denied'] .timelineDot {
+    background: var(--status-error);
+    box-shadow: 0 0 0 4px var(--tone-danger-soft);
+  }
+  .timelineItem[data-status='failed'] .timelineDot {
+    background: var(--status-warning);
+    box-shadow: 0 0 0 4px var(--tone-warning-soft);
+  }
+  .timelineItem[data-status='pending'] .timelineDot {
+    background: var(--status-info);
+    box-shadow: 0 0 0 4px var(--tone-info-soft);
+  }
+
+  .timelineCard {
+    overflow: hidden;
+    border: 1px solid var(--card-ring);
+    border-radius: var(--radius-card);
+    background: var(--card-bg);
+    box-shadow: var(--shadow-card);
+    transition:
+      border-color var(--motion-fast) var(--ease-out),
+      box-shadow var(--motion-fast) var(--ease-out);
+  }
+  .timelineCard:hover {
+    border-color: var(--line-strong);
+  }
+  .timelineHead {
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    flex-wrap: wrap;
-  }
-  .logNote {
-    color: var(--muted);
-    font: var(--font-text-meta);
-  }
-  .logTableWrap {
-    overflow-x: auto;
-  }
-  .logTable {
     width: 100%;
-    border-collapse: collapse;
-    font: var(--font-text-meta);
-  }
-  .logTable th {
-    padding: var(--space-2);
-    border-bottom: 1px solid var(--line-subtle);
-    color: var(--muted);
-    font-weight: var(--text-meta-weight);
+    padding: var(--space-4);
     text-align: left;
-    white-space: nowrap;
-  }
-  .logTableRow {
-    border-bottom: 1px solid var(--line-subtle);
     cursor: pointer;
+    transition: background-color var(--motion-fast) var(--ease-out);
   }
-  .logTableRow:hover {
-    background: var(--paper-sunken);
+  .timelineHead:hover {
+    background: color-mix(in srgb, var(--paper-sunken) 40%, transparent);
   }
-  .logTableRow td {
-    padding: var(--space-2);
-    vertical-align: middle;
-    white-space: nowrap;
-  }
-  .logTableRow time {
+  .timelineHead time {
+    flex: none;
+    color: var(--ink-3);
+    font: var(--font-text-meta);
     font-variant-numeric: tabular-nums;
   }
-  .rowChevron {
-    color: var(--muted);
-    transition: transform var(--motion-fast) var(--ease-out);
+  .timelineMain {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: wrap;
   }
-  .rowChevron[data-open] {
-    transform: rotate(180deg);
+  .timelineMain strong {
+    color: var(--ink-1);
+    font: var(--font-text-control);
   }
-  .logTableDetail td {
-    padding: var(--space-3);
-    background: var(--paper-sunken);
-  }
-  .logTableDetail p {
-    color: var(--muted);
+  .timelineNote {
+    color: var(--ink-3);
     font: var(--font-text-meta);
-  }
-  .logTableDetail pre {
-    margin: var(--space-2) 0 0;
-    max-height: 40dvh;
-    overflow: auto;
-    font-family: ui-monospace, Consolas, monospace;
-    font-size: var(--text-meta-size);
-    line-height: var(--text-meta-line);
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  .logPager {
+  .timelineEnd {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex: none;
+    margin-left: auto;
+  }
+  .timelineChevron {
+    color: var(--ink-3);
+    transition: transform var(--motion-fast) var(--ease-out);
+  }
+  .timelineChevron[data-open] {
+    transform: rotate(180deg);
+  }
+
+  .timelineDetail {
+    display: grid;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border-top: 1px solid var(--line-subtle);
+    background: color-mix(in srgb, var(--paper-sunken) 52%, var(--card-bg));
+  }
+  .detailMetaRow {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
     flex-wrap: wrap;
-    padding-top: var(--space-3);
-    border-top: 1px solid var(--line-subtle);
-  }
-  .pagerText {
-    color: var(--muted);
+    color: var(--ink-3);
     font: var(--font-text-meta);
+  }
+  .timelineDetail pre,
+  .logModalPreWrap pre {
+    margin: 0;
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
+    border: 1px solid color-mix(in srgb, var(--line-subtle) 75%, transparent);
+    background: var(--card-bg);
+    max-height: 36dvh;
+    overflow: auto;
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: var(--text-meta-size);
+    line-height: var(--text-meta-line);
+    color: var(--ink-2);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* 表格视图：单行整齐、表内一体底栏分页 */
+  .logsTableCard {
+    overflow: hidden;
+    border: 1px solid var(--card-ring);
+    border-radius: var(--radius-card);
+    background: var(--card-bg);
+    box-shadow: var(--shadow-card);
+  }
+  .logsTableCard .dtScroll th {
+    padding: var(--space-3) var(--space-4);
+    background: color-mix(in srgb, var(--paper-sunken) 70%, var(--card-bg));
+    border-bottom: 1px solid var(--line-subtle);
+    color: var(--ink-2);
+    font: var(--font-text-control);
+  }
+  .logsTableCard .dtScroll td {
+    padding: var(--space-4);
+    font: var(--font-text-body);
+    border-bottom: 1px solid color-mix(in srgb, var(--line-subtle) 70%, transparent);
+    vertical-align: middle;
+  }
+  .logsTableCard .dtScroll tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  .logsTableCard .dtScroll time {
+    font: var(--font-text-body);
+    color: var(--ink-2);
     font-variant-numeric: tabular-nums;
   }
-  @container (width < 560px) {
-    .approvalFacts {
+  .logTableActionBtn {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding: 0;
+    text-align: left;
+  }
+  .logTableActionTitle {
+    color: var(--ink-1);
+    font: var(--text-control-weight) var(--text-reading-size) / var(--text-reading-line) var(--font-family);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .logTableActionBtn:hover .logTableActionTitle {
+    color: var(--link);
+  }
+  .logsTableCard .actorBadge,
+  .logsTableCard .appChip,
+  .logsTableCard .atStatus {
+    font-size: var(--text-body-size);
+    padding: var(--space-1) var(--space-3);
+  }
+  .logEmptyCell {
+    color: var(--ink-3);
+  }
+  /* 使用专用容器避免触发 data-table.css .dtActions 图标按钮定宽规则导致折行 */
+  .logRowActions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+  }
+  .logRowActions .atPill--ghost.ant-btn {
+    color: var(--ink-2);
+  }
+  .logRowActions .atPill--ghost.ant-btn:not(:disabled):hover {
+    color: var(--link);
+    background: var(--accent-soft);
+  }
+  .logsTableFooter {
+    padding: var(--space-3) var(--space-4);
+    border-top: 1px solid var(--line-subtle);
+    background: color-mix(in srgb, var(--paper-sunken) 30%, var(--card-bg));
+  }
+
+  /* 时间线视图独立底栏分页卡片 */
+  .logsPagerCard {
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--card-ring);
+    border-radius: var(--radius-card);
+    background: var(--card-bg);
+    box-shadow: var(--shadow-card);
+  }
+  .logsTableFooter .dtPager,
+  .logsPagerCard .dtPager {
+    margin-top: 0;
+  }
+
+  /* 居中轻量详情弹窗 */
+  .logDetailModal {
+    display: grid;
+    gap: var(--space-4);
+  }
+  .logModalTop {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--paper-sunken) 48%, var(--float-bg));
+    border: 1px solid color-mix(in srgb, var(--line-subtle) 75%, transparent);
+  }
+  .logModalTitle {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .logModalTitle strong {
+    font: var(--font-title-card);
+    color: var(--ink-1);
+  }
+  .logModalTitle span {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+    overflow-wrap: anywhere;
+  }
+  .logModalMeta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+    margin: 0;
+    padding: var(--space-4);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--paper-sunken) 52%, var(--card-bg));
+    border: 1px solid color-mix(in srgb, var(--line-subtle) 75%, transparent);
+  }
+  .logModalMeta > div {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+    padding: 0;
+    border-bottom: 0;
+  }
+  .logModalMeta dt {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .logModalMeta dd {
+    margin: 0;
+    color: var(--ink-1);
+    font: var(--font-text-control);
+    overflow-wrap: anywhere;
+  }
+  .logModalPreWrap {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .logModalPreLabel {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .logModalFooter {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+
+  @container workspace (width < 720px) {
+    .logsFilterControls {
+      margin-left: 0;
+      width: 100%;
+    }
+    .timelineHead {
+      flex-wrap: wrap;
+    }
+    .timelineEnd {
+      margin-left: auto;
+    }
+    .approvalFacts,
+    .logModalMeta {
       grid-template-columns: minmax(0, 1fr);
     }
   }

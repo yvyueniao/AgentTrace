@@ -157,7 +157,11 @@ const ParamRow = memo(function ParamRow({
               <Pill kind="outline" disabled={!writable || running} onClick={() => setEditing((open) => !open)}>
                 {configured ? '重新填写' : '填写'}
               </Pill>
-              <Pill kind="ghost" disabled={!writable || running || !configured} onClick={() => onSecretClear(param.key)}>
+              <Pill
+                kind="ghost"
+                disabled={!writable || running || !configured}
+                onClick={() => onSecretClear(param.key)}
+              >
                 清空
               </Pill>
             </div>
@@ -401,14 +405,8 @@ export function ParamsPanel({
       </section>
     )
   }
-  if (phase === 'loading' || !payload) {
-    return (
-      <section className="detailSection paramsPanel">
-        {holder}
-        <h3>参数与配置</h3>
-        <p role="status">正在读取参数…</p>
-      </section>
-    )
+  if (phase === 'loading' || !payload || params.length === 0) {
+    return null
   }
 
   return (
@@ -418,35 +416,24 @@ export function ParamsPanel({
         <h3>参数与配置</h3>
         <Hint title="参数与配置" points={SETUP_HINTS} label="参数与配置说明" />
       </div>
-      {params.length === 0 ? (
-        <div className="paramsEmpty">
-          <span>这个软件没有可调参数</span>
-          <Hint
-            title="没有可调参数"
-            points={['安装时说明书里没有声明可调参数，所以这里不需要设置。']}
-            label="没有可调参数说明"
+      <div className="paramList">
+        {params.map((param) => (
+          <ParamRow
+            key={param.key}
+            param={param}
+            value={param.type === 'secret' ? null : (draft[param.key] ?? null)}
+            dirty={dirty.has(param.key)}
+            error={errors[param.key] ?? ''}
+            writable={writable}
+            running={running}
+            configured={Boolean(secrets[param.key] ?? param.configured)}
+            onChange={onChange}
+            onPick={(item) => void pick(item)}
+            onSecretSave={saveSecret}
+            onSecretClear={setClearing}
           />
-        </div>
-      ) : (
-        <div className="paramList">
-          {params.map((param) => (
-            <ParamRow
-              key={param.key}
-              param={param}
-              value={param.type === 'secret' ? null : (draft[param.key] ?? null)}
-              dirty={dirty.has(param.key)}
-              error={errors[param.key] ?? ''}
-              writable={writable}
-              running={running}
-              configured={Boolean(secrets[param.key] ?? param.configured)}
-              onChange={onChange}
-              onPick={(item) => void pick(item)}
-              onSecretSave={saveSecret}
-              onSecretClear={setClearing}
-            />
-          ))}
-        </div>
-      )}
+        ))}
+      </div>
       {type === 'script' && params.length > 0 && (
         <div className="launchPreview">
           <div className="sectionHead">
@@ -462,7 +449,12 @@ export function ParamsPanel({
             <Pill kind="outline" disabled={!preview} onClick={() => void copyCommand()}>
               复制启动命令
             </Pill>
-            <Pill kind="soft" loading={busyAction === 'run'} disabled={!writable || errorCount > 0} onClick={() => void act('run')}>
+            <Pill
+              kind="soft"
+              loading={busyAction === 'run'}
+              disabled={!writable || errorCount > 0}
+              onClick={() => void act('run')}
+            >
               带着参数运行一次
             </Pill>
           </div>
@@ -490,7 +482,6 @@ export function ParamsPanel({
         )}
         {savedHint === 'script' && <span className="paramsSaved">已保存。下次运行时生效。</span>}
         {message && <span className="paramError">{plainText(message)}</span>}
-        {params.length === 0 && <span className="paramsHint">安装时没有声明可调参数</span>}
       </div>
       <Modal
         open={Boolean(clearing)}

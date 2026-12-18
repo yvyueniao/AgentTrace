@@ -16,17 +16,49 @@ export type AppStateView = {
 export function resolveAppState(app: AppSummary): AppStateView {
   const running = app.status === 'running'
   if (app.status === 'error') {
-    return { kind: 'failed', tone: 'error', label: '启动异常', detail: '', running: false, needsAttention: true, idle: false }
+    return {
+      kind: 'failed',
+      tone: 'error',
+      label: '启动异常',
+      detail: '',
+      running: false,
+      needsAttention: true,
+      idle: false,
+    }
   }
   if (running && app.writeAlert) {
     const rate = typeof app.writeMBpm === 'number' ? `${app.writeMBpm} MB/min` : ''
-    return { kind: 'write-alert', tone: 'warning', label: '写入活动异常', detail: rate, running: true, needsAttention: true, idle: false }
+    return {
+      kind: 'write-alert',
+      tone: 'warning',
+      label: '写入活动异常',
+      detail: rate,
+      running: true,
+      needsAttention: true,
+      idle: false,
+    }
   }
   if (running && app.mode === 'external') {
-    return { kind: 'external', tone: 'info', label: '外部启动', detail: formatMemory(app.memMB), running: true, needsAttention: false, idle: false }
+    return {
+      kind: 'external',
+      tone: 'info',
+      label: '外部启动',
+      detail: formatMemory(app.memMB),
+      running: true,
+      needsAttention: false,
+      idle: false,
+    }
   }
   if (running) {
-    return { kind: 'running', tone: 'success', label: '运行中', detail: formatMemory(app.memMB), running: true, needsAttention: false, idle: false }
+    return {
+      kind: 'running',
+      tone: 'success',
+      label: '运行中',
+      detail: formatMemory(app.memMB),
+      running: true,
+      needsAttention: false,
+      idle: false,
+    }
   }
   if (app.idle) {
     return {
@@ -39,7 +71,15 @@ export function resolveAppState(app: AppSummary): AppStateView {
       idle: true,
     }
   }
-  return { kind: 'stopped', tone: 'neutral', label: '已关闭', detail: '', running: false, needsAttention: false, idle: false }
+  return {
+    kind: 'stopped',
+    tone: 'neutral',
+    label: '已关闭',
+    detail: '',
+    running: false,
+    needsAttention: false,
+    idle: false,
+  }
 }
 
 export function summarizeApps(apps: readonly AppSummary[]) {
@@ -50,10 +90,16 @@ export function summarizeApps(apps: readonly AppSummary[]) {
   let failed = 0
   let writeAlert = 0
   let diskBytes = 0
+  let diskProgramBytes = 0
+  let diskDataBytes = 0
+  let diskLogBytes = 0
   let idle = 0
   for (const app of apps) {
     byType[app.type] += 1
     diskBytes += app.disk.totalBytes
+    diskProgramBytes += app.disk.programBytes
+    diskDataBytes += app.disk.dataBytes
+    diskLogBytes += app.disk.logBytes
     const view = resolveAppState(app)
     if (view.running) {
       running += 1
@@ -64,5 +110,18 @@ export function summarizeApps(apps: readonly AppSummary[]) {
     if (view.kind === 'write-alert') writeAlert += 1
     if (view.idle) idle += 1
   }
-  return { total: apps.length, byType, running, runningMemMB, attention, failed, writeAlert, diskBytes, idle }
+  return {
+    total: apps.length,
+    byType,
+    running,
+    runningMemMB,
+    attention,
+    failed,
+    writeAlert,
+    diskBytes,
+    diskProgramBytes,
+    diskDataBytes,
+    diskLogBytes,
+    idle,
+  }
 }

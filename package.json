@@ -8,6 +8,8 @@
   "scripts": {
     "daemon": "node daemon/http-server.mjs",
     "cli": "node daemon/cli.mjs",
+    "setup": "node scripts/setup.mjs",
+    "pack:win": "node scripts/pack-release.mjs",
     "install-cli": "node daemon/scripts/agenttrace-install.mjs",
     "selftest": "node daemon/selftest.mjs",
     "selftest:install": "node daemon/selftest-install.mjs",

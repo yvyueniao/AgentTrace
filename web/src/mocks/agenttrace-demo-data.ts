@@ -479,7 +479,7 @@ const LEDGER: LedgerSeed[] = [
     durationMs: 1180,
   },
   {
-    minutesAgo: 280,
+    minutesAgo: 1620,
     category: 'mcp',
     action: 'get_app_detail',
     appId: 'offline-dict',
@@ -490,7 +490,7 @@ const LEDGER: LedgerSeed[] = [
     durationMs: 36,
   },
   {
-    minutesAgo: 360,
+    minutesAgo: 2880,
     category: 'system',
     action: 'app.start',
     appId: 'lab-charts',
@@ -501,7 +501,7 @@ const LEDGER: LedgerSeed[] = [
     durationMs: 520,
   },
   {
-    minutesAgo: 430,
+    minutesAgo: 4800,
     category: 'escalation',
     action: 'approval.reject',
     appId: 'lab-charts',
@@ -512,7 +512,7 @@ const LEDGER: LedgerSeed[] = [
     durationMs: 210,
   },
   {
-    minutesAgo: 520,
+    minutesAgo: 11520,
     category: 'system',
     action: 'app.install',
     appId: 'offline-dict',

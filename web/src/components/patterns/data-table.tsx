@@ -506,9 +506,10 @@ type PageProps = {
   total: number
   page: number
   size: number
+  sizes?: number[]
   change: (page: number, size: number) => void
 }
-export function TablePager({ unit = '条', total, page, size, change }: PageProps) {
+export function TablePager({ unit = '条', total, page, size, sizes = pageSizes, change }: PageProps) {
   const [jump, set] = useState<number | null>(null)
   const pages = Math.max(1, Math.ceil(total / size))
   function submit() {
@@ -525,7 +526,7 @@ export function TablePager({ unit = '条', total, page, size, change }: PageProp
         size="small"
         popupMatchSelectWidth={120}
         value={size}
-        options={pageSizes.map((n) => ({ label: n + ' 条/页', value: n }))}
+        options={sizes.map((n) => ({ label: n + ' 条/页', value: n }))}
         onChange={(n) => {
           set(null)
           change(1, n)

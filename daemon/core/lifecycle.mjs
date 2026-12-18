@@ -282,14 +282,21 @@ export async function stopApp(ctx, id) {
   const pids = descendants(scan, [...roots])
   ctx.stopping?.add(id)
   const killed = roots.size > 0 ? await killTrees([...roots]) : []
+  const killedAt = Date.now()
   const handle = ctx.statics.get(id)
   if (handle) {
     await handle.close()
     ctx.statics.delete(id)
   }
   await sleep(400)
-  const after = await scanSystem({ full: false })
-  const remaining = matchCageProcesses(after, cage).all
+  const after = await scanSystem({ full: false, freshAfter: killedAt })
+  let remaining = matchCageProcesses(after, cage).all
+  if (remaining.length > 0) {
+    await killTrees(remaining)
+    await sleep(350)
+    const retry = await scanSystem({ full: false, freshAfter: Date.now() })
+    remaining = matchCageProcesses(retry, cage).all
+  }
   const logFile = logFileFor(ctx, app)
   ctx.logs.append(
     id,

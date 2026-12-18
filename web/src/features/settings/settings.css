@@ -191,9 +191,6 @@
   .foldChoice p {
     margin-top: var(--space-1);
   }
-  .generalChoice .atSelect {
-    flex: 0 0 auto;
-  }
   .lines {
     height: var(--space-10);
     width: 80%;
@@ -288,6 +285,8 @@
   }
   .miniCard {
     background: var(--card-bg);
+    border: 1px solid var(--card-ring);
+    box-shadow: var(--shadow-card);
     margin-top: var(--space-3);
   }
   .miniCard div {
@@ -320,14 +319,6 @@
     }
   }
   @container (width < 560px) {
-    .generalChoice {
-      flex-direction: column;
-      align-items: stretch;
-      gap: var(--space-2);
-    }
-    .generalChoice .atSelect {
-      max-width: 100%;
-    }
     .skins,
     .accents {
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -364,62 +355,31 @@
       padding: var(--space-2);
     }
   }
+  .businessStack {
+    display: grid;
+    gap: var(--space-4);
+  }
   .businessCard {
     display: grid;
     gap: var(--space-4);
+    padding: var(--space-6);
+    border: 1px solid var(--card-ring);
     border-radius: var(--radius-card);
-    box-shadow: var(--shadow-control);
+    background: var(--card-bg);
+    box-shadow: var(--shadow-card);
   }
   .businessCard h2 {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     font: var(--font-title-card);
+    color: var(--ink-1);
   }
-  .titleWithHint,
-  .legendWithHint,
-  .mcpStatus {
+  .titleWithHint {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     flex-wrap: wrap;
-  }
-  .policyField {
-    display: grid;
-    gap: var(--space-2);
-    border: none;
-    min-width: 0;
-  }
-  .policyField legend {
-    font-weight: var(--title-card-weight);
-    color: var(--ink-2);
-  }
-  .policyChoices {
-    display: grid;
-    gap: var(--space-3);
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .policyChoices label {
-    position: relative;
-    display: grid;
-    gap: var(--space-2);
-    align-content: start;
-    padding: var(--space-4);
-    border: 1px solid var(--line-subtle);
-    border-radius: var(--radius-control);
-    background: var(--paper);
-    cursor: pointer;
-  }
-  .policyChoices label:hover {
-    border-color: var(--color-border-control);
-  }
-  .policyChoices label:has(:checked) {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--selected);
-  }
-  .policyChoices label:has(input:focus-visible) {
-    outline: 2px solid var(--color-focus-ring);
-    outline-offset: 2px;
   }
   .businessCard input[type='radio'] {
     position: absolute;
@@ -427,39 +387,143 @@
     width: 0;
     height: 0;
   }
-  .policyChoices strong {
+
+  /* AI 权限：3 张等高图形策略卡 */
+  .policyField {
+    display: grid;
+    gap: var(--space-3);
+    border: none;
+    min-width: 0;
+  }
+  .policyField legend {
+    font: var(--font-text-control);
+    color: var(--ink-2);
+  }
+  .policyGrid {
+    display: grid;
+    gap: var(--space-4);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .policyOption {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border: 1px solid var(--card-ring);
+    border-radius: var(--radius-card);
+    background: var(--card-bg);
+    box-shadow: var(--shadow-card);
+    cursor: pointer;
+    transition:
+      border-color var(--motion-fast) var(--ease-out),
+      box-shadow var(--motion-fast) var(--ease-out),
+      background-color var(--motion-fast) var(--ease-out);
+  }
+  .policyOption:hover {
+    border-color: var(--line-strong);
+  }
+  .policyOption:has(:checked) {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 5%, var(--card-bg));
+    box-shadow: var(--shadow-card-selected);
+  }
+  .policyOption:has(input:focus-visible) {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+  .policyTop {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .policyIcon {
+    display: inline-grid;
+    place-items: center;
+    width: var(--tile-lg);
+    height: var(--tile-lg);
+    border-radius: var(--radius-icon);
+    background: color-mix(in srgb, var(--paper-sunken) 80%, var(--card-bg));
+    color: var(--ink-2);
+    transition:
+      background-color var(--motion-fast) var(--ease-out),
+      color var(--motion-fast) var(--ease-out);
+  }
+  .policyOption:has(:checked) .policyIcon {
+    background: var(--accent);
+    color: var(--color-onAccent);
+  }
+  .policyCheck {
+    display: inline-grid;
+    place-items: center;
+    width: var(--space-6);
+    height: var(--space-6);
+    border-radius: var(--radius-pill);
+    color: transparent;
+    transition:
+      background-color var(--motion-fast) var(--ease-out),
+      color var(--motion-fast) var(--ease-out);
+  }
+  .policyOption:has(:checked) .policyCheck {
+    background: var(--accent);
+    color: var(--color-onAccent);
+  }
+  .policyTitle {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     flex-wrap: wrap;
-    font: var(--font-text-control);
+    font: var(--font-title-card);
+    color: var(--ink-1);
   }
-  .policyChoices span {
-    color: var(--muted);
-  }
-  .guardTags {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-  .guardTags li {
+  .policyRec {
     display: inline-flex;
     align-items: center;
+    padding: 0 var(--space-2);
+    min-height: var(--space-6);
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
+    color: var(--link);
+    font: var(--text-control-weight) var(--text-meta-size) / 1 var(--font-family);
+  }
+  .policyDesc {
+    color: var(--ink-2);
+    font: var(--font-text-body);
+  }
+  .policyExample {
+    margin-top: auto;
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
+    border: 1px solid color-mix(in srgb, var(--line-subtle) 70%, transparent);
+    background: color-mix(in srgb, var(--paper-sunken) 55%, var(--card-bg));
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+    overflow-wrap: anywhere;
+  }
+
+  .guardStrip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .guardBadge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
     min-height: var(--space-6);
     padding: 0 var(--space-3);
-    border: 1px solid var(--line);
     border-radius: var(--radius-pill);
-    background: var(--soft);
-    color: var(--muted);
+    border: 1px solid color-mix(in srgb, var(--status-success) 25%, transparent);
+    background: color-mix(in srgb, var(--tone-success-soft) 65%, var(--card-bg));
+    color: var(--status-success);
     font: var(--font-text-meta);
   }
   .ruleFold {
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--line);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--line-subtle);
     border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--paper-sunken) 45%, var(--card-bg));
   }
   .ruleFold summary {
     cursor: pointer;
@@ -471,52 +535,358 @@
     gap: var(--space-1);
     margin: var(--space-2) 0 0;
     padding-inline-start: var(--space-6);
+    color: var(--ink-2);
   }
   .ruleFold p {
     margin-top: var(--space-2);
-    color: var(--muted);
-    font: var(--font-text-meta);
-  }
-  .ruleList {
     color: var(--ink-3);
     font: var(--font-text-meta);
-    overflow-wrap: anywhere;
   }
-  .dirList {
+
+  /* 文件与存储：2x2 两列轻拟物文件夹卡片网格 */
+  .dirGrid {
     display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
   }
-  .dirRow .atRowPath {
-    max-width: 100%;
+  .dirCard {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+    padding: var(--space-4);
+    border: 1px solid var(--card-ring);
+    border-radius: var(--radius-card);
+    background: color-mix(in srgb, var(--paper-sunken) 30%, var(--card-bg));
+    box-shadow: var(--shadow-card);
   }
-  .dirConfirm {
+  .dirCardHead {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .dirIcon {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: var(--tile-lg);
+    height: var(--tile-lg);
+    border-radius: var(--radius-icon);
+    background: var(--type-web-soft);
+    color: var(--type-web);
+  }
+  .dirCard[data-tone='teal'] .dirIcon {
+    background: var(--type-static-soft);
+    color: var(--type-static);
+  }
+  .dirCard[data-tone='purple'] .dirIcon {
+    background: var(--type-portable-soft);
+    color: var(--type-portable);
+  }
+  .dirCard[data-tone='orange'] .dirIcon {
+    background: var(--type-script-soft);
+    color: var(--type-script);
+  }
+  .dirHeadText {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .dirTitleRow {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     flex-wrap: wrap;
+  }
+  .dirTitleRow strong {
+    font: var(--font-title-card);
+    color: var(--ink-1);
+  }
+  .dirReadonly {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 var(--space-2);
+    min-height: var(--space-6);
+    border-radius: var(--radius-pill);
+    border: 1px solid color-mix(in srgb, var(--line-subtle) 85%, transparent);
+    background: color-mix(in srgb, var(--paper-sunken) 85%, var(--card-bg));
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+    cursor: help;
+    transition:
+      border-color var(--motion-fast) var(--ease-out),
+      color var(--motion-fast) var(--ease-out);
+  }
+  .dirReadonly:hover {
+    border-color: var(--line-strong);
+    color: var(--ink-1);
+  }
+  .dirHeadText p {
+    margin: 0;
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .dirPathBox {
     padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-control);
+    border: 1px solid color-mix(in srgb, var(--line-subtle) 80%, transparent);
+    background: color-mix(in srgb, var(--paper-sunken) 58%, var(--card-bg));
+    min-width: 0;
+  }
+  .dirPathText {
+    display: block;
+    color: var(--ink-2);
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: var(--text-meta-size);
+    line-height: var(--text-meta-line);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dirConfirm {
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-3);
     border-radius: var(--radius-control);
     background: var(--tone-warning-soft);
     color: var(--status-warning);
     font: var(--font-text-meta);
   }
-  .mcpStatus {
+  .dirConfirmBtns {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .dirCardFoot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-top: auto;
+    flex-wrap: wrap;
+  }
+  .dirCardBtns {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
     margin-left: auto;
   }
-  .mcpJson {
+  .storageFootNote {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
     margin: 0;
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+
+  /* 连接 AI 助手：3 步步骤条 + 3 张真实状态诊断卡 + 桌面快捷方式卡 */
+  .mcpHeadingText {
+    display: grid;
+    gap: var(--space-1);
+  }
+  .mcpLead {
+    margin: 0;
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .mcpStepsGrid,
+  .mcpStatusGrid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+  .mcpStepCard {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--card-ring);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--paper-sunken) 45%, var(--card-bg));
+    min-width: 0;
+  }
+  .mcpStepCard[data-state='active'] {
+    border-color: var(--accent-line);
+    background: color-mix(in srgb, var(--accent-soft) 55%, var(--card-bg));
+  }
+  .mcpStepCard[data-state='done'] {
+    border-color: color-mix(in srgb, var(--status-success) 30%, transparent);
+    background: color-mix(in srgb, var(--tone-success-soft) 55%, var(--card-bg));
+  }
+  .mcpStepNum {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: var(--tile);
+    height: var(--tile);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--line-strong) 45%, transparent);
+    color: var(--ink-2);
+    font: var(--font-text-control);
+  }
+  .mcpStepCard[data-state='active'] .mcpStepNum {
+    background: var(--accent);
+    color: var(--color-onAccent);
+  }
+  .mcpStepCard[data-state='done'] .mcpStepNum {
+    background: var(--status-success);
+    color: var(--color-onAccent);
+  }
+  .mcpStepBody {
+    display: grid;
+    gap: 0;
+    min-width: 0;
+  }
+  .mcpStepBody strong {
+    font: var(--font-text-control);
+    color: var(--ink-1);
+  }
+  .mcpStepBody span {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mcpStatusCard {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--card-ring);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--paper-sunken) 45%, var(--card-bg));
+    min-width: 0;
+  }
+  .mcpStatusCard[data-tone='ok'] {
+    border-color: color-mix(in srgb, var(--status-success) 30%, transparent);
+    background: color-mix(in srgb, var(--tone-success-soft) 65%, var(--card-bg));
+  }
+  .mcpStatusCard[data-tone='warn'] {
+    border-color: color-mix(in srgb, var(--status-warning) 35%, transparent);
+    background: color-mix(in srgb, var(--tone-warning-soft) 65%, var(--card-bg));
+  }
+  .mcpStatusIcon {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    margin-top: var(--space-1);
+    color: var(--ink-3);
+  }
+  .mcpStatusCard[data-tone='ok'] .mcpStatusIcon {
+    color: var(--status-success);
+  }
+  .mcpStatusCard[data-tone='warn'] .mcpStatusIcon {
+    color: var(--status-warning);
+  }
+  .mcpStatusBody {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .mcpStatusBody strong {
+    font: var(--font-text-control);
+    color: var(--ink-1);
+  }
+  .mcpStatusBody span {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+    overflow-wrap: anywhere;
+  }
+
+  .mcpActionBar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .skillStatusBar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-control);
+    border: 1px solid color-mix(in srgb, var(--line-subtle) 80%, transparent);
+    background: color-mix(in srgb, var(--paper-sunken) 48%, var(--card-bg));
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+  }
+  .mcpFold {
+    margin-top: 0;
+  }
+  .mcpJson {
+    margin: var(--space-3) 0 0;
     padding: var(--space-3);
     border: 1px solid var(--line-subtle);
     border-radius: var(--radius-control);
-    background: var(--paper-sunken);
+    background: var(--card-bg);
     overflow: auto;
     font-family: ui-monospace, Consolas, monospace;
     font-size: var(--text-meta-size);
     line-height: var(--text-meta-line);
+    color: var(--ink-2);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+
+  .launcherCard {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: var(--space-4) var(--space-6);
+    flex-wrap: wrap;
+  }
+  .launcherInfo {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .launcherIcon {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: var(--tile-lg);
+    height: var(--tile-lg);
+    border-radius: var(--radius-icon);
+    background: var(--accent-soft);
+    color: var(--link);
+  }
+  .launcherText {
+    display: grid;
+    gap: 0;
+    min-width: 0;
+  }
+  .launcherText strong {
+    font: var(--font-title-card);
+    color: var(--ink-1);
+  }
+  .launcherText span {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .launcherActions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+
   @container (width < 900px) {
-    .policyChoices {
+    .policyGrid,
+    .mcpStepsGrid,
+    .mcpStatusGrid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @container (width < 720px) {
+    .dirGrid {
       grid-template-columns: minmax(0, 1fr);
     }
   }

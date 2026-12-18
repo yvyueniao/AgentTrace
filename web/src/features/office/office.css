@@ -107,32 +107,38 @@
     pointer-events: none;
     will-change: transform;
   }
-  .officeDot {
+  .officeTagIcon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex: none;
-    width: var(--space-2);
-    height: var(--space-2);
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--glass-fg) 55%, var(--glass-ink));
+    color: color-mix(in srgb, var(--glass-fg) 68%, transparent);
   }
-  .officeTag[data-tone='success'] .officeDot,
-  .legendChip[data-tone='success'] i {
-    background: var(--status-success);
+  .officeTag[data-state='running'] .officeTagIcon,
+  .legendChip[data-tone='success'] svg {
+    color: var(--status-success);
   }
-  .officeTag[data-tone='info'] .officeDot,
-  .legendChip[data-tone='info'] i {
-    background: var(--status-info);
+  .officeTag[data-state='external'] .officeTagIcon,
+  .legendChip[data-tone='info'] svg {
+    color: var(--status-info);
   }
-  .officeTag[data-tone='warning'] .officeDot,
-  .legendChip[data-tone='warning'] i {
-    background: var(--status-warning);
+  .officeTag[data-state='write-alert'] .officeTagIcon,
+  .legendChip[data-tone='warning'] svg {
+    color: var(--status-warning);
   }
-  .officeTag[data-tone='danger'] .officeDot,
-  .legendChip[data-tone='danger'] i {
-    background: var(--status-error);
+  .officeTag[data-state='failed'] .officeTagIcon {
+    color: var(--status-error);
   }
-  .officeTag[data-tone='accent'] .officeDot,
-  .legendChip[data-tone='accent'] i {
-    background: var(--accent);
+  .officeTag[data-state='idle'] .officeTagIcon,
+  .legendChip[data-tone='idle'] svg {
+    color: var(--state-idle);
+  }
+  .legendChip[data-tone='muted'] svg {
+    color: color-mix(in srgb, var(--glass-fg) 68%, transparent);
+  }
+  .officeTag[data-state='approval'] .officeTagIcon,
+  .legendChip[data-tone='accent'] svg {
+    color: var(--glass-fg);
   }
   /* 图例：两行深色胶囊，上行状态计数，下行四类软件形态。 */
   .officeLegend {
@@ -304,7 +310,7 @@
     gap: var(--space-1);
     width: 14.5rem;
     padding: var(--space-3);
-    border: 1px solid var(--line-subtle);
+    border: 1px solid var(--card-ring);
     border-radius: var(--radius-control);
     background: var(--paper-raised);
     box-shadow: var(--shadow-popover);

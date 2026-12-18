@@ -1,4 +1,15 @@
-import { AdditiveBlending, Group, Mesh, MeshBasicMaterial, PlaneGeometry, PointLight, RingGeometry, Vector3, type BufferGeometry, type Material } from 'three'
+import {
+  AdditiveBlending,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  PlaneGeometry,
+  PointLight,
+  RingGeometry,
+  Vector3,
+  type BufferGeometry,
+  type Material,
+} from 'three'
 import { GEO, glow, lam } from './build'
 import { sceneInk, type ScenePalette } from './scene-palette'
 import { signTexture } from './textures'
@@ -21,7 +32,16 @@ export function buildRobot(th: ScenePalette, request: RobotRequest, labels: HTML
   const body = lam(th.robot)
   const dark = lam(th.robotDark)
   const accent = th.accent
-  const add = (geo: BufferGeometry, mat: Material, x: number, y: number, z: number, sx: number, sy: number, sz: number) => {
+  const add = (
+    geo: BufferGeometry,
+    mat: Material,
+    x: number,
+    y: number,
+    z: number,
+    sx: number,
+    sy: number,
+    sz: number,
+  ) => {
     const mesh = new Mesh(geo, mat)
     mesh.position.set(x, y, z)
     mesh.scale.set(sx, sy, sz)
@@ -75,7 +95,14 @@ export function buildRobot(th: ScenePalette, request: RobotRequest, labels: HTML
   proxy.userData.approval = true
   group.add(proxy)
 
-  const tag = createTag('', 'accent', '待审批', request.count > 1 ? request.count + ' 条待处理' : request.appName, 'approval')
+  const tag = createTag(
+    '',
+    'accent',
+    '待审批',
+    request.count > 1 ? request.count + ' 条待处理' : request.appName,
+    'approval',
+    'approval',
+  )
   labels.append(tag)
 
   return {
@@ -90,6 +117,8 @@ export function buildRobot(th: ScenePalette, request: RobotRequest, labels: HTML
     h: 0,
     sx: 0,
     sy: 0,
+    tx: 0,
+    ty: 0,
     depth: 0,
   }
 }

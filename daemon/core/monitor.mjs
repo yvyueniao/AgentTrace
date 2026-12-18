@@ -305,6 +305,15 @@ export function startSampler(ctx) {
   const tick = async (full = true) => {
     const scan = await scanSystem({ full })
     for (const app of ctx.registry.list()) {
+      if (ctx.stopping?.has(app.id)) {
+        previous.delete(app.id)
+        continue
+      }
+      const rt = ctx.runtime.get(app.id)
+      if (rt?.stoppedAt && scan.at <= Date.parse(rt.stoppedAt)) {
+        previous.delete(app.id)
+        continue
+      }
       const info = inspectApp(ctx, scan, app)
       if (!info.running) {
         previous.delete(app.id)

@@ -20,7 +20,8 @@ export const initial = {
   skin: 'mist-blue',
   accent: 'sea-salt',
   density: '标准',
-  strength: 25,
+  strength: 75,
+  cardStrength: 20,
   folded: false,
   reduceMotion: false,
   reduceTransparency: false,
@@ -36,13 +37,18 @@ export const useDefaultPageSize = () => useContext(PageSize)
 export const modes = ['浅色', '深色', '跟随系统']
 export const densities: string[] = presets.map((p) => p.name)
 
+function clampPercent(raw: unknown, fallback: number) {
+  return typeof raw === 'number' && Number.isFinite(raw) ? Math.min(100, Math.max(0, Math.round(raw))) : fallback
+}
+
 function read(pages: StartPages): Preferences {
   try {
     const saved = JSON.parse(localStorage.getItem(key) || 'null')
     return {
       mode: modes.includes(saved.mode) ? saved.mode : initial.mode,
       density: densities.includes(saved.density) ? saved.density : initial.density,
-      strength: [0, 25, 50, 75, 100].includes(saved.strength) ? saved.strength : initial.strength,
+      strength: clampPercent(saved.strength, initial.strength),
+      cardStrength: clampPercent(saved.cardStrength, initial.cardStrength),
       skin: tokens.skins.find((s) => s.id === saved.skin)?.id ?? initial.skin,
       accent: tokens.accents.find((s) => s.id === saved.accent)?.id ?? initial.accent,
       folded: saved.folded === true,
@@ -150,7 +156,8 @@ export function usePreferences(startPages: StartPages = [], pageId?: string) {
   const [accent, hover, active] = tokens.accents.find((a) => a.id === value.accent)!.colors[index]
   // DESIGN_REFERENCE §3.3, error foreground is independent of the interaction accent.
   const colorError = dark ? '#FDA4AF' : '#BE123C'
-  const control = { colorBorder: tokens.colors['color.border.control'][index], colorError }
+  const softControl = { colorBorder: tokens.colors['color.border'][index], colorError }
+  const checkControl = { colorBorder: tokens.colors['color.border.control'][index], colorError }
   const density = presets[densities.indexOf(value.density)]
   const scale = useRootScale()
   const height = (touch ? presets[2].control : density.control) * scale
@@ -170,11 +177,12 @@ export function usePreferences(startPages: StartPages = [], pageId?: string) {
     // Use opaque surfaces so the perceived tint stays even across scrolling content.
     const [a, b] = tokens.skins.find((s) => s.id === value.skin)!.colors[index]
     const tint = value.skin === 'default' ? 0 : Math.sqrt(value.strength / 100)
+    const cardRatio = value.skin === 'default' ? 0 : value.cardStrength / 100
     const vars = {
       'skin-tone': 'color-mix(in srgb, ' + a + ' 70%, ' + b + ')',
       'sidebar-weight': tint * (dark ? 74 : 46) + '%',
       'header-weight': tint * (dark ? 60 : 36) + '%',
-      'card-weight': tint * (dark ? 44 : 22) + '%',
+      'card-weight': cardRatio * (dark ? 56 : 40) + '%',
       accent,
       skin: background(value.skin, index),
       strength: String(value.strength / 100),
@@ -247,13 +255,13 @@ export function usePreferences(startPages: StartPages = [], pageId?: string) {
           primaryColor: tokens.colors['color.onAccent'][index],
         },
         Form: { colorError, itemMarginBottom: density.block * scale, verticalLabelPadding: '0 0 var(--space-2)' },
-        Input: { ...control, paddingInline: spaces[3] * scale },
-        InputNumber: { ...control, paddingInline: spaces[3] * scale },
-        Select: control,
-        Checkbox: control,
-        Radio: control,
+        Input: { ...softControl, paddingInline: spaces[3] * scale },
+        InputNumber: { ...softControl, paddingInline: spaces[3] * scale },
+        Select: softControl,
+        Checkbox: checkControl,
+        Radio: checkControl,
         DatePicker: {
-          ...control,
+          ...softControl,
           cellWidth: touch ? small : 36 * scale,
           cellHeight: touch ? small : 26 * scale,
           textHeight: touch ? small : 38 * scale,

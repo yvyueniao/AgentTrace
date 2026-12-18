@@ -17,6 +17,7 @@ const JARGON: [RegExp, string][] = [
   [/\bdataRoot\b/gi, '数据根目录'],
   [/\bdaemon\b/gi, '后台服务'],
   [/\bpids?\b/gi, '运行编号'],
+  [/笼子/g, '软件文件夹'],
   [/应用/g, '软件'],
   // I/O 展示口径：后端采样的是进程读写，这里只换中文说法，字段名与采样逻辑不动。
   [/磁盘写入速率/g, '进程 I/O 写入速率'],
@@ -55,6 +56,7 @@ const ACTION_LABELS: Record<string, string> = {
   'app.shortcut.delete': '移除桌面快捷方式',
   'app.uninstall': '卸载',
   'desktop.shortcut.create': '生成启动快捷方式',
+  'skill.install': '安装装机技能',
   checkup: '一键体检',
   'config.update': '修改设置',
   'fs.pick': '选择目录',

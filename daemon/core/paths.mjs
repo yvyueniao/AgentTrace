@@ -14,6 +14,7 @@ const DEFAULT_ROOT = process.platform === 'win32' ? 'D:\\AgentTrace' : path.join
 
 const DEFAULTS = Object.freeze({
   appsDir: 'apps',
+  backupsDir: 'backups',
   port: 4399,
   metricsIntervalMs: 30000,
   snapshotIntervalMs: 10000,
@@ -46,13 +47,14 @@ export function loadConfig(env = process.env) {
   const fileValues = readJson(configFile) ?? {}
   const get = (key) => (fileValues[key] !== undefined ? fileValues[key] : DEFAULTS[key])
   const appsDirRaw = env.AGENTTRACE_APPS_DIR?.trim() || get('appsDir') || DEFAULTS.appsDir
+  const backupsRaw = env.AGENTTRACE_BACKUPS_DIR?.trim() || get('backupsDir') || DEFAULTS.backupsDir
   const desktopRaw = env.AGENTTRACE_DESKTOP_DIR?.trim() || get('desktopDir') || path.join(os.homedir(), 'Desktop')
   const cors = get('corsOrigins')
   return Object.freeze({
     root,
     configFile,
     appsDir: path.isAbsolute(appsDirRaw) ? path.normalize(appsDirRaw) : path.join(root, appsDirRaw),
-    backupsDir: path.join(root, 'backups'),
+    backupsDir: path.isAbsolute(backupsRaw) ? path.normalize(backupsRaw) : path.join(root, backupsRaw),
     runtimeFile: path.join(root, 'runtime.json'),
     host: LOOPBACK_HOST,
     port: num(env.AGENTTRACE_PORT ?? get('port'), DEFAULTS.port, 1),

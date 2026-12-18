@@ -51,7 +51,7 @@ for (const file of readdirSync(root, { recursive: true })) {
       /(?:#[a-f\d]{3,8}\b|\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color)\()/i.test(decl.value) &&
       !(
         path === 'theme/surfaces.css' &&
-        /^--(?:tile-(?:blue|purple|teal|orange)|status-(?:success|info|neutral|warning|error)(?:-bg)?|shadow-(?:card|drag|popup|sidebar)-ink|chart-check-dark|spot|glass-(?:ink|fg))$/.test(
+        /^--(?:tile-(?:blue|purple|teal|orange)|status-(?:success|info|neutral|warning|error)(?:-bg)?|shadow-(?:card|drag|popup|sidebar)-ink|chart-check-dark|spot|glass-(?:ink|fg)|state-idle|ai-tone|danger|highlight)$/.test(
           decl.prop,
         )
       )

@@ -1,31 +1,276 @@
 :where([data-astra-page="/checkup"]) {
-  .checkupGroups {
-    display: grid;
-    gap: var(--space-6);
-  }
-  .checkupGroup {
-    display: grid;
-    gap: var(--space-2);
-    padding-top: var(--space-3);
-    border-top: 1px solid var(--line-subtle);
-  }
-  .checkupGroup:first-child {
-    padding-top: 0;
-    border-top: 0;
-  }
-  .groupHead {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding-bottom: var(--space-2);
-  }
-  .groupToggle {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    width: 100%;
-    text-align: left;
+  .pageActions:has(.checkupHeaderBar) {
+    margin-left: 0;
+    flex: 1 1 auto;
     min-width: 0;
+  }
+  .checkupHeaderBar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    width: 100%;
+    min-width: 0;
+  }
+  .checkupHeaderStart {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .checkupSub {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+
+  /* 顶部 4 张独立轻拟物卡片（与首页统计卡同款风格，跟随卡片背景强度滑块） */
+  .checkupOverview {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .scoreCard,
+  .heroMetric {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border: 1px solid var(--card-ring);
+    border-radius: var(--radius-card);
+    background: var(--card-bg);
+    box-shadow: var(--shadow-card);
+    min-width: 0;
+    transition:
+      border-color var(--motion-base) var(--ease-out),
+      background-color var(--motion-base) var(--ease-out),
+      box-shadow var(--motion-base) var(--ease-out);
+  }
+  .heroMetric:hover {
+    border-color: var(--line-strong);
+  }
+  .heroMetric[data-active] {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, var(--card-bg));
+    box-shadow: var(--shadow-card-selected);
+  }
+  .heroMetricHit {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    cursor: pointer;
+  }
+
+  .scoreRingWrap {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    flex: none;
+  }
+  .scoreRing {
+    position: relative;
+    width: 4.25rem;
+    height: 4.25rem;
+    flex: none;
+  }
+  .scoreRing svg {
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+  }
+  .scoreRing circle {
+    fill: none;
+    stroke-width: 7;
+  }
+  .scoreTrack {
+    stroke: var(--paper-sunken);
+  }
+  .scoreArc {
+    stroke: var(--status-success);
+    stroke-linecap: round;
+    transition:
+      stroke-dashoffset var(--motion-slow) var(--ease-out),
+      stroke var(--motion-slow) var(--ease-out);
+  }
+  .scoreRing[data-tone='warn'] .scoreArc {
+    stroke: var(--status-warning);
+  }
+  .scoreRing[data-tone='bad'] .scoreArc {
+    stroke: var(--status-error);
+  }
+  .scoreCenter {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+  }
+  .scoreCenter strong {
+    font: var(--font-title-section);
+    color: var(--ink-1);
+    font-variant-numeric: tabular-nums;
+  }
+  .scoreBody {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .scoreStatus {
+    font: var(--font-title-card);
+    color: var(--ink-1);
+  }
+  .scoreMeta {
+    font: var(--font-text-meta);
+    color: var(--ink-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .heroMetricIcon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: var(--tile-lg);
+    height: var(--tile-lg);
+    border-radius: var(--radius-icon);
+    background: var(--state-idle-soft);
+    color: var(--state-idle);
+  }
+  .heroMetric[data-sev='high'] .heroMetricIcon {
+    background: var(--tone-danger-soft);
+    color: var(--status-error);
+  }
+  .heroMetric[data-sev='medium'] .heroMetricIcon {
+    background: var(--tone-warning-soft);
+    color: var(--status-warning);
+  }
+  .heroMetricBody {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-inline-end: var(--space-6);
+  }
+  .heroMetricLabel {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .heroMetricVal {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-1);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-1);
+  }
+  .heroMetricVal strong {
+    font: var(--font-number-metric);
+  }
+  .heroMetricVal small {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .heroMetric[data-sev='high'] .heroMetricVal strong {
+    color: var(--status-error);
+  }
+  .heroMetric[data-sev='medium'] .heroMetricVal strong {
+    color: var(--status-warning);
+  }
+  .heroMetric[data-sev='low'] .heroMetricVal strong {
+    color: var(--state-idle);
+  }
+  .heroMetricHint {
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-2);
+    z-index: 1;
+    display: inline-flex;
+  }
+
+  /* 按软件合并的问题折叠卡片（48px 渐变图标底座，饱满胶囊感） */
+  .checkupGroups {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  .issueCard {
+    position: relative;
+    overflow: hidden;
+    border: 1px solid var(--card-ring);
+    border-radius: var(--radius-card);
+    background: var(--card-bg);
+    box-shadow: var(--shadow-card);
+  }
+  .issueCardHead {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    width: 100%;
+    padding: var(--space-6);
+    text-align: left;
+    transition: background-color var(--motion-fast) var(--ease-out);
+  }
+  .issueCardHead:hover {
+    background: color-mix(in srgb, var(--paper-sunken) 42%, transparent);
+  }
+  .issueHeadBody {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .groupName {
+    font: var(--font-title-card);
+    color: var(--ink-1);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .issueHeadMeta {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .typeTag {
+    flex: none;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--paper-sunken) 70%, var(--card-bg));
+    color: var(--ink-3);
+    font: var(--text-meta-weight) var(--text-tiny) / var(--space-6) var(--font-family);
+  }
+  .groupCount {
+    font: var(--font-text-meta);
+    color: var(--ink-3);
+  }
+  .sevPill {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--space-6);
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-pill);
+    font: var(--text-control-weight) var(--text-meta-size) / 1 var(--font-family);
+    color: var(--state-idle);
+    background: var(--state-idle-soft);
+  }
+  .sevPill[data-sev='high'] {
+    color: var(--status-error);
+    background: var(--tone-danger-soft);
+  }
+  .sevPill[data-sev='medium'] {
+    color: var(--status-warning);
+    background: var(--tone-warning-soft);
   }
   .groupChevron {
     flex: none;
@@ -35,128 +280,64 @@
   .groupChevron[data-folded] {
     transform: rotate(-90deg);
   }
-  .groupName {
-    font: var(--font-text-control);
-    color: var(--ink-1);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  /* 顶部仪表盘：左半是可点卡片，重新检查按钮占右侧，与总览条同高。 */
-  .checkupDash {
+
+  .issueCardBody {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
+    flex-direction: column;
     gap: var(--space-3);
-    flex-wrap: wrap;
-    padding: var(--space-3);
-    border: 1px solid var(--line-subtle);
-    border-radius: var(--radius-card);
-    background: var(--card-bg);
-  }
-  .dashFacts {
-    display: flex;
-    align-items: center;
-    gap: var(--space-5);
-    flex-wrap: wrap;
-    min-width: 0;
-  }
-  .dashFacts > div {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-1);
-  }
-  .dashFacts span {
-    color: var(--ink-3);
-    font: var(--font-text-meta);
-  }
-  .dashFacts strong {
-    color: var(--ink-1);
-    font: var(--text-control-weight) var(--text-reading-size) / var(--text-control-line) var(--font-family);
-    font-variant-numeric: tabular-nums;
-  }
-  .dashFacts small {
-    color: var(--ink-3);
-    font: var(--font-text-meta);
-  }
-  .dashFacts .dashTime {
-    font: var(--font-text-control);
-  }
-  .checkupBand {
-    display: grid;
-    gap: var(--space-3);
-  }
-  .bandTitle {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    font: var(--font-text-control);
-    color: var(--ink-2);
-  }
-  .bandTitle span {
-    min-width: var(--control-inline);
-    padding-inline: var(--space-2);
-    border-radius: var(--radius-pill);
-    background: var(--paper-sunken);
-    color: var(--ink-3);
-    font: var(--font-text-meta);
-    text-align: center;
-  }
-  .cardHint {
-    color: var(--ink-3);
-    font: var(--font-text-meta);
-  }
-  .checkupItems {
     margin: 0;
-    padding: 0;
+    padding: 0 var(--space-6) var(--space-6);
     list-style: none;
   }
+  /* 展开的问题块：柔和同色沉底胶囊块，不用刺眼死白 */
   .checkRow {
     position: relative;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--space-3);
-    padding: var(--space-3);
-    border-top: 1px solid var(--line-subtle);
-    border-radius: var(--radius-control);
+    padding: var(--space-4);
+    border: 1px solid color-mix(in srgb, var(--line-subtle) 78%, transparent);
+    border-radius: var(--radius-card);
+    background: color-mix(in srgb, var(--paper-sunken) 52%, var(--card-bg));
     transition:
       background-color var(--motion-base) var(--ease-out),
       opacity 200ms var(--ease-out);
   }
-  .checkRow:hover {
-    background: var(--paper-sunken);
-  }
-  .checkRow[data-busy]::before {
-    content: '';
-    position: absolute;
-    inset: var(--space-2) auto var(--space-2) 0;
-    width: var(--space-1);
-    border-radius: var(--radius-pill);
-    background: var(--accent);
-  }
   .checkRow[data-done] {
     opacity: 0;
   }
-  .sevDot {
-    width: var(--dot);
-    height: var(--dot);
-    border-radius: var(--radius-pill);
-    background: var(--status-warning);
+  .sevIcon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: var(--tile);
+    height: var(--tile);
+    border-radius: var(--radius-icon);
+    background: var(--state-idle-soft);
+    color: var(--state-idle);
   }
-  .checkRow[data-severity='high'] .sevDot {
-    background: var(--status-error);
+  .checkRow[data-severity='high'] .sevIcon {
+    background: var(--tone-danger-soft);
+    color: var(--status-error);
   }
-  .checkRow[data-severity='low'] .sevDot {
-    background: var(--status-info);
+  .checkRow[data-severity='medium'] .sevIcon {
+    background: var(--tone-warning-soft);
+    color: var(--status-warning);
   }
   .checkText {
     display: grid;
     gap: var(--space-1);
     min-width: 0;
   }
-  .checkText strong {
-    font: var(--text-control-weight) var(--text-body-size) / var(--text-body-line) var(--font-family);
+  .checkTitleRow {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .checkTitleRow strong {
+    font: var(--font-text-control);
     color: var(--ink-1);
   }
   .checkImpact {
@@ -164,23 +345,82 @@
     font: var(--font-text-meta);
     overflow-wrap: anywhere;
   }
+  .checkMeter {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-top: var(--space-1);
+    max-width: 24rem;
+  }
+  .checkMeterTrack {
+    position: relative;
+    flex: 1 1 auto;
+    height: var(--space-2);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--line-subtle) 75%, transparent);
+    overflow: visible;
+  }
+  .checkMeterFill {
+    display: block;
+    height: 100%;
+    border-radius: var(--radius-pill);
+    background: var(--state-idle);
+  }
+  .checkRow[data-severity='high'] .checkMeterFill {
+    background: var(--status-error);
+  }
+  .checkRow[data-severity='medium'] .checkMeterFill {
+    background: var(--status-warning);
+  }
+  .checkMeterMark {
+    position: absolute;
+    inset-block: 0;
+    width: 2px;
+    background: var(--ink-2);
+  }
+  .checkMeterLegend {
+    flex: none;
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+    font-variant-numeric: tabular-nums;
+  }
   .checkActions {
     display: flex;
     align-items: center;
-    gap: var(--space-1);
+    gap: var(--space-2);
   }
+
   .checkupAllClear {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: var(--space-3);
-    padding: var(--space-4);
-    border: 1px solid var(--line-subtle);
+    padding: var(--space-6);
+    border: 1px solid color-mix(in srgb, var(--status-success) 30%, transparent);
     border-radius: var(--radius-card);
-    background: var(--card-bg);
-    color: var(--ink-2);
+    background: var(--tone-success-soft);
+    color: var(--status-success);
+    font: var(--font-title-card);
   }
-  @container (width < 560px) {
+  .allClearIcon {
+    display: grid;
+    place-items: center;
+    width: var(--tile);
+    height: var(--tile);
+    border-radius: var(--radius-pill);
+    background: var(--status-success);
+    color: var(--color-onAccent);
+    flex: none;
+  }
+
+  @container workspace (width < 960px) {
+    .checkupOverview {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @container workspace (width < 520px) {
+    .checkupOverview {
+      grid-template-columns: minmax(0, 1fr);
+    }
     .checkRow {
       grid-template-columns: auto minmax(0, 1fr);
     }

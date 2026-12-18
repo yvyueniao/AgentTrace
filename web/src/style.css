@@ -42,6 +42,7 @@
     --sidebar-bg: color-mix(in srgb, var(--skin-tone) var(--sidebar-weight), var(--color-surface));
     --header-bg: color-mix(in srgb, var(--skin-tone) var(--header-weight), var(--color-surface));
     --card-bg: color-mix(in srgb, var(--skin-tone) var(--card-weight), var(--color-surface));
+    --float-bg: color-mix(in srgb, var(--color-surface-elevated) 82%, var(--card-bg));
     --muted: var(--color-text-secondary);
     --soft: var(--color-surface-subtle);
     --line: var(--color-divider);
@@ -55,6 +56,7 @@
       --sidebar-bg: var(--color-surface);
       --header-bg: var(--color-surface);
       --card-bg: var(--color-surface);
+      --float-bg: var(--color-surface-elevated);
     }
     body:before,
     .liveCanvas:before {
@@ -325,9 +327,9 @@
   .bar,
   .card {
     background: var(--card-bg);
-    box-shadow: var(--shadow);
+    box-shadow: var(--shadow-card);
     border-radius: var(--radius-md);
-    border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+    border: 1px solid var(--card-ring);
   }
   .bar {
     margin: var(--space-4) var(--edge) 0;
@@ -546,7 +548,7 @@
   .ant-pagination {
     margin-top: var(--space-4);
   }
-  dl > div {
+  dl:not(.occupancyList, .logModalMeta, .atPopFacts) > div {
     display: grid;
     gap: var(--space-3);
     grid-template-columns: 5rem 1fr;
@@ -839,6 +841,20 @@
   }
   .ant-modal .ant-modal-header {
     padding-inline-end: var(--control);
+    background: var(--float-bg);
+  }
+  .ant-modal .ant-modal-content {
+    background: var(--float-bg);
+    border: 1px solid var(--card-ring);
+  }
+  .ant-drawer .ant-drawer-content,
+  .ant-drawer .ant-drawer-header {
+    background: var(--float-bg);
+  }
+  .ant-select-dropdown,
+  .ant-dropdown .ant-dropdown-menu {
+    background: var(--float-bg);
+    border: 1px solid var(--card-ring);
   }
   @media (pointer: coarse) {
     .auto,

@@ -2,6 +2,7 @@
 // exercises every core capability against real processes and files, then cleans up.
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import http from 'node:http'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -164,6 +165,8 @@ async function waitFor(check, timeoutMs = 15000, stepMs = 400) {
 async function run() {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'agenttrace-selftest-'))
   const desktop = path.join(root, 'desktop')
+  const fakeHome = path.join(root, 'fake-home')
+  fs.mkdirSync(path.join(fakeHome, '.trae-cn'), { recursive: true })
   const port = await freePort()
   const workerPort = await freePort()
   const externalPort = await freePort()
@@ -173,7 +176,7 @@ async function run() {
   console.log(`守护进程端口：${port}（默认 4399，自测用独立端口避免冲突）`)
 
   daemon = spawn(process.execPath, [SERVER_PATH], {
-    env: { ...process.env, AGENTTRACE_ROOT: root, AGENTTRACE_PORT: String(port), AGENTTRACE_DESKTOP_DIR: desktop },
+    env: { ...process.env, AGENTTRACE_ROOT: root, AGENTTRACE_PORT: String(port), AGENTTRACE_DESKTOP_DIR: desktop, AGENTTRACE_SKILL_HOME: fakeHome },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   })
@@ -334,6 +337,9 @@ async function run() {
       page2.entries.every((entry) => !page1.entries.some((first) => first.id === entry.id)),
     `第 1 页=${page1.entries.length} 第 2 页=${page2.entries.length} total=${page2.total}`,
   )
+  const pastLogs = await must('GET', `/api/system/logs?since=${encodeURIComponent(new Date(Date.now() - 3600 * 1000).toISOString())}&limit=50`)
+  const futureLogs = await must('GET', `/api/system/logs?since=${encodeURIComponent(new Date(Date.now() + 3600 * 1000).toISOString())}&limit=50`)
+  record('系统日志：since 时间范围筛选生效', pastLogs.total > 0 && futureLogs.total === 0, `past=${pastLogs.total} future=${futureLogs.total}`)
 
   const pickParamNoApp = await api('POST', '/api/fs/pick-dir', { key: 'param' })
   record(
@@ -561,6 +567,13 @@ async function run() {
   const dirUpdate = await must('PUT', '/api/config', { appsDir: 'apps2' })
   const movedList = await must('GET', '/api/apps')
   record('PUT /api/config 可切换托管目录并热更新', dirUpdate.config.appsDir.endsWith('apps2') && movedList.length === 0, `appsDir=${dirUpdate.config.appsDir}`)
+  const backupsUpdate = await must('PUT', '/api/config', { backupsDir: 'backups2' })
+  const badBackups = await api('PUT', '/api/config', { backupsDir: path.parse(root).root })
+  record(
+    'PUT /api/config 可更新备份目录并拒绝磁盘根目录',
+    backupsUpdate.config.backupsDir.endsWith('backups2') && badBackups.status === 400,
+    `backupsDir=${backupsUpdate.config.backupsDir}`,
+  )
 
   const slots = await must('GET', '/api/extensions')
   record('四个扩展槽全部接通', slots.slots.every((slot) => slot.ready === true), JSON.stringify(slots.slots))
@@ -585,16 +598,37 @@ async function run() {
   const launcherCreate = await api('POST', '/api/desktop/shortcut')
   record('POST /api/desktop/shortcut 非 Windows 上返回明确提示而不是崩溃', process.platform === 'win32' ? launcherCreate.ok : launcherCreate.status === 501 && launcherCreate.error?.code === 'SHORTCUT_WINDOWS_ONLY', `${launcherCreate.status} ${launcherCreate.error?.code ?? ''}`)
 
+  // ---- skill auto-install (isolated fake-home, never touches real user home) ----
+  const skillBefore = await must('GET', '/api/skill/status')
+  const traeTarget = skillBefore.targets.find((item) => item.id === 'trae-cn')
+  record('GET /api/skill/status 探测出隔离目录内的 TRAE 配置目录', Boolean(traeTarget?.detected) && traeTarget?.installed === false, traeTarget?.targetFile ?? '')
+  const skillMcpBlocked = await api('POST', '/api/skill/install', {}, { 'X-AgentTrace-Actor': 'mcp' })
+  record('POST /api/skill/install 拒绝 AI 越权代装', skillMcpBlocked.status === 403 && skillMcpBlocked.error?.code === 'SKILL_INSTALL_USER_ONLY', `${skillMcpBlocked.status} ${skillMcpBlocked.error?.code}`)
+  const skillBadTarget = await api('POST', '/api/skill/install', { targets: ['unknown-tool'] })
+  record('POST /api/skill/install 拒绝白名单外目标', skillBadTarget.status === 400 && skillBadTarget.error?.code === 'INVALID_SKILL_TARGET', `${skillBadTarget.status} ${skillBadTarget.error?.code}`)
+  const skillInstalled = await must('POST', '/api/skill/install', {})
+  const skillAfter = await must('GET', '/api/skill/status')
+  const traeAfter = skillAfter.targets.find((item) => item.id === 'trae-cn')
+  record(
+    'POST /api/skill/install 一键写入 SKILL.md 并更新为最新状态',
+    skillInstalled.installed.some((item) => item.id === 'trae-cn') && Boolean(traeAfter?.installed && traeAfter?.upToDate),
+    traeAfter?.targetFile ?? '',
+  )
+
   // ---- launch helpers: real loopback socket, no browser ----
   const { isLoopbackUrl, waitForUrl } = await import('./core/launch.mjs')
   record('只允许打开本机回环地址', isLoopbackUrl('http://127.0.0.1:4399/#/apps') && !isLoopbackUrl('http://192.168.1.8/') && !isLoopbackUrl('https://example.com/') && !isLoopbackUrl('http://127.0.0.1.evil.com/'), '')
   const latePort = await freePort()
-  const late = net.createServer()
+  const late = http.createServer((req, res) => {
+    res.writeHead(200)
+    res.end('ok')
+  })
   let lateAnswered = false
   setTimeout(() => late.listen(latePort, '127.0.0.1'), 700)
   const ready = await waitForUrl(`http://127.0.0.1:${latePort}/`, { intervalMs: 100, timeoutMs: 5000 })
   lateAnswered = ready
   record('端口就绪后轮询才返回成功', lateAnswered === true, `port=${latePort}`)
+  late.closeAllConnections?.()
   await new Promise((resolve) => late.close(resolve))
   const never = await waitForUrl(`http://127.0.0.1:${await freePort()}/`, { intervalMs: 100, timeoutMs: 600 })
   record('端口迟迟未就绪时按时超时', never === false, '')

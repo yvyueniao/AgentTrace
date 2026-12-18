@@ -2,12 +2,12 @@
   .atPop {
     position: fixed;
     z-index: 1300;
-    width: 17rem;
+    width: 17.5rem;
     max-width: calc(100vw - 2 * var(--space-2));
-    padding: var(--space-3);
-    border: 1px solid var(--line-strong);
+    padding: var(--space-4);
+    border: 1px solid var(--card-ring);
     border-radius: var(--radius-card);
-    background: var(--paper-raised);
+    background: var(--float-bg);
     box-shadow: var(--shadow-popover);
     font: var(--font-text-meta);
     color: var(--ink-2);
@@ -24,10 +24,10 @@
   }
   .atPopBody {
     display: grid;
-    gap: var(--space-1);
+    gap: var(--space-2);
   }
   .atPopBody strong {
-    font: var(--text-control-weight) var(--text-meta-size) / var(--text-meta-line) var(--font-family);
+    font: var(--font-text-control);
     color: var(--ink-1);
   }
   .atPopBody p,
@@ -49,8 +49,15 @@
     margin-inline-end: var(--space-2);
     color: var(--ink-3);
   }
+  .atPopBody ul:has(> li:only-child) li::before {
+    display: none;
+  }
   .atPopAction {
     margin-top: var(--space-2);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--line-subtle);
+    display: flex;
+    justify-content: flex-end;
   }
   .atPopFacts {
     display: grid;
@@ -121,23 +128,54 @@
     display: grid;
     gap: var(--space-1);
     margin: 0;
-    font-size: var(--text-tiny);
+    font: var(--font-text-meta);
   }
   .occupancyList > div {
     display: flex;
+    align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--paper-sunken) 48%, transparent);
+  }
+  .occupancyList dt {
+    color: var(--ink-2);
   }
   .occupancyList dd {
     display: flex;
+    align-items: center;
     gap: var(--space-2);
     margin: 0;
+    color: var(--ink-1);
+    font-weight: var(--text-control-weight);
     font-variant-numeric: tabular-nums;
   }
   .occupancyList em {
-    margin-inline-start: var(--space-2);
+    min-width: 2.5rem;
+    text-align: right;
+    margin-inline-start: var(--space-1);
     color: var(--ink-3);
     font-style: normal;
+    font-weight: var(--text-meta-weight);
+  }
+  .occupancyLabel {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .occupancyDot {
+    flex: none;
+    width: var(--dot);
+    height: var(--dot);
+    border-radius: var(--radius-pill);
+    background: var(--usage-program);
+  }
+  .occupancyDot[data-seg='data'] {
+    background: var(--usage-data);
+  }
+  .occupancyDot[data-seg='logs'] {
+    background: var(--usage-logs);
   }
   .atRowError {
     display: inline-flex;

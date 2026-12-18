@@ -230,6 +230,7 @@ export type SystemLogQuery = {
   category?: LogCategory | ''
   appId?: string
   status?: LogStatus | LogStatus[] | ''
+  since?: string
   limit?: number
   offset?: number
 }
@@ -258,7 +259,7 @@ export type AppParam = {
 }
 export type AppParamsPayload = { id: string; params: AppParam[]; secrets: Record<string, boolean> }
 export type LaunchPreview = { command: string; args: string[]; program: string; cwd: string }
-export type PickDirKey = 'appsDir' | 'desktopDir' | 'param'
+export type PickDirKey = 'appsDir' | 'desktopDir' | 'backupsDir' | 'param'
 export type PickDirTarget = { appId: string; paramKey: string; initialDir?: string }
 export type McpConfig = {
   config: { mcpServers: { agenttrace: { command: string; args: string[]; env: Record<string, string> } } }
@@ -285,13 +286,27 @@ export type DaemonConfig = {
   diskBytesWarn: number
   corsOrigins: string[]
 }
-export type ConfigPatch = { appsDir?: string; desktopDir?: string; migrate?: boolean }
+export type ConfigPatch = { appsDir?: string; desktopDir?: string; backupsDir?: string; migrate?: boolean }
 export type ConfigUpdateResult = { config: DaemonConfig; migrated: string[]; previousAppsDir: string }
 // 目录只能用白名单 key 指代，接口不接收任意路径字符串。
 export type DirKey = 'appsDir' | 'desktopDir' | 'root' | 'backupsDir' | 'skill'
 export type OpenDirTarget = { key: DirKey } | { key: 'app'; appId: string }
 export type PickDirResult = { ok: true; path: string } | { ok: false; message: string }
 export type LauncherShortcut = { file: string; exists: boolean }
+export type SkillTargetStatus = {
+  id: string
+  label: string
+  detected: boolean
+  installed: boolean
+  upToDate: boolean
+  targetFile: string
+}
+export type SkillStatus = { sourceFile: string; targets: SkillTargetStatus[] }
+export type SkillInstallResult = {
+  sourceFile: string
+  installed: { id: string; label: string; targetFile: string; updated: boolean }[]
+  targets: SkillTargetStatus[]
+}
 export type Health = {
   service: string
   version: string
@@ -348,4 +363,6 @@ export interface AgentTraceRepository {
   openDirectory?(target: OpenDirTarget): Promise<{ opened: boolean; path: string }>
   launcherShortcut?(): Promise<LauncherShortcut>
   createLauncherShortcut?(): Promise<{ file: string }>
+  skillStatus?(signal?: AbortSignal): Promise<SkillStatus>
+  installSkill?(targets?: string[]): Promise<SkillInstallResult>
 }

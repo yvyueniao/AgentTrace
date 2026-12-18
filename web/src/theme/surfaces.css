@@ -18,7 +18,11 @@
   --status-neutral-bg: #f1f5f9;
   --status-error: #be123c;
   --status-error-bg: #fff1f2;
-  --shadow-card-ink: rgba(15, 23, 42, 0.045);
+  --state-idle: #5f5b8c;
+  --ai-tone: #4c46c9;
+  --danger: #b4233c;
+  --highlight: rgba(255, 255, 255, 0.72);
+  --shadow-card-ink: rgba(15, 23, 42, 0.055);
   --shadow-sidebar-ink: rgba(28, 44, 82, 0.06);
   --shadow-drag-ink: #0f172a24;
   --shadow-popup-ink: rgb(0 0 0 / 18%);
@@ -40,6 +44,11 @@
     --status-neutral-bg: #334155;
     --status-error: #fda4af;
     --status-error-bg: #881337;
+    --state-idle: #a7a6c8;
+    --ai-tone: #a5a0ff;
+    --danger: #f0718b;
+    --highlight: rgba(255, 255, 255, 0.06);
+    --shadow-card-ink: rgba(2, 6, 23, 0.28);
   }
   /* AgentTrace 语义层：全部由上面的 astra token 派生，深浅两套自动跟随，不引入新色值。 */
   --ink-1: var(--color-text);
@@ -57,15 +66,50 @@
   --tone-success-soft: color-mix(in srgb, var(--status-success) 14%, transparent);
   --tone-warning-soft: color-mix(in srgb, var(--status-warning) 14%, transparent);
   --tone-danger-soft: color-mix(in srgb, var(--status-error) 14%, transparent);
-  /* 四类软件形态的图标语义色：网页工具 / 静态网页 / 小脚本 / 便携软件。 */
-  --type-web: var(--accent);
-  --type-web-soft: color-mix(in srgb, var(--accent) 14%, transparent);
-  --type-static: var(--status-success);
-  --type-static-soft: color-mix(in srgb, var(--status-success) 14%, transparent);
-  --type-script: var(--status-warning);
-  --type-script-soft: color-mix(in srgb, var(--status-warning) 16%, transparent);
+  /* 四类软件形态的图标语义色：网页工具 / 静态网页 / 小脚本 / 便携软件，与交互主色彻底解耦。 */
+  --type-web: var(--tile-blue);
+  --type-web-soft: color-mix(in srgb, var(--tile-blue) 14%, transparent);
+  --type-web-grad: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--type-web) 24%, var(--paper)),
+    color-mix(in srgb, var(--type-web) 8%, var(--paper))
+  );
+  --type-web-ring: color-mix(in srgb, var(--type-web) 30%, transparent);
+  --type-static: var(--tile-teal);
+  --type-static-soft: color-mix(in srgb, var(--tile-teal) 14%, transparent);
+  --type-static-grad: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--type-static) 24%, var(--paper)),
+    color-mix(in srgb, var(--type-static) 8%, var(--paper))
+  );
+  --type-static-ring: color-mix(in srgb, var(--type-static) 30%, transparent);
+  --type-script: var(--tile-orange);
+  --type-script-soft: color-mix(in srgb, var(--tile-orange) 16%, transparent);
+  --type-script-grad: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--type-script) 24%, var(--paper)),
+    color-mix(in srgb, var(--type-script) 8%, var(--paper))
+  );
+  --type-script-ring: color-mix(in srgb, var(--type-script) 30%, transparent);
   --type-portable: var(--tile-purple);
   --type-portable-soft: color-mix(in srgb, var(--tile-purple) 14%, transparent);
+  --type-portable-grad: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--type-portable) 24%, var(--paper)),
+    color-mix(in srgb, var(--type-portable) 8%, var(--paper))
+  );
+  --type-portable-ring: color-mix(in srgb, var(--type-portable) 30%, transparent);
+  /* 空间构成三色：程序蓝 / 数据青绿 / 日志橙 */
+  --usage-program: var(--tile-blue);
+  --usage-data: var(--tile-teal);
+  --usage-logs: var(--tile-orange);
+  /* 独立业务语义派生：久未使用 / AI 审批 / 危险操作 */
+  --state-idle-soft: color-mix(in srgb, var(--state-idle) 14%, transparent);
+  --ai-tone-soft: color-mix(in srgb, var(--ai-tone) 12%, transparent);
+  --ai-tone-line: color-mix(in srgb, var(--ai-tone) 30%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 12%, transparent);
+  --danger-line: color-mix(in srgb, var(--danger) 34%, transparent);
+  --danger-ink: color-mix(in srgb, var(--danger) 86%, var(--color-text));
   /* 选中态：浅色也用 18%，与描边同时成立。 */
   --accent-soft-strong: color-mix(in srgb, var(--accent) 18%, transparent);
   /* 3D 视角选中高亮，两套皮肤同值。 */
@@ -76,6 +120,13 @@
   /* 3D 头顶浮标：反相底色与文字，不写裸色。 */
   --inverse-bg: color-mix(in srgb, var(--ink-1) 86%, transparent);
   --inverse-fg: var(--paper);
+  --card-ring: color-mix(in srgb, var(--color-border) 78%, transparent);
+  --shadow-card: inset 0 1px 0 var(--highlight), 0 1px 2px var(--shadow-card-ink), 0 4px 12px var(--shadow-card-ink);
+  --shadow-card-hover:
+    inset 0 1px 0 var(--highlight), 0 2px 4px var(--shadow-card-ink), 0 8px 16px var(--shadow-popup-ink);
+  --shadow-card-pressed: inset 0 1px 2px var(--shadow-card-ink);
+  --shadow-card-selected:
+    inset 0 1px 0 var(--highlight), 0 0 0 2px var(--accent-line), 0 1px 2px var(--shadow-card-ink);
   --shadow-control: 0 1px 2px var(--shadow-card-ink);
   --shadow-hover: 0 6px 18px var(--shadow-card-ink);
   --shadow-popover: 0 12px 32px var(--shadow-popup-ink), 0 1px 2px var(--shadow-card-ink);
@@ -85,6 +136,8 @@
   --control-compact: 2.125rem;
   --control-inline: 1.875rem;
   --tile: 2rem;
+  --tile-lg: 2.5rem;
+  --tile-xl: 3rem;
   --tile-small: 1.375rem;
   --bar-thin: 0.25rem;
   --dot: 0.375rem;
@@ -97,10 +150,16 @@
   --motion-fast: 130ms;
   --motion-base: 180ms;
   --motion-slow: 240ms;
+  --motion-breathe: 2400ms;
   --ease-out: cubic-bezier(0.2, 0.6, 0.2, 1);
   &[data-dark='true'] {
     /* 深色下黑色阴影几乎不可见，层级改由更实的描边与底色表达。 */
     --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
+    --card-ring: color-mix(in srgb, var(--line-strong) 55%, transparent);
+    --shadow-card: inset 0 1px 0 var(--highlight), 0 1px 2px var(--shadow-card-ink);
+    --shadow-card-hover: inset 0 1px 0 var(--highlight), 0 2px 6px var(--shadow-card-ink);
+    --shadow-card-pressed: inset 0 1px 2px var(--shadow-card-ink);
+    --shadow-card-selected: 0 0 0 2px var(--accent-line);
     --shadow-control: 0 1px 2px var(--shadow-card-ink);
     --shadow-hover: 0 6px 18px var(--shadow-popup-ink);
     --shadow-popover: 0 12px 32px var(--shadow-popup-ink);

@@ -803,10 +803,12 @@ export function createDemoRepository(): AgentTraceRepository {
           .map((item) => item.trim())
           .filter(Boolean),
       )
+      const sinceMs = filters.since ? Date.parse(filters.since) : NaN
       const rows = ledger.filter((entry) => {
         if (filters.category && entry.category !== filters.category) return false
         if (filters.appId && entry.appId !== filters.appId) return false
         if (statuses.size > 0 && !statuses.has(entry.status)) return false
+        if (Number.isFinite(sinceMs) && Date.parse(entry.at) < sinceMs) return false
         return true
       })
       const limit = Math.min(Math.max(filters.limit ?? 100, 1), 1000)
@@ -837,43 +839,62 @@ export function createDemoRepository(): AgentTraceRepository {
       }) satisfies McpConfig,
     config: async () => ({ ...config }),
     updateConfig: async (patch: ConfigPatch) => {
-      if (patch.appsDir === undefined) throw new ApiError('EMPTY_CONFIG_PATCH', '没有可更新的配置项', 400)
-      const next = patch.appsDir.trim()
-      if (next === '') throw new ApiError('INVALID_CONFIG_VALUE', 'appsDir 的取值非法', 400)
+      if (patch.appsDir === undefined && patch.desktopDir === undefined && patch.backupsDir === undefined) {
+        throw new ApiError('EMPTY_CONFIG_PATCH', '没有可更新的配置项', 400)
+      }
       const previous = config.appsDir
-      if (next !== previous) {
-        if (/^[A-Za-z]:\\?$/.test(next) || next === '/') {
-          throw new ApiError('INVALID_CONFIG_VALUE', 'appsDir 不能是磁盘根目录', 400)
+      let migratedApps: string[] = []
+      if (patch.appsDir !== undefined) {
+        const next = patch.appsDir.trim()
+        if (next === '') throw new ApiError('INVALID_CONFIG_VALUE', 'appsDir 的取值非法', 400)
+        if (next !== previous) {
+          if (/^[A-Za-z]:\\?$/.test(next) || next === '/') {
+            throw new ApiError('INVALID_CONFIG_VALUE', 'appsDir 不能是磁盘根目录', 400)
+          }
+          if (next.startsWith(previous) || previous.startsWith(next)) {
+            throw new ApiError('APPS_DIR_NESTED', '新的托管目录不能与当前目录互相嵌套', 400)
+          }
+          if (active().some((app) => app.status === 'running')) {
+            throw new ApiError('APPS_DIR_BUSY', '有应用正在运行，请先全部停止再迁移托管目录', 409)
+          }
+          const existing = active()
+          if (existing.length > 0 && patch.migrate !== true) {
+            throw new ApiError(
+              'APPS_DIR_NOT_EMPTY',
+              `当前托管目录内已有 ${existing.length} 个应用，迁移请传 migrate: true`,
+              409,
+              { apps: existing.map((app) => app.id) },
+            )
+          }
+          for (const app of existing) app.cage = next + '\\' + app.id
+          config = { ...config, appsDir: next }
+          if (patch.migrate === true) migratedApps = existing.map((app) => app.id)
         }
-        if (next.startsWith(previous) || previous.startsWith(next)) {
-          throw new ApiError('APPS_DIR_NESTED', '新的托管目录不能与当前目录互相嵌套', 400)
+      }
+      if (patch.desktopDir !== undefined) {
+        const nextDesktop = patch.desktopDir.trim()
+        if (nextDesktop === '') throw new ApiError('INVALID_CONFIG_VALUE', 'desktopDir 的取值非法', 400)
+        config = { ...config, desktopDir: nextDesktop }
+      }
+      if (patch.backupsDir !== undefined) {
+        const nextBackups = patch.backupsDir.trim()
+        if (nextBackups === '') throw new ApiError('INVALID_CONFIG_VALUE', 'backupsDir 的取值非法', 400)
+        if (/^[A-Za-z]:\\?$/.test(nextBackups) || nextBackups === '/') {
+          throw new ApiError('INVALID_CONFIG_VALUE', 'backupsDir 不能是磁盘根目录', 400)
         }
-        if (active().some((app) => app.status === 'running')) {
-          throw new ApiError('APPS_DIR_BUSY', '有应用正在运行，请先全部停止再迁移托管目录', 409)
-        }
-        const existing = active()
-        if (existing.length > 0 && patch.migrate !== true) {
-          throw new ApiError(
-            'APPS_DIR_NOT_EMPTY',
-            `当前托管目录内已有 ${existing.length} 个应用，迁移请传 migrate: true`,
-            409,
-            { apps: existing.map((app) => app.id) },
-          )
-        }
-        for (const app of existing) app.cage = next + '\\' + app.id
-        config = { ...config, appsDir: next }
+        config = { ...config, backupsDir: nextBackups }
       }
       append({
         category: 'system',
         action: 'config.update',
         status: 'ok',
         actor: 'user',
-        summary: `托管目录更新为 ${config.appsDir}`,
-        detail: { appsDir: config.appsDir, migrate: patch.migrate === true },
+        summary: '已更新目录与存储设置',
+        detail: { appsDir: config.appsDir, desktopDir: config.desktopDir, backupsDir: config.backupsDir },
       })
       return {
         config: { ...config },
-        migrated: patch.migrate === true ? active().map((app) => app.id) : [],
+        migrated: migratedApps,
         previousAppsDir: previous,
       } satisfies ConfigUpdateResult
     },

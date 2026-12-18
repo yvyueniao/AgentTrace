@@ -26,6 +26,8 @@ import type {
   PolicyMode,
   RunResult,
   ShortcutResult,
+  SkillInstallResult,
+  SkillStatus,
   StartResult,
   StopResult,
   SystemLogPage,
@@ -95,6 +97,7 @@ export function createLocalRepository(baseUrl = DEFAULT_API_BASE): AgentTraceRep
             category: filters.category,
             appId: filters.appId,
             status: Array.isArray(filters.status) ? filters.status.join(',') : filters.status,
+            since: filters.since,
             limit: filters.limit,
             offset: filters.offset,
           }),
@@ -109,6 +112,9 @@ export function createLocalRepository(baseUrl = DEFAULT_API_BASE): AgentTraceRep
       call<{ opened: boolean; path: string }>('/api/fs/open-dir', { method: 'POST', body: target }),
     launcherShortcut: () => call<LauncherShortcut>('/api/desktop/shortcut'),
     createLauncherShortcut: () => call<{ file: string }>('/api/desktop/shortcut', { method: 'POST', body: {} }),
+    skillStatus: (signal) => call<SkillStatus>('/api/skill/status', { signal }),
+    installSkill: (targets) =>
+      call<SkillInstallResult>('/api/skill/install', { method: 'POST', body: targets ? { targets } : {} }),
     subscribe(listener) {
       const source = new EventSource(baseUrl + '/api/events')
       const handlers = EVENT_TYPES.map((type) => {

@@ -48,26 +48,34 @@ $procs = @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProces
 `
 
 let inflightFull = null
+let inflightFullAt = 0
 let inflightLight = null
+let inflightLightAt = 0
 let lastScan = null
 
 // Concurrent callers share one scan, so a busy UI or sampler can never pile up PowerShell processes.
-export async function scanSystem({ maxAgeMs = 0, full = true } = {}) {
-  if (maxAgeMs > 0 && lastScan && Date.now() - lastScan.at <= maxAgeMs) return lastScan
+export async function scanSystem({ maxAgeMs = 0, full = true, freshAfter = 0 } = {}) {
+  if (maxAgeMs > 0 && lastScan && Date.now() - lastScan.at <= maxAgeMs && lastScan.at >= freshAfter) {
+    return lastScan
+  }
   if (full) {
-    if (!inflightFull) {
-      inflightFull = doScan(true).finally(() => {
-        inflightFull = null
-      })
-    }
+    if (inflightFull && inflightFullAt >= freshAfter) return inflightFull
+    if (freshAfter > 0 && inflightFull) return doScan(true)
+    inflightFullAt = Date.now()
+    inflightFull = doScan(true).finally(() => {
+      inflightFull = null
+      inflightFullAt = 0
+    })
     return inflightFull
   }
-  if (inflightFull) return inflightFull
-  if (!inflightLight) {
-    inflightLight = doScan(false).finally(() => {
-      inflightLight = null
-    })
-  }
+  if (inflightFull && inflightFullAt >= freshAfter) return inflightFull
+  if (inflightLight && inflightLightAt >= freshAfter) return inflightLight
+  if (freshAfter > 0 && inflightLight) return doScan(false)
+  inflightLightAt = Date.now()
+  inflightLight = doScan(false).finally(() => {
+    inflightLight = null
+    inflightLightAt = 0
+  })
   return inflightLight
 }
 
@@ -123,7 +131,9 @@ async function doScan(full) {
   scan.at = scanStartedAt
   scan.full = withConnections
   scan.connectionsAt = connectionsAt
-  lastScan = scan
+  if (!lastScan || scan.at >= lastScan.at) {
+    lastScan = scan
+  }
   return scan
 }
 

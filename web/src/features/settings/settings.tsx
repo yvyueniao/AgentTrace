@@ -1,8 +1,6 @@
 import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react'
 import { useOutletContext, useSearchParams } from 'react-router'
 import { Button, Modal, Switch } from '../../components/primitives/ui'
-import { PillSelect } from '../../components/patterns/kit'
-import { pageSizes } from '../../components/patterns/list-query'
 import { Activity, Check, FolderKanban, Layers3, RotateCcw, Users } from 'lucide-react'
 import { navigationTheme as tokens } from '../../theme/navigation.generated'
 import { background, densities, initial, modes, useMedia } from '../../theme/appearance'
@@ -15,8 +13,8 @@ import './settings.css'
 const TABS: { key: SettingsTab; title: string; to: string }[] = [
   { key: 'appearance', title: '外观', to: '/settings?tab=appearance' },
   { key: 'ai', title: 'AI 权限', to: '/settings?tab=ai' },
-  { key: 'storage', title: '目录与存储', to: '/settings?tab=storage' },
-  { key: 'mcp', title: 'MCP 接入', to: '/settings?tab=mcp' },
+  { key: 'storage', title: '文件与存储', to: '/settings?tab=storage' },
+  { key: 'mcp', title: '连接 AI 助手', to: '/settings?tab=mcp' },
 ]
 
 function Group({
@@ -86,7 +84,8 @@ function Preview({ state }: { state: PreferencesState }) {
         </div>
       </div>
       <p>
-        {skin.name} · {p.skin === 'default' ? 0 : p.strength}% · {accent.name} · {index ? '深色' : '浅色'} · {p.density}
+        {skin.name} · 背景 {p.skin === 'default' ? 0 : p.strength}% · 卡片 {p.skin === 'default' ? 0 : p.cardStrength}%
+        · {accent.name} · {index ? '深色' : '浅色'} · {p.density}
       </p>
     </figure>
   )
@@ -99,13 +98,11 @@ export function SettingsPage() {
   const [confirmReset, askReset] = useState(false)
   const narrow = useMedia('(max-width: 479px)')
   const layoutRef = useRef<HTMLDivElement>(null)
-  const generalRef = useRef<HTMLElement>(null)
   const section = params.get('section')
   const tab: SettingsTab = TABS.find((item) => item.key === params.get('tab'))?.key ?? 'appearance'
   useEffect(() => {
     if (tab !== 'appearance') return
     if (section === 'layout') layoutRef.current?.scrollIntoView({ block: 'start' })
-    if (section === 'general') generalRef.current?.scrollIntoView({ block: 'start' })
   }, [section, tab])
   const neutral = p.skin === 'default'
   function option(field: 'mode' | 'skin' | 'density' | 'accent', id: string, name: string, children?: ReactNode) {
@@ -144,6 +141,7 @@ export function SettingsPage() {
                   change({
                     skin: initial.skin,
                     strength: initial.strength,
+                    cardStrength: initial.cardStrength,
                     accent: initial.accent,
                     mode: initial.mode,
                   })
@@ -177,10 +175,23 @@ export function SettingsPage() {
                     type="range"
                     min="0"
                     max="100"
-                    step="25"
+                    step="1"
                     disabled={neutral}
                     value={neutral ? 0 : p.strength}
                     onChange={(e) => change({ strength: +e.target.value })}
+                  />
+                </label>
+                <label className="strength">
+                  卡片背景强度 <output>{neutral ? 0 : p.cardStrength}%</output>
+                  <input
+                    aria-label="卡片背景强度"
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    disabled={neutral}
+                    value={neutral ? 0 : p.cardStrength}
+                    onChange={(e) => change({ cardStrength: +e.target.value })}
                   />
                 </label>
                 <fieldset>
@@ -272,53 +283,6 @@ export function SettingsPage() {
                   </div>
                 ))}
               </Group>
-              <Group
-                ref={generalRef}
-                title="通用偏好"
-                reset={() => change({ startup: initial.startup, pageSize: initial.pageSize })}
-              >
-                <div className="foldChoice generalChoice">
-                  <div>
-                    <label htmlFor="startup">启动时打开</label>
-                    <p id="startupHint">
-                      {p.startup === 'last'
-                        ? '只记住业务页面，不保留筛选条件和详情。'
-                        : '从工作台首页进入时生效，已有链接直接打开对应页面。'}
-                    </p>
-                  </div>
-                  <PillSelect
-                    id="startup"
-                    ariaLabel="启动时打开"
-                    aria-describedby="startupHint"
-                    value={p.startup}
-                    onChange={(startup) => change({ startup })}
-                    options={[
-                      { value: 'default', label: '系统默认首页' },
-                      { value: 'last', label: '上次访问的页面' },
-                    ]}
-                    groups={[
-                      {
-                        label: '指定页面',
-                        options: state.startPages.map((page) => ({ value: page.path, label: page.title })),
-                      },
-                    ]}
-                  />
-                </div>
-                <div className="foldChoice generalChoice">
-                  <div>
-                    <label htmlFor="pageSize">默认分页条数</label>
-                    <p id="pageSizeHint">在列表中临时调整条数，不会改变此设置。</p>
-                  </div>
-                  <PillSelect
-                    id="pageSize"
-                    ariaLabel="默认分页条数"
-                    aria-describedby="pageSizeHint"
-                    value={String(p.pageSize)}
-                    onChange={(pageSize) => change({ pageSize: Number(pageSize) })}
-                    options={pageSizes.map((value) => ({ value: String(value), label: value + ' 条/页' }))}
-                  />
-                </div>
-              </Group>
             </div>
             <Preview state={state} />
           </div>
@@ -346,7 +310,7 @@ export function SettingsPage() {
           askReset(false)
         }}
       >
-        <p>主题、布局、视觉效果和通用偏好将恢复默认值。表格列设置和图表偏好会保留。</p>
+        <p>主题、布局和视觉效果将恢复默认值。表格列设置和图表偏好会保留。</p>
       </Modal>
     </div>
   )

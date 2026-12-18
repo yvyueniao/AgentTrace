@@ -37,10 +37,11 @@ export class SystemLog {
   }
 
   // Newest first. Only the tail of the file is read so a long history cannot stall the UI.
-  // status 支持逗号分隔多值（例如 denied,failed），offset 用于真分页。
-  query({ category, appId, status, limit = 100, offset = 0 } = {}) {
+  // status 支持逗号分隔多值（例如 denied,failed），since 支持 ISO 时间起算，offset 用于真分页。
+  query({ category, appId, status, since, limit = 100, offset = 0 } = {}) {
     const max = Math.min(Math.max(Number(limit) || 100, 1), 1000)
     const start = Number.isInteger(Number(offset)) && Number(offset) > 0 ? Number(offset) : 0
+    const sinceMs = since ? Date.parse(String(since)) : NaN
     const statuses = new Set(
       String(status ?? '')
         .split(',')
@@ -73,6 +74,7 @@ export class SystemLog {
       if (category && record.category !== category) continue
       if (appId && record.appId !== appId) continue
       if (statuses.size > 0 && !statuses.has(record.status)) continue
+      if (Number.isFinite(sinceMs) && Date.parse(record.at) < sinceMs) continue
       entries.push(record)
     }
     entries.reverse()

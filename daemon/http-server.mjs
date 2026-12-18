@@ -20,6 +20,7 @@ import { RuntimeStore } from './core/runtime.mjs'
 import { EventHub } from './core/sse.mjs'
 import { killTrees } from './core/sysprobe.mjs'
 import { SystemLog } from './core/systemLog.mjs'
+import { inspectSkillTargets, installSkillToTargets } from './core/skillInstall.mjs'
 import { uninstall } from './core/uninstaller.mjs'
 
 const config = loadConfig(process.env)
@@ -378,6 +379,7 @@ const CONFIG_FIELDS = {
   logBytesWarn: intBetween(1024 * 1024, 1024 ** 4),
   diskBytesWarn: intBetween(1024 * 1024, 1024 ** 4),
   desktopDir: nonEmptyString,
+  backupsDir: nonEmptyString,
   corsOrigins: stringArray,
 }
 
@@ -436,6 +438,14 @@ route('PUT', '/api/config', logged('config.update', async ({ body, actor }) => {
       if (existing.length > 0) migrated = moveCages(current, next)
     }
   }
+  if (updates.backupsDir !== undefined) {
+    const nextBackups = path.isAbsolute(updates.backupsDir)
+      ? path.normalize(updates.backupsDir)
+      : path.join(ctx.config.root, updates.backupsDir)
+    if (path.parse(nextBackups).root === nextBackups) {
+      throw new AppError('INVALID_CONFIG_VALUE', 'backupsDir 不能是磁盘根目录', 400)
+    }
+  }
 
   const fileValues = readJson(ctx.config.configFile) ?? {}
   writeJsonAtomic(ctx.config.configFile, { ...fileValues, ...updates })
@@ -443,6 +453,7 @@ route('PUT', '/api/config', logged('config.update', async ({ body, actor }) => {
   // Hot reload: every module reads ctx.config and ctx.registry on each call.
   const previous = ctx.config
   ctx.config = loadConfig(process.env)
+  ensureLayout(ctx.config)
   ctx.registry = new Registry(ctx.config)
   ctx.logs.maxBytes = ctx.config.logMaxBytes
   if (
@@ -458,9 +469,9 @@ route('PUT', '/api/config', logged('config.update', async ({ body, actor }) => {
 // ---- Native folder picker, file manager and desktop shortcuts ----
 // Both routes are loopback only (the host check below already rejects anything that is not
 // 127.0.0.1/localhost) and accept a key from a fixed whitelist, never a path string.
-const PICK_KEYS = new Set(['appsDir', 'desktopDir'])
+const PICK_KEYS = new Set(['appsDir', 'desktopDir', 'backupsDir'])
 const OPEN_KEYS = new Set(['appsDir', 'desktopDir', 'root', 'backupsDir', 'skill'])
-const PICK_TITLES = { appsDir: '选择托管软件目录', desktopDir: '选择快捷方式目录' }
+const PICK_TITLES = { appsDir: '选择托管软件目录', desktopDir: '选择快捷方式目录', backupsDir: '选择备份目录' }
 const SKILL_DIR = path.join(path.dirname(DAEMON_DIR), 'skill')
 const WEB_DIST = path.join(path.dirname(DAEMON_DIR), 'web', 'dist')
 const LAUNCHER_FILE = 'AgentTrace.lnk'
@@ -583,7 +594,7 @@ route('POST', '/api/fs/pick-dir', logged('fs.pick', async ({ body, actor }) => {
     return pickDirectory({ initialDir, title: `选择「${param.label}」的文件夹` })
   }
   if (typeof payload.key !== 'string' || !PICK_KEYS.has(payload.key)) {
-    throw new AppError('INVALID_PICK_REQUEST', '只能更换托管软件目录或快捷方式目录', 400)
+    throw new AppError('INVALID_PICK_REQUEST', '只能更换托管软件目录、快捷方式目录或备份目录', 400)
   }
   const current = path.normalize(ctx.config[payload.key])
   return pickDirectory({ initialDir: current, title: PICK_TITLES[payload.key] })
@@ -637,6 +648,7 @@ route('GET', '/api/system/logs', ({ query }) =>
     category: query.category,
     appId: query.appId,
     status: query.status,
+    since: query.since,
     limit: query.limit ? Number(query.limit) : 100,
     offset: query.offset ? Number(query.offset) : 0,
   }),
@@ -655,6 +667,19 @@ route('GET', '/api/mcp/config', () => ({
   serverPath: MCP_SERVER_PATH,
   daemon: `http://${ctx.config.host}:${ctx.config.port}`,
   note: '把 config 里的 JSON 粘进 TRAE 的 MCP 配置即可；主服务未启动时工具会返回中文提示。',
+}))
+route('GET', '/api/skill/status', () => inspectSkillTargets())
+route('POST', '/api/skill/install', logged('skill.install', ({ body, actor }) => {
+  if (actor === 'mcp') {
+    throw new AppError('SKILL_INSTALL_USER_ONLY', '安装装机技能只能由你本人在界面里操作，AI 不能代装', 403)
+  }
+  if (body !== undefined && body !== null && (typeof body !== 'object' || Array.isArray(body))) {
+    throw new AppError('INVALID_SKILL_TARGET', '请求格式不正确', 400)
+  }
+  if (body?.targets !== undefined && !Array.isArray(body.targets)) {
+    throw new AppError('INVALID_SKILL_TARGET', 'targets 必须是字符串数组', 400)
+  }
+  return installSkillToTargets({ targetIds: body?.targets })
 }))
 route('GET', '/api/events', ({ req, res }) => events.attach(req, res), { raw: true })
 

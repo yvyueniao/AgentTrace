@@ -64,7 +64,12 @@ export default function OfficeStage({
 
   const viewRef = useRef<OfficeView>('main')
   const hoverRef = useRef<string | null>(null)
-  const apiRef = useRef<{ fly: (view: OfficeView) => void; refresh: () => void; closeHover: () => void } | null>(null)
+  const apiRef = useRef<{
+    fly: (view: OfficeView) => void
+    refresh: () => void
+    keepHover: () => void
+    scheduleCloseHover: () => void
+  } | null>(null)
 
   const states = useMemo(() => {
     const map = new Map<string, AppStateView>()
@@ -204,6 +209,8 @@ export default function OfficeStage({
     let raf = 0
     let visible = true
     let down: { x: number; y: number; t: number } | null = null
+    let bodyHoverId: string | null = null
+    let closeTimer = 0
     const ray = new THREE.Raycaster()
     const ndc = new THREE.Vector2()
     const proj = new THREE.Vector3()
@@ -211,15 +218,38 @@ export default function OfficeStage({
       document.documentElement.dataset.reduceMotion === 'true' ||
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
+    function syncCharacterFocus() {
+      const activeId = hoverRef.current ?? bodyHoverId
+      for (const c of chars) {
+        // 被悬浮的小人回头看你；外部启动的小人本来就背对镜头，不再拧头。
+        c.character.lookYaw = activeId === c.id && c.state.kind !== 'external' ? 3.8 : 0
+        c.ring.visible = activeId === c.id
+      }
+    }
+
     function setHover(id: string | null) {
       if (hoverRef.current === id) return
       hoverRef.current = id
-      for (const c of chars) {
-        // 被悬浮的小人回头看你；外部启动的小人本来就背对镜头，不再拧头。
-        c.character.lookYaw = id === c.id && c.state.kind !== 'external' ? 3.8 : 0
-        c.ring.visible = id === c.id
-      }
+      syncCharacterFocus()
       setHoverId(id)
+    }
+
+    function openTagHover(id: string) {
+      window.clearTimeout(closeTimer)
+      setHover(id)
+    }
+
+    function keepHover() {
+      window.clearTimeout(closeTimer)
+    }
+
+    function scheduleCloseHover() {
+      window.clearTimeout(closeTimer)
+      closeTimer = window.setTimeout(() => {
+        if (!quickRef.current?.matches(':hover') && !labelLayer.querySelector('.officeTag:hover')) {
+          setHover(null)
+        }
+      }, 140)
     }
 
     function measure() {
@@ -266,7 +296,11 @@ export default function OfficeStage({
       if (pending.length > 0) {
         const first = pending[0]
         const name = all.find((app) => app.id === first.appId)?.name ?? first.appId ?? '这个软件'
-        robot = buildRobot(th, { appName: name, uninstall: first.kind === 'uninstall', count: pending.length }, labelLayer)
+        robot = buildRobot(
+          th,
+          { appName: name, uninstall: first.kind === 'uninstall', count: pending.length },
+          labelLayer,
+        )
         dyn.add(robot.group)
       }
       scene.add(dyn)
@@ -304,9 +338,12 @@ export default function OfficeStage({
     }
     const observer = new ResizeObserver(resize)
     observer.observe(stage)
-    const crossing = new IntersectionObserver((entries) => {
-      visible = entries[0].isIntersecting
-    }, { threshold: 0.02 })
+    const crossing = new IntersectionObserver(
+      (entries) => {
+        visible = entries[0].isIntersecting
+      },
+      { threshold: 0.02 },
+    )
     crossing.observe(stage)
     resize()
 
@@ -315,23 +352,33 @@ export default function OfficeStage({
       const rect = canvas.getBoundingClientRect()
       ndc.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
       ray.setFromCamera(ndc, camera)
-      const hits = ray.intersectObjects(dyn.children, true).filter((hit) => hit.object.userData.id || hit.object.userData.approval)
+      const hits = ray
+        .intersectObjects(dyn.children, true)
+        .filter((hit) => hit.object.userData.id || hit.object.userData.approval)
       return hits.length ? (hits[0].object.userData as { id?: string; approval?: boolean }) : null
     }
 
     function onPointerMove(event: PointerEvent) {
       const target = pick(event)
-      setHover(target?.id ?? null)
+      const nextBodyId = target?.id ?? null
+      if (bodyHoverId !== nextBodyId) {
+        bodyHoverId = nextBodyId
+        syncCharacterFocus()
+      }
       canvas.style.cursor = target ? 'pointer' : 'grab'
     }
     function onPointerLeave() {
-      if (!quickRef.current?.matches(':hover')) setHover(null)
+      if (bodyHoverId !== null) {
+        bodyHoverId = null
+        syncCharacterFocus()
+      }
     }
     function onPointerDown(event: PointerEvent) {
       down = { x: event.clientX, y: event.clientY, t: performance.now() }
     }
     function onPointerUp(event: PointerEvent) {
-      if (!down || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 5 || performance.now() - down.t > 500) return
+      if (!down || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 5 || performance.now() - down.t > 500)
+        return
       const target = pick(event)
       down = null
       if (target?.approval) callbacks.current.onOpenApprovals()
@@ -339,11 +386,11 @@ export default function OfficeStage({
     }
     function onLabelsOver(event: PointerEvent) {
       const tag = (event.target as HTMLElement).closest('.officeTag')
-      if (tag instanceof HTMLElement && tag.dataset.id) setHover(tag.dataset.id)
+      if (tag instanceof HTMLElement && tag.dataset.id) openTagHover(tag.dataset.id)
     }
     function onLabelsOut(event: PointerEvent) {
       const tag = (event.target as HTMLElement).closest('.officeTag')
-      if (tag instanceof HTMLElement && tag.dataset.id && !quickRef.current?.matches(':hover')) setHover(null)
+      if (tag instanceof HTMLElement && tag.dataset.id) scheduleCloseHover()
     }
     function onLabelsClick(event: MouseEvent) {
       const tag = (event.target as HTMLElement).closest('.officeTag')
@@ -395,6 +442,8 @@ export default function OfficeStage({
           y = hit.y - (hit.h + item.h) / 2 - 3
         }
         y = Math.max(item.h + 4, y)
+        item.tx = x
+        item.ty = y
         item.tag.style.transform = `translate3d(${Math.round(x - item.w / 2)}px,${Math.round(y - item.h)}px,0)`
         item.tag.style.zIndex = String(Math.round((1 - item.depth) * 1000))
         // 浮标被挤高时，用一根细线连回小人头顶。
@@ -407,8 +456,13 @@ export default function OfficeStage({
       const quick = quickRef.current
       if (hovered && quick) {
         const quickWidth = quick.offsetWidth
-        const left = Math.min(width - quickWidth - 8, Math.max(8, hovered.sx - quickWidth / 2))
-        quick.style.transform = `translate3d(${Math.round(left)}px,${Math.round(hovered.sy + 10)}px,0)`
+        const quickHeight = quick.offsetHeight
+        const left = Math.min(width - quickWidth - 8, Math.max(8, hovered.tx - quickWidth / 2))
+        let top = hovered.ty + 6
+        if (top + quickHeight > height - 8) {
+          top = Math.max(8, hovered.ty - hovered.h - quickHeight - 6)
+        }
+        quick.style.transform = `translate3d(${Math.round(left)}px,${Math.round(top)}px,0)`
       }
     }
 
@@ -452,7 +506,7 @@ export default function OfficeStage({
       }
 
       for (const c of chars) {
-        applyPose(c.character, c.state.kind, t, hoverRef.current === c.id, still)
+        applyPose(c.character, c.state.kind, t, (hoverRef.current ?? bodyHoverId) === c.id, still)
         if (c.bang) c.bang.position.y = 1.9 + Math.sin(t * 4 + c.character.seed) * 0.04
         if (c.state.kind === 'failed') c.screen.material.opacity = 0.6 + 0.4 * Math.sin(t * 7)
         for (const puff of c.smoke) {
@@ -485,10 +539,11 @@ export default function OfficeStage({
     controls.target.set(...VIEWS.main.tgt)
     controls.update()
     refresh()
-    apiRef.current = { fly, refresh, closeHover: () => setHover(null) }
+    apiRef.current = { fly, refresh, keepHover, scheduleCloseHover }
     raf = requestAnimationFrame(animate)
 
     return () => {
+      window.clearTimeout(closeTimer)
       cancelAnimationFrame(raf)
       observer.disconnect()
       crossing.disconnect()
@@ -531,7 +586,8 @@ export default function OfficeStage({
         quickRef={quickRef}
         sceneTheme={theme}
         onOpenApp={onOpenApp}
-        onHoverClose={() => apiRef.current?.closeHover()}
+        onHoverKeep={() => apiRef.current?.keepHover()}
+        onHoverClose={() => apiRef.current?.scheduleCloseHover()}
         onAction={onAction}
       />
     </div>

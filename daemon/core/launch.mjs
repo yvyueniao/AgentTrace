@@ -18,7 +18,7 @@ export async function waitForUrl(url, { intervalMs = 300, timeoutMs = 15000, fet
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     try {
-      await fetchImpl(url, { signal: AbortSignal.timeout(intervalMs * 2) })
+      await fetchImpl(url, { signal: AbortSignal.timeout(Math.max(1500, intervalMs * 2)) })
       return true
     } catch {
       /* 端口还没就绪，继续等 */
