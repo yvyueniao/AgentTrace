@@ -33,9 +33,10 @@ type Props = {
 }
 
 // 精确相机参数：主视角与俯视各一组，巡视在主视角附近缓慢摆动。
+// 俯视沿原方向退到 45：1280×720 下房间四角与后墙大屏都完整入画，上下留边，不贴边不裁切。
 const VIEWS = {
   main: { pos: [13.9, 12.9, 18.8], tgt: [-0.6, 0.9, 0.2] },
-  top: { pos: [0.6, 34, 7.5], tgt: [0, 0, -0.3] },
+  top: { pos: [0.77, 43.85, 9.76], tgt: [0, 0, -0.3] },
 } as const
 
 type Tween = { t0: number; dur: number; p0: THREE.Vector3; q0: THREE.Vector3; p1: THREE.Vector3; q1: THREE.Vector3 }

@@ -7,6 +7,49 @@
   .appsPage {
     flex: 1 0 auto;
   }
+  /* 公网演示模式专属的 60 秒体验导览：一行、克制、右侧可收起。 */
+  .demoGuide {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-control);
+    background: var(--paper-sunken);
+  }
+  .demoGuideTag {
+    flex: none;
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+    font-weight: var(--text-control-weight);
+    white-space: nowrap;
+  }
+  .demoGuideSteps {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .demoGuideClose {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--space-6);
+    height: var(--space-6);
+    margin-left: auto;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--ink-3);
+    cursor: pointer;
+  }
+  .demoGuideClose:hover {
+    background: var(--card-bg);
+    color: var(--ink-1);
+  }
   .appGrid {
     display: grid;
     gap: var(--space-4);

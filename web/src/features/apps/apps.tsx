@@ -1,13 +1,13 @@
 import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { AppWindow, Boxes, MoreHorizontal, Package, RefreshCw, ScrollText, ShieldAlert } from 'lucide-react'
+import { AppWindow, Boxes, MoreHorizontal, Package, RefreshCw, ScrollText, ShieldAlert, X } from 'lucide-react'
 import { Dropdown, Skeleton } from '../../components/primitives/ui'
 import { Drawer } from '../../components/overlays/drawer'
 import { HoverCard } from '../../components/overlays/hint'
 import { EmptyState, InlineError, useToast } from '../../components/overlays/feedback-controls'
 import { Pill } from '../../components/patterns/kit'
 import { useStore } from '../../app/bootstrap/scope'
-import { agentTraceScope, useTrace } from '../../app/bootstrap/agenttrace'
+import { agentTrace, agentTraceScope, useTrace } from '../../app/bootstrap/agenttrace'
 import { failureText } from '../../services/agenttrace-api'
 import { plainText, runResultText } from '../plain'
 import { dirOpener } from '../open-dir'
@@ -138,7 +138,7 @@ function AppCard({
         <span className="stateDot" data-tone={view.tone} aria-hidden="true" />
         <span className="stateText">{view.label}</span>
         {view.kind === 'write-alert' ? (
-          <span className="stateMeta">写入 {app.writeMBpm} MB/min</span>
+          <span className="stateMeta">进程 I/O 写入 {app.writeMBpm} MB/min</span>
         ) : (
           <>
             {view.running && app.ports.length > 0 && <span className="stateMeta">端口 {app.ports[0]}</span>}
@@ -180,6 +180,41 @@ function AppCard({
       </div>
       <footer className="appActions">{primary}</footer>
     </article>
+  )
+}
+
+// 公网演示模式专属的 60 秒体验导览：默认展开，右侧 × 收起；本机真实模式完全不渲染。
+function DemoGuideBar({
+  idleApp,
+  onCheckup,
+  onEscalation,
+  onUninstall,
+}: {
+  idleApp: AppSummary | null
+  onCheckup: () => void
+  onEscalation: () => void
+  onUninstall: () => void
+}) {
+  const [open, setOpen] = useState(true)
+  if (!open) return null
+  return (
+    <div className="demoGuide" role="region" aria-label="60 秒体验导览">
+      <span className="demoGuideTag">公网演示版 · 虚拟科研示例</span>
+      <div className="demoGuideSteps">
+        <Pill kind="ghost" onClick={onCheckup}>
+          ① 看体检异常
+        </Pill>
+        <Pill kind="ghost" onClick={onEscalation}>
+          ② 模拟 AI 越界审批
+        </Pill>
+        <Pill kind="ghost" disabled={!idleApp} onClick={onUninstall}>
+          ③ 体验保数据卸载
+        </Pill>
+      </div>
+      <button type="button" className="demoGuideClose" aria-label="收起导览" onClick={() => setOpen(false)}>
+        <X size={14} />
+      </button>
+    </div>
   )
 }
 
@@ -235,6 +270,8 @@ export function AppsPage() {
   }, [repository])
 
   const summary = useMemo(() => summarizeApps(apps), [apps])
+  // 导览第三步要一个久未使用的示例；没有就置灰，不编造。
+  const idleApp = useMemo(() => apps.find((app) => resolveAppState(app).idle) ?? null, [apps])
   const visible = useMemo(() => {
     const filtered = apps.filter((app) => {
       if (filter === 'all') return true
@@ -307,10 +344,27 @@ export function AppsPage() {
     setOfficeError(reason)
     setView('cards')
   }
+  async function guideEscalation() {
+    // 先切到 3D 办公室：审批一到，门口机器人就举牌，审批提示同时弹出。
+    setView('office')
+    try {
+      await agentTrace.simulate()
+    } catch (error) {
+      toast('error', plainText(failureText(error)))
+    }
+  }
   const subline =
     phase === 'ready' ? `正在看：${viewing} · ${visible.length} 个` : phase === 'failed' ? '软件列表没有读出来' : '正在读取软件列表…'
   return (
     <div className="appsPage stack">
+      {demo && (
+        <DemoGuideBar
+          idleApp={idleApp}
+          onCheckup={() => navigate('/checkup')}
+          onEscalation={() => void guideEscalation()}
+          onUninstall={() => idleApp && open(idleApp.id, true)}
+        />
+      )}
       {holder}
       <div className="pageHead">
         <p className="pageSub" role="status">
@@ -413,7 +467,7 @@ export function AppsPage() {
             <EmptyState
               kind="filtered"
               title={filter === 'attention' ? '没有需要关注的软件' : '没有符合条件的软件'}
-              description={filter === 'attention' ? '启动失败和写入异常都会出现在这里。' : undefined}
+              description={filter === 'attention' ? '启动失败和写入活动异常都会出现在这里。' : undefined}
               action={
                 <Pill
                   kind="outline"

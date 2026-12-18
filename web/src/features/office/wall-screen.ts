@@ -138,7 +138,12 @@ export function createWallScreen() {
       x.fillText(app.name.slice(0, 6), bx + 40, by + 31)
       x.fillStyle = ink.label
       x.font = '500 18px ' + sceneFont
-      const text = state ? labelText(app, state).replace(/ · .*/, '') : ''
+      // 格子窄：写入活动异常只放状态名，速率留在头顶浮标与快捷卡里。
+      const text = state
+        ? state.kind === 'write-alert'
+          ? state.label
+          : labelText(app, state).replace(/ · .*/, '')
+        : ''
       x.fillText(text.slice(0, 9), bx + 14, by + 58)
     })
     texture.needsUpdate = true

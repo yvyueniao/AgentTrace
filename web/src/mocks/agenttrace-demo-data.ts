@@ -123,7 +123,7 @@ function process(pid: number, name: string, exe: string, cmd: string, memMB: num
 
 export function buildDemoApps(now: number): DemoApp[] {
   const notesCage = DEMO_APPS_DIR + '\\course-notes'
-  const signupCage = DEMO_APPS_DIR + '\\club-signup'
+  const chartsCage = DEMO_APPS_DIR + '\\lab-charts'
   const renamerCage = DEMO_APPS_DIR + '\\thesis-renamer'
   const dictCage = DEMO_APPS_DIR + '\\offline-dict'
   return [
@@ -183,12 +183,12 @@ export function buildDemoApps(now: number): DemoApp[] {
       updatedAt: stamp(now, 41),
     },
     {
-      id: 'club-signup',
-      name: '社团报名页',
+      id: 'lab-charts',
+      name: '实验数据可视化页',
       type: 'static_web',
       version: '1.0.0',
-      description: '社团招新用的静态报名页，报名表存在本地文件里。',
-      cage: signupCage,
+      description: '课程实验结果的交互图表静态页。',
+      cage: chartsCage,
       status: 'stopped',
       mode: null,
       errorReason: null,
@@ -204,7 +204,7 @@ export function buildDemoApps(now: number): DemoApp[] {
       runningSince: null,
       lastUsedAt: stamp(now, 60 * 24 * 23),
       lastExitCode: 0,
-      dataPaths: ['data/signups.json'],
+      dataPaths: ['data/results.json'],
       outputPaths: [],
       externalPaths: [],
       envKeyNames: [],
@@ -213,7 +213,7 @@ export function buildDemoApps(now: number): DemoApp[] {
       metrics: [],
       logs: [
         log(now, 60 * 24 * 23, 'info', '静态服务由守护进程内置提供，端口 4533'),
-        log(now, 60 * 24 * 23, 'info', '收到 1 条报名表，已写入 data/signups.json'),
+        log(now, 60 * 24 * 23, 'info', '已载入 3 组实验结果，写入 data/results.json'),
         log(now, 60 * 24 * 23, 'info', '用户主动关闭服务'),
       ],
       shortcut: false,
@@ -277,10 +277,10 @@ export function buildDemoApps(now: number): DemoApp[] {
     },
     {
       id: 'offline-dict',
-      name: '离线词典查询器',
+      name: '离线学术词典',
       type: 'portable_exe',
       version: '2.1.0',
-      description: '免安装的绿色词典程序，断网也能查词，词库放在笼子外。',
+      description: '免安装的绿色学术词典，断网也能查词，词库放在笼子外。',
       cage: dictCage,
       status: 'running',
       mode: 'external',
@@ -328,7 +328,7 @@ export function buildDemoApps(now: number): DemoApp[] {
       logs: [
         log(now, 60 * 31, 'info', '检测到外部启动，未接管终端输出'),
         log(now, 60 * 12, 'info', '词库索引校验完成'),
-        log(now, 60 * 3, 'warn', '写入速率异常升高，疑似正在重建索引'),
+        log(now, 60 * 3, 'warn', '进程 I/O 写入速率异常升高，疑似正在重建索引'),
         log(now, 12, 'warn', '索引重建写入 38.2 MB/min'),
         log(now, 2, 'warn', '索引重建写入 46.5 MB/min'),
       ],
@@ -409,7 +409,7 @@ const LEDGER: LedgerSeed[] = [
     minutesAgo: 24,
     category: 'mcp',
     action: 'uninstall_app',
-    appId: 'club-signup',
+    appId: 'lab-charts',
     status: 'denied',
     actor: 'mcp',
     summary: 'uninstall_app 失败（POLICY_DENIED）',
@@ -420,11 +420,11 @@ const LEDGER: LedgerSeed[] = [
     minutesAgo: 24,
     category: 'escalation',
     action: 'approval.reject',
-    appId: 'club-signup',
+    appId: 'lab-charts',
     status: 'denied',
     actor: 'user',
-    summary: 'AI 申请卸载应用 club-signup → 拒绝',
-    detail: { note: '这个报名页还要用，先别删' },
+    summary: 'AI 申请卸载应用 lab-charts → 拒绝',
+    detail: { note: '这个实验图表页还要用，先别删' },
   },
   {
     minutesAgo: 18,
@@ -493,10 +493,10 @@ const LEDGER: LedgerSeed[] = [
     minutesAgo: 360,
     category: 'system',
     action: 'app.start',
-    appId: 'club-signup',
+    appId: 'lab-charts',
     status: 'ok',
     actor: 'user',
-    summary: '已启动 社团报名表生成器',
+    summary: '已启动 实验数据可视化页',
     detail: { port: 4310 },
     durationMs: 520,
   },
@@ -504,7 +504,7 @@ const LEDGER: LedgerSeed[] = [
     minutesAgo: 430,
     category: 'escalation',
     action: 'approval.reject',
-    appId: 'club-signup',
+    appId: 'lab-charts',
     status: 'denied',
     actor: 'user',
     summary: '你拒绝了 AI 的越界申请',
@@ -518,7 +518,7 @@ const LEDGER: LedgerSeed[] = [
     appId: 'offline-dict',
     status: 'ok',
     actor: 'mcp',
-    summary: '安装完成 离线词典查询器',
+    summary: '安装完成 离线学术词典',
     detail: { type: 'portable_exe' },
     durationMs: 4200,
   },
@@ -555,8 +555,8 @@ export const DEMO_ESCALATIONS: { kind: string; appId: string; title: string; req
   },
   {
     kind: 'uninstall',
-    appId: 'club-signup',
-    title: 'AI 申请卸载应用 club-signup',
+    appId: 'lab-charts',
+    title: 'AI 申请卸载应用 lab-charts',
     request: { keepData: true, deleteExternalPaths: [] },
   },
 ]

@@ -113,12 +113,12 @@ export function OverviewBar({ summary, filter, sort, onFilter, onSort, view, onV
           tone={attention > 0 ? 'warning' : 'success'}
           active={filter === 'attention'}
           onClick={() => onFilter('attention')}
-          sub={attention > 0 ? `失败 ${failed} · 写盘 ${writeAlert}` : '全部正常'}
+          sub={attention > 0 ? `失败 ${failed} · 写入活动异常 ${writeAlert}` : '全部正常'}
           hint={{
             title: '需关注',
             points: [
-              '启动失败，或运行中磁盘写入异常的软件。',
-              attention > 0 ? `启动异常 ${failed} 个，写盘异常 ${writeAlert} 个。` : '现在没有需要关注的软件。',
+              '启动失败，或运行中写入活动异常的软件。',
+              attention > 0 ? `启动异常 ${failed} 个，写入活动异常 ${writeAlert} 个。` : '现在没有需要关注的软件。',
             ],
           }}
         />

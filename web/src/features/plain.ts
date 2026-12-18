@@ -18,6 +18,11 @@ const JARGON: [RegExp, string][] = [
   [/\bdaemon\b/gi, '后台服务'],
   [/\bpids?\b/gi, '运行编号'],
   [/应用/g, '软件'],
+  // I/O 展示口径：后端采样的是进程读写，这里只换中文说法，字段名与采样逻辑不动。
+  [/磁盘写入速率/g, '进程 I/O 写入速率'],
+  [/采样写入速率/g, '采样进程 I/O 写入速率'],
+  [/磁盘写入异常/g, '写入活动异常'],
+  [/疯狂写盘/g, '写入活动异常'],
 ]
 
 export function plainText(text: string | null | undefined) {
@@ -29,7 +34,7 @@ export function plainText(text: string | null | undefined) {
 const CHECKUP_TITLES: Record<string, string> = {
   孤儿进程: '有后台程序没关干净',
   疑似偷跑: '一直在后台运行，你也许并不知道',
-  磁盘写入异常: '写入文件的速度快得不正常',
+  磁盘写入异常: '写入活动异常',
   端口冲突: '端口被别的软件占用了',
   日志体积异常: '日志文件占的空间太大了',
   磁盘占用过大: '这个软件占的空间太大了',

@@ -20,7 +20,7 @@ export function resolveAppState(app: AppSummary): AppStateView {
   }
   if (running && app.writeAlert) {
     const rate = typeof app.writeMBpm === 'number' ? `${app.writeMBpm} MB/min` : ''
-    return { kind: 'write-alert', tone: 'warning', label: '写入异常', detail: rate, running: true, needsAttention: true, idle: false }
+    return { kind: 'write-alert', tone: 'warning', label: '写入活动异常', detail: rate, running: true, needsAttention: true, idle: false }
   }
   if (running && app.mode === 'external') {
     return { kind: 'external', tone: 'info', label: '外部启动', detail: formatMemory(app.memMB), running: true, needsAttention: false, idle: false }

@@ -683,8 +683,8 @@ export function createDemoRepository(): AgentTraceRepository {
             name: app.name,
             category: 'runaway',
             severity: 'high',
-            title: '磁盘写入异常',
-            detail: `最近一次采样写入速率 ${latest.writeMBpm} MB/min（阈值 ${WRITE_WARN} MB/min）`,
+            title: '写入活动异常',
+            detail: `最近一次采样进程 I/O 写入速率 ${latest.writeMBpm} MB/min（阈值 ${WRITE_WARN} MB/min）`,
             actions: ['stop', 'logs'],
           })
         }

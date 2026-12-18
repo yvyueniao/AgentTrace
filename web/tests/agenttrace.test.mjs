@@ -30,7 +30,7 @@ describe('demo repository', () => {
     const apps = await createDemoRepository().listApps()
     expect(apps.map((app) => app.type).sort()).toEqual(['portable_exe', 'script', 'static_web', 'web_service'])
     expect(apps.find((app) => app.id === 'course-notes')?.status).toBe('error')
-    expect(apps.find((app) => app.id === 'club-signup')?.idle).toBe(true)
+    expect(apps.find((app) => app.id === 'lab-charts')?.idle).toBe(true)
     expect(apps.find((app) => app.id === 'thesis-renamer')?.status).toBe('running')
     const dict = apps.find((app) => app.id === 'offline-dict')
     expect(dict?.mode).toBe('external')
@@ -93,12 +93,12 @@ describe('demo repository', () => {
   it('uninstalls with a three-step receipt and refuses undeclared paths', async () => {
     const repository = createDemoRepository()
     await expect(
-      repository.uninstall('club-signup', { keepData: true, deleteExternalPaths: ['C:\\Windows'] }),
+      repository.uninstall('lab-charts', { keepData: true, deleteExternalPaths: ['C:\\Windows'] }),
     ).rejects.toBeInstanceOf(ApiError)
-    const receipt = await repository.uninstall('club-signup', { keepData: true, deleteExternalPaths: [] })
+    const receipt = await repository.uninstall('lab-charts', { keepData: true, deleteExternalPaths: [] })
     expect(receipt.steps.map((step) => step.step)).toEqual(['stop', 'backup', 'shortcut', 'recycle', 'externalPaths'])
     expect(receipt.backup?.totalBytes).toBeGreaterThan(0)
-    expect((await repository.listApps()).some((app) => app.id === 'club-signup')).toBe(false)
+    expect((await repository.listApps()).some((app) => app.id === 'lab-charts')).toBe(false)
   })
 
   it('asks before moving a directory that still holds apps', async () => {
@@ -219,7 +219,7 @@ describe('api client', () => {
 
 describe('plain-language helpers', () => {
   it('copies exactly two lines of prompt', () => {
-    const prompt = aiPrompt({ id: 'offline-dict', name: '离线词典查询器' })
+    const prompt = aiPrompt({ id: 'offline-dict', name: '离线学术词典' })
     expect(prompt.split('\n')).toHaveLength(2)
     expect(prompt).toContain('get_app_detail')
     expect(prompt).toContain('request_custom_action')

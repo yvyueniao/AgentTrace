@@ -26,11 +26,11 @@ import type { AgentTraceRepository, AppDetail as AppDetailData, AppLogs } from '
 
 const MB = 1024 * 1024
 const MEMORY_AXIS: Axis = { name: '内存占用', unit: ' MB', precision: 1, domain: [0, 1024] }
-const DISK_AXIS: Axis = { name: '磁盘读写速率', unit: ' MB/min', precision: 2, domain: [0, 60] }
+const DISK_AXIS: Axis = { name: '进程 I/O 读写速率', unit: ' MB/min', precision: 2, domain: [0, 60] }
 const MEMORY_SERIES = [{ id: 'mem', name: '内存占用', color: 0 }]
 const DISK_SERIES = [
-  { id: 'read', name: '读取速率', color: 2 },
-  { id: 'write', name: '写入速率', color: 3 },
+  { id: 'read', name: '进程 I/O 读取速率', color: 2 },
+  { id: 'write', name: '进程 I/O 写入速率', color: 3 },
 ]
 
 // 软件详情抽屉：名称与形态、状态与内存、占用明细、所在目录、快捷方式、运行记录，最后是安全卸载向导。
@@ -344,7 +344,7 @@ export function AppDetail({
         </div>
         <div className="trendGrid">
           <TrendChart title="内存占用（MB）" axis={MEMORY_AXIS} series={MEMORY_SERIES} samples={memorySamples} />
-          <TrendChart title="磁盘读写速率（MB/min）" axis={DISK_AXIS} series={DISK_SERIES} samples={diskSamples} />
+          <TrendChart title="进程 I/O 读写速率（MB/min）" axis={DISK_AXIS} series={DISK_SERIES} samples={diskSamples} />
         </div>
         <p className="networkNote">对外连接 {detail.network.establishedExternal} 个</p>
       </section>
