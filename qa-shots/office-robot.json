@@ -1,0 +1,15 @@
+{
+  "info": {
+    "hasSim": true,
+    "canvas": true,
+    "bodyText": "跳到内容\nAgentTrace\n我的软件\n一键体检\n系统日志\n1\n演示模式 · 虚拟沙盒\n设置\n我的软件\nAI 申请卸载\nAI 申请卸载应用 club-signup\n去审批\n\n正在看：全部托管 · 4 个\n\n刷新\n全部托管\n4个\n1\n1\n1\n1\n?\n运行中\n2个\n合计 139.0 MB\n?\n需关注\n2个\n失败 1 · 写盘 1\n?\n磁盘总占用\n926MB\n久未使用 1\n?\n卡片视图\n3D 办公室\n课程笔记整理器\n启动异常\n社团报名页\nZzz 23 天未用\n论文文件改名脚本\n运行中 · 43 MB\n离线词典查询器\n写盘异常 46.5 MB/min\n待审批\n社团报名页\n运行中 1\n外部启动 0\n需关注 2\n已关闭 0\n久未使用 1\n待审批 1\n网页工具\n静态网页\n小脚本\n便携软件\n自动\n白天\n深夜\n最近动态\n\n20:27收到审批申请 · 社团报名页\n\n19:46启动 · 课程笔记整理器\n\n19:49查看软件列表\n\n主视角\n俯视\n巡视\n\n拖动旋转 · 滚轮缩放 · 点小人看详情"
+  },
+  "hasSim": 1,
+  "logs": [
+    "[error] Failed to load resource: net::ERR_CONNECTION_REFUSED",
+    "[warning] [.WebGL-0x107c01540e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+    "[warning] [.WebGL-0x107c01540e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+    "[warning] [.WebGL-0x107c01540e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+    "[warning] [.WebGL-0x107c01540e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)"
+  ]
+}

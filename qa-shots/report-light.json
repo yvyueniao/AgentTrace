@@ -1,0 +1,51 @@
+{
+  "info": {
+    "dark": "false",
+    "scheme": "light",
+    "mainScroll": {
+      "sh": 812,
+      "ch": 812,
+      "overflowY": "auto"
+    },
+    "bodyScroll": {
+      "sh": 900,
+      "ch": 900
+    },
+    "pageRoot": {
+      "top": 96,
+      "bottom": 860,
+      "h": 764,
+      "w": 1172
+    },
+    "cards": [
+      {
+        "cls": "overviewBar",
+        "top": 150,
+        "bottom": 249,
+        "h": 99,
+        "w": 1172
+      },
+      {
+        "cls": "overviewCards",
+        "top": 150,
+        "bottom": 249,
+        "h": 99,
+        "w": 993.5
+      },
+      {
+        "cls": "overviewView",
+        "top": 209,
+        "bottom": 249,
+        "h": 40,
+        "w": 166.5
+      }
+    ],
+    "canvas": null,
+    "text": "跳到内容\nAgentTrace\n我的软件\n一键体检\n系统日志\n演示模式 · 虚拟沙盒\n设置\n我的软件\n\n正在看：全部托管 · 4 个\n\n刷新\n全部托管\n4个\n1\n1\n1\n1\n?\n运行中\n2个\n合计 139.0 MB\n?\n需关注\n2个\n失败 1 · 写盘 1\n?\n磁盘总占用\n926MB\n久未使用 1\n?\n卡片视图\n3D 办公室\n课程笔记整理器\n网页工具\n启动异常\n193\nMB 占用\n启动\n社团报名页\n静态网页\n久未使用\n23 天未使用\n7.2\nMB 占用\n启动\n论文文件改名脚本\n小脚本\n运行中\n内存 42.6 MB\n11.9\nMB 占用\n停止\n离线词典查询器\n便携软件\n写入异常\n写入 46.5 MB/min\n713\nMB 占用\n停止"
+  },
+  "logs": [
+    "[reqfail] http://127.0.0.1:4399/api/health net::ERR_CONNECTION_REFUSED",
+    "[error] Failed to load resource: net::ERR_CONNECTION_REFUSED"
+  ],
+  "domLength": 15491
+}
