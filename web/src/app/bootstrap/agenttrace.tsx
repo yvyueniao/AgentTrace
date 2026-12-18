@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
 import { ShieldAlert, X } from 'lucide-react'
 import { Button, Status } from '../../components/primitives/ui'
@@ -36,6 +36,7 @@ export type AgentTraceStore = {
   refreshApprovals: () => Promise<void>
   decide: (id: string, decision: ApprovalDecision, note?: string) => Promise<ApprovalResolved | undefined>
   simulate: () => Promise<void>
+  resetDemo: () => Promise<void>
   dismissNotice: () => void
 }
 
@@ -158,6 +159,10 @@ function createStore(): AgentTraceStore {
     async simulate() {
       await snapshot.repository?.simulateEscalation?.()
     },
+    async resetDemo() {
+      await snapshot.repository?.resetDemo?.()
+      publish({ approvals: [], notice: null, revision: snapshot.revision + 1 })
+    },
     dismissNotice() {
       publish({ notice: null })
     },
@@ -175,39 +180,11 @@ export function useTrace(store: AgentTraceStore = agentTrace) {
   return useSyncExternalStore(store.subscribe, store.getSnapshot)
 }
 
-export function modeBadge(mode: ConnectionMode) {
-  if (mode === 'local') return '本机真实模式'
-  if (mode === 'demo') return '公网演示 · 虚拟沙盒数据'
-  return '正在连接本机后台服务…'
-}
-
-export function ModeControl() {
-  const { mode } = useTrace()
-  const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
-  const target: RepositoryMode = mode === 'local' ? 'demo' : 'local'
-  async function switchMode() {
-    setBusy(true)
-    setMessage('')
-    try {
-      const connected = await agentTrace.select(target)
-      setMessage(connected ? '' : '本机后台服务没有回应，仍为演示模式')
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <div className="modeControl">
-      <Button size="small" type="text" loading={busy} onClick={switchMode}>
-        {mode === 'local' ? '切换到演示模式' : '切换到本机模式'}
-      </Button>
-      {message && (
-        <span className="modeReason" role="status">
-          {message}
-        </span>
-      )}
-    </div>
-  )
+// 侧边栏模式入口的固定三句文案。
+export function modeLabel(mode: ConnectionMode) {
+  if (mode === 'local') return '本机已连接'
+  if (mode === 'demo') return '演示模式 · 虚拟沙盒'
+  return '正在连接本机…'
 }
 
 // 任何页面收到待审批事件都会看到这条提示，可一键直达审批。
@@ -221,7 +198,7 @@ export function ApprovalBanner() {
         <Status tone="warning">{approvalKindLabel(notice.kind)}</Status>
         <strong>{notice.title}</strong>
       </div>
-      <Link className="link" to="/logs">
+      <Link className="link" to="/logs?focus=approvals">
         去审批
       </Link>
       <Button type="text" size="small" aria-label="关闭审批提示" onClick={agentTrace.dismissNotice}>

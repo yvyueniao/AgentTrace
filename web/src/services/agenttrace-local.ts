@@ -7,6 +7,8 @@ import type {
   ApprovalResolved,
   AppDetail,
   AppLogs,
+  AppParam,
+  AppParamsPayload,
   AppSummary,
   CheckupResult,
   ConfigPatch,
@@ -14,8 +16,12 @@ import type {
   DaemonConfig,
   Health,
   LauncherShortcut,
+  LaunchPreview,
   McpConfig,
+  ParamValue,
+  PickDirKey,
   PickDirResult,
+  PickDirTarget,
   Policy,
   PolicyMode,
   RunResult,
@@ -54,7 +60,22 @@ export function createLocalRepository(baseUrl = DEFAULT_API_BASE): AgentTraceRep
     appLogs: (id, tail = 200, signal) => call<AppLogs>(app(id) + '/logs' + query({ tail }), { signal }),
     startApp: (id) => call<StartResult>(app(id) + '/start', { method: 'POST', body: {} }),
     stopApp: (id) => call<StopResult>(app(id) + '/stop', { method: 'POST', body: {} }),
-    runOnce: (id) => call<RunResult>(app(id) + '/run', { method: 'POST', body: {} }),
+    runOnce: (id, options = {}) =>
+      call<RunResult>(app(id) + '/run', { method: 'POST', body: { params: options.params, timeoutMs: options.timeoutMs } }),
+    appParams: (id, signal) => call<AppParamsPayload>(app(id) + '/params', { signal }),
+    updateAppParams: (id, params: AppParam[]) =>
+      call<AppParamsPayload>(app(id) + '/params', { method: 'PUT', body: { params } }),
+    setParamSecret: (id, key, value) =>
+      call<{ key: string; configured: boolean }>(app(id) + '/params/' + encodeURIComponent(key) + '/secret', {
+        method: 'PUT',
+        body: { value },
+      }),
+    clearParamSecret: (id, key) =>
+      call<{ key: string; configured: boolean }>(app(id) + '/params/' + encodeURIComponent(key) + '/secret', {
+        method: 'DELETE',
+      }),
+    previewLaunch: (id, values: Record<string, ParamValue> = {}) =>
+      call<LaunchPreview>(app(id) + '/params/preview', { method: 'POST', body: { values } }),
     createShortcut: (id) => call<ShortcutResult>(app(id) + '/shortcut', { method: 'POST', body: {} }),
     removeShortcut: (id) => call<ShortcutResult>(app(id) + '/shortcut', { method: 'DELETE' }),
     uninstall: (id, options) => call<UninstallReceipt>(app(id) + '/uninstall', { method: 'POST', body: options }),
@@ -70,13 +91,20 @@ export function createLocalRepository(baseUrl = DEFAULT_API_BASE): AgentTraceRep
     systemLogs: (filters: SystemLogQuery, signal) =>
       call<SystemLogPage>(
         '/api/system/logs' +
-          query({ category: filters.category, appId: filters.appId, status: filters.status, limit: filters.limit }),
+          query({
+            category: filters.category,
+            appId: filters.appId,
+            status: Array.isArray(filters.status) ? filters.status.join(',') : filters.status,
+            limit: filters.limit,
+            offset: filters.offset,
+          }),
         { signal },
       ),
     mcpConfig: () => call<McpConfig>('/api/mcp/config'),
     config: () => call<DaemonConfig>('/api/config'),
     updateConfig: (patch: ConfigPatch) => call<ConfigUpdateResult>('/api/config', { method: 'PUT', body: patch }),
-    pickDirectory: (key) => call<PickDirResult>('/api/fs/pick-dir', { method: 'POST', body: { key } }),
+    pickDirectory: (key: PickDirKey, target?: PickDirTarget) =>
+      call<PickDirResult>('/api/fs/pick-dir', { method: 'POST', body: { key, ...target } }),
     openDirectory: (target) =>
       call<{ opened: boolean; path: string }>('/api/fs/open-dir', { method: 'POST', body: target }),
     launcherShortcut: () => call<LauncherShortcut>('/api/desktop/shortcut'),

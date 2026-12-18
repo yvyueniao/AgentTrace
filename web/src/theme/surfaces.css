@@ -66,6 +66,13 @@
   --type-script-soft: color-mix(in srgb, var(--status-warning) 16%, transparent);
   --type-portable: var(--tile-purple);
   --type-portable-soft: color-mix(in srgb, var(--tile-purple) 14%, transparent);
+  /* 选中态：浅色也用 18%，与描边同时成立。 */
+  --accent-soft-strong: color-mix(in srgb, var(--accent) 18%, transparent);
+  /* 3D 视角选中高亮，两套皮肤同值。 */
+  --spot: #ffd166;
+  /* 3D 头顶浮标：反相底色与文字，不写裸色。 */
+  --inverse-bg: color-mix(in srgb, var(--ink-1) 86%, transparent);
+  --inverse-fg: var(--paper);
   --shadow-control: 0 1px 2px var(--shadow-card-ink);
   --shadow-hover: 0 6px 18px var(--shadow-card-ink);
   --shadow-popover: 0 12px 32px var(--shadow-popup-ink), 0 1px 2px var(--shadow-card-ink);
@@ -90,6 +97,7 @@
   --ease-out: cubic-bezier(0.2, 0.6, 0.2, 1);
   &[data-dark='true'] {
     /* 深色下黑色阴影几乎不可见，层级改由更实的描边与底色表达。 */
+    --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
     --shadow-control: 0 1px 2px var(--shadow-card-ink);
     --shadow-hover: 0 6px 18px var(--shadow-popup-ink);
     --shadow-popover: 0 12px 32px var(--shadow-popup-ink);

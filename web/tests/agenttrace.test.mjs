@@ -4,12 +4,12 @@ import { createDemoRepository } from '../src/mocks/agenttrace-demo.ts'
 import {
   diskSegments,
   splitSize,
-  statusView,
   typeLabel,
   aiPrompt,
   formatBytes,
   metricSamples,
 } from '../src/features/apps/format.ts'
+import { resolveAppState, summarizeApps } from '../src/features/apps/status.ts'
 import {
   actionLabel,
   checkupTitle,
@@ -117,6 +117,87 @@ describe('demo repository', () => {
   })
 })
 
+describe('overview, params and demo console', () => {
+  it('derives one status and one summary everywhere', async () => {
+    const apps = await createDemoRepository().listApps()
+    const dict = apps.find((app) => app.id === 'offline-dict')
+    expect(dict?.writeAlert).toBe(true)
+    expect(resolveAppState(dict).kind).toBe('write-alert')
+    expect(resolveAppState({ ...dict, writeAlert: false }).kind).toBe('external')
+    const summary = summarizeApps(apps)
+    expect(summary.total).toBe(4)
+    expect(summary.running).toBe(2)
+    expect(summary.attention).toBe(2)
+    expect(summary.failed).toBe(1)
+    expect(summary.writeAlert).toBe(1)
+    expect(summary.diskBytes).toBeGreaterThan(0)
+  })
+
+  it('keeps secrets out of params and only reports whether one is configured', async () => {
+    const repository = createDemoRepository()
+    const payload = await repository.appParams('thesis-renamer')
+    const secret = payload.params.find((param) => param.type === 'secret')
+    expect(secret).toBeTruthy()
+    expect(secret && 'value' in secret).toBe(false)
+    expect(payload.secrets.apiKey).toBe(false)
+    const updated = await repository.setParamSecret('thesis-renamer', 'apiKey', 'demo-plaintext-key')
+    expect(updated.configured).toBe(true)
+    expect((await repository.appParams('thesis-renamer')).secrets.apiKey).toBe(true)
+    expect(JSON.stringify(await repository.appParams('thesis-renamer'))).not.toContain('demo-plaintext-key')
+    await expect(
+      repository.updateAppParams('thesis-renamer', [
+        { key: 'apiKey', label: '服务密钥', type: 'secret', envKey: 'RENAMER_API_KEY', value: 'x' },
+      ]),
+    ).rejects.toMatchObject({ code: 'SECRET_VALUE_IN_MANIFEST' })
+    expect((await repository.clearParamSecret('thesis-renamer', 'apiKey')).configured).toBe(false)
+  })
+
+  it('previews the command and runs once with temporary params without saving them', async () => {
+    const repository = createDemoRepository()
+    const before = await repository.appParams('thesis-renamer')
+    const preview = await repository.previewLaunch('thesis-renamer', {
+      outDir: 'D:\\论文\\已改名',
+      batch: 300,
+      dryRun: true,
+      rule: '姓名-题目',
+    })
+    expect(preview.command).toContain('--batch 300')
+    expect(preview.command).toContain('--dry-run')
+    expect(preview.command).toContain('"D:\\论文\\已改名"')
+    const result = await repository.runOnce('thesis-renamer', { params: { batch: 321 } })
+    expect(result.output).toContain('321')
+    expect((await repository.appParams('thesis-renamer')).params).toEqual(before.params)
+    await expect(repository.runOnce('thesis-renamer', { params: { apiKey: 'x' } })).rejects.toMatchObject({
+      code: 'SECRET_NOT_OVERRIDABLE',
+    })
+  })
+
+  it('simulates an uninstall request and resets the whole sandbox', async () => {
+    const repository = createDemoRepository()
+    await repository.simulateEscalation()
+    await repository.simulateUninstall()
+    const pending = await repository.approvals()
+    expect(pending).toHaveLength(2)
+    expect(pending.some((approval) => approval.kind === 'uninstall')).toBe(true)
+    await repository.resetDemo()
+    expect(await repository.approvals()).toHaveLength(0)
+    expect(await repository.listApps()).toHaveLength(4)
+  })
+
+  it('pages the ledger and filters several statuses at once', async () => {
+    const repository = createDemoRepository()
+    const first = await repository.systemLogs({ limit: 2 })
+    const second = await repository.systemLogs({ limit: 2, offset: 2 })
+    expect(second.offset).toBe(2)
+    expect(second.total).toBe(first.total)
+    expect(second.truncated).toBe(false)
+    expect(second.entries.every((entry) => !first.entries.some((item) => item.id === entry.id))).toBe(true)
+    const blocked = await repository.systemLogs({ status: ['denied', 'failed'], limit: 50 })
+    expect(blocked.entries.length).toBeGreaterThan(0)
+    expect(blocked.entries.every((entry) => entry.status === 'denied' || entry.status === 'failed')).toBe(true)
+  })
+})
+
 describe('api client', () => {
   it('unwraps the envelope and keeps the backend reason on failure', async () => {
     const call = createApiClient('http://127.0.0.1:4399', async (url) =>
@@ -153,7 +234,7 @@ describe('plain-language helpers', () => {
   it('names the four software forms without jargon', () => {
     expect(typeLabel('web_service')).toBe('网页工具')
     expect(typeLabel('portable_exe')).toBe('便携软件')
-    expect(statusView({ status: 'stopped', mode: null }).label).toBe('已停止')
+    expect(resolveAppState({ status: 'stopped', mode: null, idle: false }).label).toBe('已关闭')
   })
 
   it('splits disk usage into the same three segments everywhere', () => {

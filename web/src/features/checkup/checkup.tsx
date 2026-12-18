@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Copy, FileText, MoreHorizontal, ShieldAlert } from 'lucide-react'
+import { ChevronDown, Copy, FileText, MoreHorizontal, ShieldAlert } from 'lucide-react'
 import { Dropdown } from '../../components/primitives/ui'
 import { RowError } from '../../components/overlays/hint'
 import { InlineError, useToast } from '../../components/overlays/feedback-controls'
@@ -97,6 +97,7 @@ export function CheckupPage() {
   const [busyKey, setBusyKey] = useState('')
   const [doneKey, setDoneKey] = useState('')
   const [rowErrors, setRowErrors] = useState<Record<string, unknown>>({})
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [now, setNow] = useState(() => Date.now())
   const [toast, holder] = useToast()
   const writable = can('apps.write')
@@ -150,6 +151,32 @@ export function CheckupPage() {
     return [...byApp.entries()]
   }, [result, apps])
 
+  // 组数多时默认只展开第一组，其余可折叠；组数少则全部展开。
+  useEffect(() => {
+    if (groups.length < 5) {
+      setCollapsed(new Set())
+      return
+    }
+    const first = groups[0]?.[0]
+    const next = new Set<string>()
+    for (const [appId] of groups) {
+      for (const band of ['blocking', 'advice']) {
+        if (!(appId === first && band === 'blocking')) next.add(band + ':' + appId)
+      }
+    }
+    setCollapsed(next)
+  }, [groups])
+
+  const bands = useMemo(() => {
+    const build = (high: boolean) =>
+      groups
+        .map(([appId, group]) => [appId, { ...group, items: group.items.filter((item) => (item.severity === 'high') === high) }] as const)
+        .filter(([, group]) => group.items.length > 0)
+    return { blocking: build(true), advice: build(false) }
+  }, [groups])
+  const blockers = result?.items.filter((item) => item.severity === 'high').length ?? 0
+  const advisories = (result?.items.length ?? 0) - blockers
+
   async function stop(item: CheckupItem) {
     if (!repository) return
     const key = item.appId + item.title
@@ -180,25 +207,108 @@ export function CheckupPage() {
   }
 
   const keyOf = (item: CheckupItem) => item.appId + item.title
+  function toggleGroup(key: string) {
+    setCollapsed((current) => {
+      const next = new Set(current)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+  function renderBand(band: 'blocking' | 'advice', title: string, list: typeof bands.blocking) {
+    if (list.length === 0) return null
+    const count = list.reduce((sum, [, group]) => sum + group.items.length, 0)
+    return (
+      <section className="checkupBand" aria-label={title}>
+        <h2 className="bandTitle">
+          {title}
+          <span>{count}</span>
+        </h2>
+        {list.map(([appId, group]) => {
+          const key = band + ':' + appId
+          const folded = collapsed.has(key)
+          const listId = 'checkup-' + key.replace(':', '-')
+          return (
+            <section key={key} className="checkupGroup" aria-label={group.name + ' 的问题'}>
+              <header className="groupHead">
+                <button
+                  type="button"
+                  className="groupToggle"
+                  aria-expanded={!folded}
+                  aria-controls={listId}
+                  onClick={() => toggleGroup(key)}
+                >
+                  <ChevronDown
+                    size={15}
+                    className="groupChevron"
+                    data-folded={folded || undefined}
+                    aria-hidden="true"
+                  />
+                  <TypeIcon type={group.type} small />
+                  <span className="groupName">{group.name}</span>
+                  <PillStatus tone={band === 'blocking' ? 'danger' : 'warning'}>{group.items.length} 个问题</PillStatus>
+                </button>
+              </header>
+              {!folded && (
+                <ul className="checkupItems" id={listId}>
+                  {group.items.map((item) => (
+                    <CheckRow
+                      key={item.appId + item.title}
+                      item={item}
+                      busy={busyKey === keyOf(item)}
+                      done={doneKey === keyOf(item)}
+                      writable={writable}
+                      error={rowErrors[keyOf(item)] ?? null}
+                      onStop={() => void stop(item)}
+                      onLogs={() => openApp(item.appId)}
+                      onCopy={() => void copyPrompt(item)}
+                      onUninstall={() => openApp(item.appId, true)}
+                    />
+                  ))}
+                </ul>
+              )}
+            </section>
+          )
+        })}
+      </section>
+    )
+  }
   return (
     <div className="checkupPage stack">
       {holder}
       {result && (
-        <div className="pageHead">
-          <p className="pageSub" role="status">
-            {result.items.length ? `发现 ${result.items.length} 个问题 · ` : ''}
-            {relativeTime(result.generatedAt, now)}
-          </p>
-          <Pill kind="outline" loading={phase === 'loading'} onClick={() => void run()}>
+        <section className="checkupDash" aria-label="体检概览">
+          <div className="dashFacts">
+            <div>
+              <span>发现的问题</span>
+              <strong>{result.items.length}</strong>
+              <small>个</small>
+            </div>
+            <div>
+              <span>其中阻断运行</span>
+              <strong>{blockers}</strong>
+              <small>个</small>
+            </div>
+            <div>
+              <span>其中建议处理</span>
+              <strong>{advisories}</strong>
+              <small>个</small>
+            </div>
+            <div>
+              <span>上次检查</span>
+              <strong className="dashTime">{relativeTime(result.generatedAt, now)}</strong>
+            </div>
+          </div>
+          <Pill kind="soft" loading={phase === 'loading'} onClick={() => void run()}>
             重新检查
           </Pill>
-        </div>
+        </section>
       )}
       {phase === 'failed' ? (
         <InlineError>{plainText(message)}</InlineError>
       ) : !repository || (phase === 'loading' && !result) ? (
         <p role="status">正在检查本机软件…</p>
-      ) : groups.length === 0 ? (
+      ) : !result || groups.length === 0 ? (
         <div className="checkupAllClear">
           <span>都正常，没有要处理的事</span>
           <Pill kind="outline" onClick={() => void run()}>
@@ -207,31 +317,9 @@ export function CheckupPage() {
         </div>
       ) : (
         <div className="checkupGroups">
-          {groups.map(([appId, group]) => (
-            <section key={appId} className="checkupGroup" aria-label={group.name + ' 的问题'}>
-              <header className="groupHead">
-                <TypeIcon type={group.type} small />
-                <h3>{group.name}</h3>
-                <PillStatus tone="warning">{group.items.length} 个问题</PillStatus>
-              </header>
-              <ul className="checkupItems">
-                {group.items.map((item) => (
-                  <CheckRow
-                    key={item.appId + item.title}
-                    item={item}
-                    busy={busyKey === keyOf(item)}
-                    done={doneKey === keyOf(item)}
-                    writable={writable}
-                    error={rowErrors[keyOf(item)] ?? null}
-                    onStop={() => void stop(item)}
-                    onLogs={() => openApp(item.appId)}
-                    onCopy={() => void copyPrompt(item)}
-                    onUninstall={() => openApp(item.appId, true)}
-                  />
-                ))}
-              </ul>
-            </section>
-          ))}
+          {groups.length >= 5 && <p className="cardHint">已折叠其余 {groups.length - 1} 组，展开查看</p>}
+          {renderBand('blocking', '阻断运行', bands.blocking)}
+          {renderBand('advice', '建议处理', bands.advice)}
         </div>
       )}
     </div>

@@ -15,9 +15,10 @@ import {
   formatMemory,
   idleLabel,
   metricSamples,
-  statusView,
   typeLabel,
 } from './format'
+import { ParamsPanel } from './params-panel'
+import { resolveAppState } from './status'
 import { TrendChart } from './trend-chart'
 import { UninstallWizard } from './uninstall-wizard'
 import type { Axis } from '../../components/charts/chart-model'
@@ -146,7 +147,7 @@ export function AppDetail({
       </div>
     )
   }
-  const view = statusView(detail)
+  const view = resolveAppState(detail)
   const total = Math.max(1, detail.disk.totalBytes)
   const segments = diskSegments(detail.disk)
   const diskLabel =
@@ -318,6 +319,16 @@ export function AppDetail({
           ))}
         </ul>
       </section>
+
+      <ParamsPanel
+        appId={appId}
+        type={detail.type}
+        repository={repository}
+        writable={writable}
+        running={detail.status === 'running'}
+        onSaved={() => void load(true)}
+        onChanged={onChanged}
+      />
 
       <section className="detailSection">
         <div className="sectionHead">

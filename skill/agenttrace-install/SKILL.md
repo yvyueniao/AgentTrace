@@ -58,7 +58,7 @@ node daemon/scripts/agenttrace-install.mjs scaffold \
 
 若返回 `RISK_NOT_ACCEPTED`，说明你在第 ② 步没拿到同意或用户改主意了——回到第 ② 步，**不要**偷偷加重试参数。
 
-### ④ 需要密钥时，只引导填 `.env`
+### ④ 需要密钥或可调参数时
 
 如果软件要 API Key 等配置：
 
@@ -66,11 +66,23 @@ node daemon/scripts/agenttrace-install.mjs scaffold \
 - 你自己**不要**代填、不要打印值、不要写进说明书。
 - 只把**键名**放进 `finalize` 的 `envKeyNames`，例如 `["OPENAI_API_KEY"]`。
 
+#### 按需抽离可调参数
+
+如果软件确实暴露了可调项（输出目录、批处理数量、命名规则、只预览开关、密钥等），可以在 `finalize` 时可选传一个 `params` 数组，把它们抽成面板上可改的参数：
+
+- 支持 6 类 `type`：`text` / `path` / `number` / `switch` / `select` / `secret`。
+- 命令行参数用 `arg`（前缀，如 `--out`；空串表示位置参数）与 `flag`（开关为真时单独出现，如 `--dry-run`）；`quote: true` 只影响预览与复制的命令显示，传给程序的仍是原始值。
+- 需要环境变量时用 `envKey`；`secret` 只给 `envKey`，**严禁**在 `params` 里写任何值，密钥只能由用户自己填进 `app/.env`。
+- **只在软件确实暴露可调项时声明**，不要为了好看硬编参数；`static_web` 没有独立进程，不接受任何 `params`。
+- 默认值不要写成密钥形态（`sk-…`、`token=…` 等），否则说明书会被安全校验拒绝。
+- AI 只能读参数结构，不能代写参数、代写密钥、带参数运行；这些动作只能由用户在面板里操作。
+
 ### ⑤ install_deps 与 finalize 真机验收
 
 ```bash
 node daemon/scripts/agenttrace-install.mjs deps --id my-tool
-node daemon/scripts/agenttrace-install.mjs finalize --id my-tool --shortcut
+node daemon/scripts/agenttrace-install.mjs finalize --id my-tool --shortcut \
+  --json '{"params":[{"key":"outDir","label":"输出文件夹","type":"path","value":"","arg":"--out","quote":true}]}'
 ```
 
 - `deps` 只做确定性依赖安装（`npm install`、`pip install -r requirements.txt`）。失败会给出明确退出码和**最后 40 行报错**，并自动回滚笼子。
@@ -120,5 +132,6 @@ node daemon/scripts/agenttrace-install.mjs run --payload request.json --shortcut
 - [ ] 预检三块结论都已如实转述，用户明确同意
 - [ ] 笼子由 `scaffold` 创建，没有手工建目录
 - [ ] 密钥只在 `.env`，说明书里只有键名
+- [ ] 需要可调参数时已在 finalize 的 params 里声明，密钥只留 .env
 - [ ] `finalize` 验收通过，台账里能看到这个应用
 - [ ] 已交代使用、关闭、卸载方式

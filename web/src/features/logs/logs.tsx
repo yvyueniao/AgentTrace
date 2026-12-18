@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import dayjs from 'dayjs'
-import { ShieldAlert } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { Card, Checkbox, Segmented } from '../../components/primitives/ui'
 import { EmptyState, InlineError, useToast } from '../../components/overlays/feedback-controls'
 import { Pill, PillSelect, PillStatus } from '../../components/patterns/kit'
-import { PageActions } from '../../layouts/actions'
 import { useStore } from '../../app/bootstrap/scope'
 import { agentTraceScope, useTrace } from '../../app/bootstrap/agenttrace'
 import { failureText } from '../../services/agenttrace-api'
@@ -24,6 +23,7 @@ const STATUS_VIEW: Record<LogStatus, { tone: 'success' | 'danger' | 'warning' | 
   failed: { tone: 'warning', label: '失败' },
   pending: { tone: 'info', label: '待审批' },
 }
+const PAGE_SIZE = 10
 
 function ApprovalCard({
   approval,
@@ -71,6 +71,10 @@ function ApprovalCard({
   )
 }
 
+function entryDetail(entry: SystemLogEntry) {
+  return entry.detail ? JSON.stringify(entry.detail, null, 2) : '（这条记录没有入参摘要）'
+}
+
 // 表面只留人话：动作给人话名称，操作原码只出现在展开的明细里。
 function LogEntry({ entry, appName }: { entry: SystemLogEntry; appName: string }) {
   const status = STATUS_VIEW[entry.status] ?? STATUS_VIEW.ok
@@ -91,7 +95,7 @@ function LogEntry({ entry, appName }: { entry: SystemLogEntry; appName: string }
           · 操作原码：
           <code className="atMono">{entry.action}</code>
         </p>
-        <pre>{entry.detail ? JSON.stringify(entry.detail, null, 2) : '（这条记录没有入参摘要）'}</pre>
+        <pre>{entryDetail(entry)}</pre>
       </div>
     </details>
   )
@@ -107,10 +111,14 @@ export function LogsPage() {
   const [category, setCategory] = useState<LogCategory | ''>('')
   const [appId, setAppId] = useState('')
   const [onlyBlocked, setOnlyBlocked] = useState(false)
+  const [view, setView] = useState<'timeline' | 'table'>('timeline')
+  const [expanded, setExpanded] = useState('')
+  const [page, setPage] = useState(1)
+  const [total, setTotal] = useState(0)
+  const [truncated, setTruncated] = useState(false)
   const [phase, setPhase] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [message, setMessage] = useState('')
   const [deciding, setDeciding] = useState('')
-  const [simulating, setSimulating] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const [toast, holder] = useToast()
   const decidable = can('approvals.decide')
@@ -120,22 +128,37 @@ export function LogsPage() {
     async (signal?: AbortSignal) => {
       if (!repository) return
       try {
-        const [page, rows] = await Promise.all([
-          repository.systemLogs({ category, appId, limit: 200 }, signal),
+        const [result, rows] = await Promise.all([
+          repository.systemLogs(
+            {
+              category,
+              appId,
+              status: onlyBlocked ? ['denied', 'failed'] : '',
+              limit: PAGE_SIZE,
+              offset: (page - 1) * PAGE_SIZE,
+            },
+            signal,
+          ),
           repository.listApps({}, signal),
         ])
         if (signal?.aborted) return
-        setEntries(page.entries)
+        setEntries(result.entries)
+        setTotal(result.total)
+        setTruncated(result.truncated)
         setApps(rows)
         setPhase('ready')
         setMessage('')
+        // 删到最后一页没有内容时自动回到有内容的最后一页。
+        if (result.entries.length === 0 && page > 1) {
+          setPage(Math.max(1, Math.ceil(result.total / PAGE_SIZE)))
+        }
       } catch (error) {
         if (signal?.aborted) return
         setPhase('failed')
         setMessage(failureText(error, '读取系统日志失败'))
       }
     },
-    [repository, category, appId],
+    [repository, category, appId, onlyBlocked, page],
   )
   useEffect(() => {
     if (!repository) return
@@ -147,6 +170,10 @@ export function LogsPage() {
       controller.abort()
     }
   }, [repository, trace.revision, load])
+  // 筛选条件一变就回到第 1 页，避免停留在已不存在的页码。
+  useEffect(() => {
+    setPage(1)
+  }, [category, appId, onlyBlocked, repository])
   useEffect(() => {
     void store.refreshApprovals().catch(() => {})
   }, [store, repository])
@@ -156,9 +183,11 @@ export function LogsPage() {
     return () => clearInterval(timer)
   }, [approvals.length])
 
-  const visible = useMemo(
-    () => (onlyBlocked ? entries.filter((entry) => entry.status === 'denied' || entry.status === 'failed') : entries),
-    [entries, onlyBlocked],
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const visible = entries
+  const appName = useCallback(
+    (id: string | null | undefined) => (id ? (apps.find((app) => app.id === id)?.name ?? '') : ''),
+    [apps],
   )
 
   async function decide(id: string, decision: 'approve' | 'reject') {
@@ -172,27 +201,10 @@ export function LogsPage() {
       setDeciding('')
     }
   }
-  async function simulate() {
-    setSimulating(true)
-    try {
-      await store.simulate()
-    } catch (error) {
-      toast('error', plainText(failureText(error, '模拟没有成功')))
-    } finally {
-      setSimulating(false)
-    }
-  }
 
   return (
     <div className="logsPage stack">
       {holder}
-      <PageActions>
-        {repository?.simulateEscalation && (
-          <Pill kind="outline" icon={<ShieldAlert size={13} />} loading={simulating} onClick={() => void simulate()}>
-            模拟越界审批
-          </Pill>
-        )}
-      </PageActions>
       <Card className="logsCard">
         <section className="approvalsArea" aria-label="待你审批">
           <h2>待你审批</h2>
@@ -219,7 +231,20 @@ export function LogsPage() {
       <Card className="logsCard">
         <div className="cardHeading">
           <h2>操作记录</h2>
-          <p className="total">共 {visible.length} 条</p>
+          <div className="logHeadingTools">
+            <p className="total">共 {total} 条</p>
+            <Segmented
+              value={view}
+              onChange={(value) => {
+                setView(value as 'timeline' | 'table')
+                setExpanded('')
+              }}
+              options={[
+                { value: 'timeline', label: '时间线' },
+                { value: 'table', label: '表格' },
+              ]}
+            />
+          </div>
         </div>
         <div className="filters">
           <Segmented
@@ -248,16 +273,114 @@ export function LogsPage() {
           <p role="status">正在读取操作记录…</p>
         ) : visible.length === 0 ? (
           <EmptyState
-            kind={entries.length ? 'filtered' : 'empty'}
-            title={entries.length ? '没有符合条件的记录' : '暂无记录'}
-            description={entries.length ? '放宽筛选条件再看看。' : '你和 AI 的每一步操作都会记在这里。'}
+            kind={total > 0 ? 'filtered' : 'empty'}
+            title={total > 0 ? '这一页没有记录了' : onlyBlocked ? '没有拦截或失败的记录' : '暂无记录'}
+            description={
+              total > 0 ? '回到上一页看看。' : onlyBlocked ? '放开筛选就能看到全部操作记录。' : '你和 AI 的每一步操作都会记在这里。'
+            }
+            action={
+              total > 0 ? (
+                <Pill kind="outline" onClick={() => setPage((current) => Math.max(1, current - 1))}>
+                  上一页
+                </Pill>
+              ) : onlyBlocked ? (
+                <Pill kind="outline" onClick={() => setOnlyBlocked(false)}>
+                  显示全部
+                </Pill>
+              ) : undefined
+            }
           />
         ) : (
-          <div className="logTimeline">
-            {visible.map((entry) => (
-              <LogEntry key={entry.id} entry={entry} appName={apps.find((app) => app.id === entry.appId)?.name ?? ''} />
-            ))}
-          </div>
+          <>
+            {truncated && <p className="logNote">日志较长，这里只读取最近的记录，更早的不再显示。</p>}
+            {view === 'timeline' ? (
+              <div className="logTimeline">
+                {visible.map((entry) => (
+                  <LogEntry key={entry.id} entry={entry} appName={appName(entry.appId)} />
+                ))}
+              </div>
+            ) : (
+              <div className="logTableWrap">
+                <table className="logTable">
+                  <thead>
+                    <tr>
+                      <th>时间</th>
+                      <th>结果</th>
+                      <th>类别</th>
+                      <th>操作</th>
+                      <th>应用</th>
+                      <th>操作者</th>
+                      <th aria-label="展开明细" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visible.map((entry) => {
+                      const status = STATUS_VIEW[entry.status] ?? STATUS_VIEW.ok
+                      const open = expanded === entry.id
+                      return (
+                        <Fragment key={entry.id}>
+                          <tr
+                            className="logTableRow"
+                            aria-expanded={open}
+                            onClick={() => setExpanded(open ? '' : entry.id)}
+                          >
+                            <td>
+                              <time dateTime={entry.at}>{dayjs(entry.at).format('MM-DD HH:mm:ss')}</time>
+                            </td>
+                            <td>
+                              <PillStatus tone={status.tone}>{status.label}</PillStatus>
+                            </td>
+                            <td>{CATEGORY_LABEL[entry.category] ?? '其他'}</td>
+                            <td>{actionLabel(entry.action)}</td>
+                            <td>{appName(entry.appId) || '—'}</td>
+                            <td>{actorLabel(entry.actor)}</td>
+                            <td>
+                              <ChevronDown
+                                size={14}
+                                className="rowChevron"
+                                data-open={open || undefined}
+                                aria-hidden="true"
+                              />
+                            </td>
+                          </tr>
+                          {open && (
+                            <tr className="logTableDetail">
+                              <td colSpan={7}>
+                                <p>
+                                  耗时：{entry.durationMs === null ? '未记录' : entry.durationMs + ' 毫秒'} · 操作原码：
+                                  <code className="atMono">{entry.action}</code>
+                                </p>
+                                <pre>{entryDetail(entry)}</pre>
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="logPager">
+              <Pill
+                kind="outline"
+                disabled={page <= 1 || phase === 'loading'}
+                onClick={() => setPage((current) => Math.max(1, current - 1))}
+              >
+                上一页
+              </Pill>
+              <span className="pagerText" role="status">
+                第 {page} / {pageCount} 页 · 共 {total} 条
+              </span>
+              <Pill
+                kind="outline"
+                disabled={page >= pageCount || phase === 'loading'}
+                onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
+              >
+                下一页
+              </Pill>
+            </div>
+          </>
         )}
       </Card>
     </div>

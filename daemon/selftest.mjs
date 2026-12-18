@@ -34,10 +34,10 @@ async function freePort() {
   return port
 }
 
-async function api(method, urlPath, body) {
+async function api(method, urlPath, body, headers) {
   const response = await fetch(base + urlPath, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(60000),
   })
@@ -108,6 +108,29 @@ console.log('demo-script: done')
 `
 
 const NOOP_JS = "console.log('noop')\n"
+const ARGS_JS = `console.log('args:' + JSON.stringify(process.argv.slice(2)))
+console.log('env:' + (process.env.DEMO_PARAM_ENV ?? 'none'))
+console.log('secret:' + (process.env.PARAMS_DEMO_KEY ?? 'none'))
+`
+const PARAM_SPEC = [
+  { key: 'outDir', label: '输出文件夹', type: 'path', value: '', arg: '--out', quote: true },
+  { key: 'batch', label: '每批数量', type: 'number', value: 200, min: 1, max: 5000, step: 50, unit: '个', arg: '--batch', envKey: 'DEMO_PARAM_ENV' },
+  { key: 'dryRun', label: '只预览', type: 'switch', value: false, flag: '--dry-run' },
+  {
+    key: 'rule',
+    label: '命名规则',
+    type: 'select',
+    value: '学号-姓名',
+    options: [
+      ['学号-姓名', '学号-姓名'],
+      ['姓名', '姓名'],
+    ],
+    arg: '--rule',
+    quote: true,
+  },
+  { key: 'apiKey', label: '服务密钥', type: 'secret', envKey: 'PARAMS_DEMO_KEY' },
+]
+
 const INDEX_HTML = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>demo-static</title></head>
 <body><h1>agenttrace demo static</h1></body></html>
@@ -185,6 +208,147 @@ async function run() {
     launch: { command: 'node', args: ['x.js'] },
   })
   record('拒绝写入含凭据形态明文的说明书', badValue.status === 400 && badValue.error?.code === 'SENSITIVE_CONTENT', `${badValue.status} ${badValue.error?.code}`)
+
+  // ---- params: manifest contract, cage .env, preview and temporary overrides ----
+  const secretValue = 'super-secret-param-value-9f3a'
+  await must('POST', '/api/apps', {
+    id: 'demo-params',
+    name: '演示可调参数',
+    type: 'script',
+    launch: { command: 'node', args: ['args.js'], cwd: 'app' },
+    params: PARAM_SPEC,
+  })
+  write(path.join(root, 'apps', 'demo-params', 'app', 'args.js'), ARGS_JS)
+  const paramView = await must('GET', '/api/apps/demo-params/params')
+  const secretParam = paramView.params.find((item) => item.type === 'secret')
+  record(
+    'params：五类参数原样回读且密钥只有 configured',
+    paramView.params.length === 5 && secretParam && !('value' in secretParam) && paramView.secrets.apiKey === false,
+    `params=${paramView.params.map((item) => item.key).join(',')}`,
+  )
+
+  const badParamCases = [
+    ['密钥写进说明书被拒', { params: [{ key: 'apiKey', label: '服务密钥', type: 'secret', value: 'x' }] }, 'SECRET_VALUE_IN_MANIFEST'],
+    ['number 的 min 大于 max 被拒', { params: [{ key: 'n1', label: '数量', type: 'number', min: 9, max: 1 }] }, 'INVALID_PARAM_VALUE'],
+    ['select 值不在选项内被拒', { params: [{ key: 's1', label: '规则', type: 'select', options: [['a', 'A']], value: 'b' }] }, 'INVALID_PARAM_VALUE'],
+    [
+      '重复 key 被拒',
+      {
+        params: [
+          { key: 'dup', label: '一', type: 'text' },
+          { key: 'dup', label: '二', type: 'text' },
+        ],
+      },
+      'INVALID_PARAM_KEY',
+    ],
+  ]
+  for (const [name, payload, code] of badParamCases) {
+    const result = await api('PUT', '/api/apps/demo-params/params', payload)
+    record(`params：${name}`, result.status === 400 && result.error?.code === code, `${result.status} ${result.error?.code}`)
+  }
+  const staticParams = await api('POST', '/api/apps', {
+    id: 'demo-static-params',
+    type: 'static_web',
+    static: { dir: 'app' },
+    params: [{ key: 'p1', label: '参数', type: 'text' }],
+  })
+  record(
+    'params：static_web 不允许声明参数',
+    staticParams.status === 400 && staticParams.error?.code === 'PARAMS_NOT_SUPPORTED',
+    `${staticParams.status} ${staticParams.error?.code}`,
+  )
+
+  const envFile = path.join(root, 'apps', 'demo-params', 'app', '.env')
+  write(envFile, '# 保留这行注释\nOTHER_KEY=keep\n')
+  const setSecret = await must('PUT', '/api/apps/demo-params/params/apiKey/secret', { value: secretValue })
+  const afterSet = await must('GET', '/api/apps/demo-params/params')
+  const envAfterSet = fs.readFileSync(envFile, 'utf8')
+  record(
+    '密钥写进笼内 .env 且接口只回传已配置',
+    setSecret.configured === true && afterSet.secrets.apiKey === true && envAfterSet.includes('PARAMS_DEMO_KEY=' + secretValue),
+    `configured=${setSecret.configured}`,
+  )
+  const allLogs = await must('GET', '/api/system/logs?limit=1000')
+  record(
+    '密钥明文不出现在接口响应与系统日志里',
+    !JSON.stringify(afterSet).includes(secretValue) && !JSON.stringify(allLogs).includes(secretValue),
+    `日志条数=${allLogs.entries.length}`,
+  )
+
+  const clearSecret = await must('DELETE', '/api/apps/demo-params/params/apiKey/secret')
+  const afterClear = await must('GET', '/api/apps/demo-params/params')
+  const envAfterClear = fs.readFileSync(envFile, 'utf8')
+  record(
+    '清空密钥只删目标键，注释与其他键保留',
+    clearSecret.configured === false &&
+      afterClear.secrets.apiKey === false &&
+      !envAfterClear.includes('PARAMS_DEMO_KEY') &&
+      envAfterClear.includes('OTHER_KEY=keep') &&
+      envAfterClear.includes('# 保留这行注释'),
+    envAfterClear.replace(/\n/g, ' '),
+  )
+
+  const preview = await must('POST', '/api/apps/demo-params/params/preview', {
+    values: { outDir: 'D:\\论文\\已改名', batch: 300, dryRun: true, rule: '姓名' },
+  })
+  record(
+    'params：预览命令按 arg / flag / quote 展开',
+    preview.args.includes('--out') &&
+      preview.args.includes('D:\\论文\\已改名') &&
+      preview.args.includes('--batch') &&
+      preview.args.includes('300') &&
+      preview.args.includes('--dry-run') &&
+      preview.args.includes('--rule') &&
+      preview.args.includes('姓名') &&
+      preview.command.includes('"D:\\论文\\已改名"'),
+    preview.command,
+  )
+
+  const manifestFile = path.join(root, 'apps', 'demo-params', 'agenttrace.app.json')
+  const manifestBefore = fs.readFileSync(manifestFile, 'utf8')
+  const runWithParams = await must('POST', '/api/apps/demo-params/run', {
+    params: { outDir: 'out-test', batch: 321, dryRun: true, rule: '姓名' },
+  })
+  const manifestAfter = fs.readFileSync(manifestFile, 'utf8')
+  record(
+    'params：带临时参数运行一次且不落盘',
+    runWithParams.output.includes('"321"') &&
+      runWithParams.output.includes('"姓名"') &&
+      runWithParams.output.includes('"--dry-run"') &&
+      runWithParams.output.includes('env:321') &&
+      manifestBefore === manifestAfter,
+    runWithParams.output.split('\n')[0],
+  )
+
+  const page1 = await must('GET', '/api/system/logs?limit=5')
+  const page2 = await must('GET', '/api/system/logs?limit=5&offset=5')
+  record(
+    '系统日志：offset 真分页且 total 不变',
+    page2.offset === 5 &&
+      page2.total === page1.total &&
+      typeof page2.truncated === 'boolean' &&
+      page1.entries[0]?.id === allLogs.entries[0]?.id &&
+      page2.entries.every((entry) => !page1.entries.some((first) => first.id === entry.id)),
+    `第 1 页=${page1.entries.length} 第 2 页=${page2.entries.length} total=${page2.total}`,
+  )
+
+  const pickParamNoApp = await api('POST', '/api/fs/pick-dir', { key: 'param' })
+  record(
+    'pick-dir：给参数选目录时必须说明软件',
+    pickParamNoApp.status === 400 && pickParamNoApp.error?.code === 'INVALID_PICK_REQUEST',
+    `${pickParamNoApp.status} ${pickParamNoApp.error?.code}`,
+  )
+  const pickParamMcp = await api(
+    'POST',
+    '/api/fs/pick-dir',
+    { key: 'param', appId: 'demo-params', paramKey: 'outDir' },
+    { 'X-AgentTrace-Actor': 'mcp', 'X-AgentTrace-Tool': 'pick_dir' },
+  )
+  record(
+    'pick-dir：拒绝 AI 弹出系统文件夹选择框',
+    pickParamMcp.status === 403 && pickParamMcp.error?.code === 'PICK_USER_ONLY',
+    `${pickParamMcp.status} ${pickParamMcp.error?.code}`,
+  )
 
   // ---- create fixtures ----
   const externalStatic = path.join(root, 'external-demo-static')
@@ -378,7 +542,7 @@ async function run() {
   const uninstallExternal = await must('POST', '/api/apps/demo-external/uninstall', { keepData: false, deleteExternalPaths: [externalDemo] })
   record('externalPaths 勾选后移入回收站', uninstallExternal.externalPaths[0].removed === true && !fs.existsSync(externalDemo), `path=${externalDemo}`)
 
-  for (const id of ['demo-script', 'demo-tier2', 'demo-idle', 'demo-broken']) {
+  for (const id of ['demo-script', 'demo-tier2', 'demo-idle', 'demo-broken', 'demo-params']) {
     await must('POST', `/api/apps/${id}/uninstall`, { keepData: false })
   }
   const remainingApps = await must('GET', '/api/apps')

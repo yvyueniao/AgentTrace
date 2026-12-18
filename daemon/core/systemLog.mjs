@@ -37,19 +37,29 @@ export class SystemLog {
   }
 
   // Newest first. Only the tail of the file is read so a long history cannot stall the UI.
-  query({ category, appId, status, limit = 100 } = {}) {
+  // status 支持逗号分隔多值（例如 denied,failed），offset 用于真分页。
+  query({ category, appId, status, limit = 100, offset = 0 } = {}) {
     const max = Math.min(Math.max(Number(limit) || 100, 1), 1000)
+    const start = Number.isInteger(Number(offset)) && Number(offset) > 0 ? Number(offset) : 0
+    const statuses = new Set(
+      String(status ?? '')
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean),
+    )
     let text = ''
+    let truncated = false
     try {
       const stat = fs.statSync(this.file)
-      const start = Math.max(0, stat.size - MAX_READ_BYTES)
-      const buffer = Buffer.alloc(stat.size - start)
+      truncated = stat.size > MAX_READ_BYTES
+      const from = Math.max(0, stat.size - MAX_READ_BYTES)
+      const buffer = Buffer.alloc(stat.size - from)
       const fd = fs.openSync(this.file, 'r')
-      fs.readSync(fd, buffer, 0, buffer.length, start)
+      fs.readSync(fd, buffer, 0, buffer.length, from)
       fs.closeSync(fd)
       text = buffer.toString('utf8')
     } catch {
-      return { file: this.file, total: 0, entries: [] }
+      return { file: this.file, total: 0, offset: start, truncated: false, entries: [] }
     }
     const entries = []
     for (const line of text.split('\n')) {
@@ -62,10 +72,16 @@ export class SystemLog {
       }
       if (category && record.category !== category) continue
       if (appId && record.appId !== appId) continue
-      if (status && record.status !== status) continue
+      if (statuses.size > 0 && !statuses.has(record.status)) continue
       entries.push(record)
     }
     entries.reverse()
-    return { file: this.file, total: entries.length, entries: entries.slice(0, max) }
+    return {
+      file: this.file,
+      total: entries.length,
+      offset: start,
+      truncated,
+      entries: entries.slice(start, start + max),
+    }
   }
 }

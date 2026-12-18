@@ -421,6 +421,252 @@
     padding-inline: var(--space-2);
     font: var(--font-text-control);
   }
+  /* 首页紧凑总览条：四张等分指标卡，点击即筛选 / 排序。 */
+  .overviewBar {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+  }
+  .overviewCards {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-2);
+    flex: 1 1 34rem;
+    min-width: 0;
+  }
+  .metricCard {
+    position: relative;
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-3);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-card);
+    background: var(--card-bg);
+    min-width: 0;
+  }
+  .metricCard[data-active] {
+    border-color: var(--accent);
+    background: var(--accent-soft-strong);
+  }
+  .metricHit {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    cursor: pointer;
+  }
+  .metricTop {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding-right: var(--space-4);
+  }
+  .metricLabel {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .metricDot {
+    flex: none;
+    width: var(--dot);
+    height: var(--dot);
+    border-radius: var(--radius-pill);
+    background: var(--status-neutral);
+  }
+  .metricDot[data-tone='success'] {
+    background: var(--status-success);
+  }
+  .metricDot[data-tone='warning'] {
+    background: var(--status-warning);
+  }
+  .metricValue {
+    font: var(--text-control-weight) var(--text-reading-size) / var(--text-control-line) var(--font-family);
+    color: var(--ink-1);
+    font-variant-numeric: tabular-nums;
+  }
+  .metricValue small {
+    margin-left: var(--space-1);
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .metricSub {
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .typeCells {
+    display: inline-flex;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .typeCell {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    font-variant-numeric: tabular-nums;
+  }
+  .typeDot {
+    display: inline-block;
+    flex: none;
+    width: var(--dot);
+    height: var(--dot);
+    border-radius: var(--radius-sm);
+    background: var(--type-portable);
+  }
+  .typeDot[data-type='web_service'] {
+    background: var(--type-web);
+  }
+  .typeDot[data-type='static_web'] {
+    background: var(--type-static);
+  }
+  .typeDot[data-type='script'] {
+    background: var(--type-script);
+  }
+  .metricHint {
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-2);
+    z-index: 1;
+    display: inline-flex;
+  }
+  .appCard[data-write-alert] {
+    border-color: var(--status-warning);
+  }
+
+  /* 参数与配置 */
+  .paramsPanel .paramList {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .paramRowWrap {
+    display: grid;
+    gap: var(--space-2);
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--line-subtle);
+  }
+  .paramRowWrap:last-child {
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+  .paramRow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+    gap: var(--space-3);
+    align-items: start;
+  }
+  .paramLabel {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .paramName {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--ink-1);
+    font: var(--font-text-control);
+  }
+  .paramDesc,
+  .paramUnit,
+  .paramHint {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .paramDesc {
+    overflow-wrap: anywhere;
+  }
+  .paramDirty {
+    display: inline-block;
+    flex: none;
+    width: var(--dot);
+    height: var(--dot);
+    border-radius: var(--radius-pill);
+    background: var(--status-warning);
+  }
+  .paramControl {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .paramInputRow {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .paramInputRow .ant-input,
+  .paramInputRow .ant-input-number,
+  .paramControl .ant-select {
+    min-width: 0;
+    flex: 1 1 8rem;
+  }
+  .paramSecret {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .secretEditor {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .paramError {
+    color: var(--status-error);
+    font: var(--font-text-meta);
+  }
+  .paramRowWrap[data-error] .paramName {
+    color: var(--status-error);
+  }
+  .launchPreview {
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-control);
+    background: var(--paper-sunken);
+  }
+  .launchPreview pre {
+    margin: 0;
+    overflow-x: auto;
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .paramsActions,
+  .paramsFooter {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .paramsFooter {
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line-subtle);
+  }
+  .paramsSaved {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+  }
+  .paramsEmpty {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--ink-2);
+  }
+
   @container (width >= 760px) {
     .appGrid {
       grid-template-columns: repeat(2, minmax(0, 1fr));

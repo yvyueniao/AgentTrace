@@ -41,10 +41,10 @@ function write(file, content) {
   fs.writeFileSync(file, content, 'utf8')
 }
 
-async function api(method, urlPath, body) {
+async function api(method, urlPath, body, headers) {
   const response = await fetch(base + urlPath, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(120000),
   })
@@ -284,6 +284,29 @@ async function run() {
     `脱敏处数=${masked} 原文残留=${logsText.includes('sk-abcdefghijklmnopqrstuvwxyz123456')}`,
   )
 
+  // ---- 参数与密钥只能由人操作：mcp actor 一律 403 ----
+  const mcpHeaders = { 'X-AgentTrace-Actor': 'mcp', 'X-AgentTrace-Tool': 'params_probe' }
+  const mcpWriteParams = await api(
+    'PUT',
+    '/api/apps/collab-demo/params',
+    { params: [{ key: 'batch', label: '每批数量', type: 'number', min: 1, max: 10, value: 2 }] },
+    mcpHeaders,
+  )
+  const mcpWriteSecret = await api(
+    'PUT',
+    '/api/apps/collab-demo/params/apiKey/secret',
+    { value: 'mcp-should-never-write-this' },
+    mcpHeaders,
+  )
+  const mcpRunWithParams = await api('POST', '/api/apps/collab-demo/run', { params: { batch: 2 } }, mcpHeaders)
+  record(
+    'AI 写参数、写密钥、带参运行一律 403',
+    [mcpWriteParams, mcpWriteSecret, mcpRunWithParams].every(
+      (item) => item.status === 403 && item.error?.code === 'PARAMS_USER_ONLY',
+    ),
+    `${mcpWriteParams.status}/${mcpWriteSecret.status}/${mcpRunWithParams.status}`,
+  )
+
   // ---- 3. policy modes ----
   const initialPolicy = await must('GET', '/api/policy')
   record('默认策略为 ask（每次询问）', initialPolicy.mode === 'ask', `mode=${initialPolicy.mode} 超时=${initialPolicy.approvalTimeoutMs}ms`)
@@ -429,6 +452,18 @@ async function run() {
     '系统日志倒序返回且带耗时',
     descending && mcpLogs.entries.every((entry) => typeof entry.durationMs === 'number'),
     `倒序=${descending} 末条=${mcpLogs.entries[0]?.action}`,
+  )
+  const multiStatus = await must('GET', '/api/system/logs?status=denied,failed&limit=200')
+  const pagedLogs = await must('GET', '/api/system/logs?limit=2&offset=2')
+  record(
+    '系统日志：status 多值筛选与 offset 分页',
+    multiStatus.entries.length > 0 &&
+      multiStatus.entries.every((entry) => entry.status === 'denied' || entry.status === 'failed') &&
+      pagedLogs.offset === 2 &&
+      pagedLogs.total >= 4 &&
+      typeof pagedLogs.truncated === 'boolean' &&
+      pagedLogs.entries.every((entry) => !mcpLogs.entries.slice(0, 2).some((first) => first.id === entry.id)),
+    `多值=${multiStatus.entries.length} 第 3 页起=${pagedLogs.entries.length} total=${pagedLogs.total}`,
   )
   const escalationActions = [...new Set(escalationLogs.entries.map((entry) => entry.action))]
   record(

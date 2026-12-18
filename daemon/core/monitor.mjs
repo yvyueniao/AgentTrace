@@ -8,6 +8,9 @@ const MB = 1024 * 1024
 const round1 = (value) => Math.round(value * 10) / 10
 const diskCache = new Map()
 const appendCounters = new Map()
+// listApps 是高频快照调用，不能每次为每个应用读整个 metrics 文件。
+const lastPointCache = new Map()
+const POINT_TTL_MS = 5000
 
 export function metricsFile(ctx, app) {
   return path.join(ctx.registry.cageDir(app.id), 'logs', 'metrics.jsonl')
@@ -155,10 +158,24 @@ export function inspectApp(ctx, scan, app, { persist = true } = {}) {
   }
 }
 
+// 最近 1 小时最后一个采样点带 5 秒缓存，避免列表页反复读盘。
+function latestPoint(ctx, app) {
+  const key = `${ctx.config.appsDir}|${app.id}`
+  const cached = lastPointCache.get(key)
+  if (cached && Date.now() - cached.at < POINT_TTL_MS) return cached.point
+  const point = readMetrics(ctx, app, { hours: 1 }).at(-1) ?? null
+  lastPointCache.set(key, { at: Date.now(), point })
+  return point
+}
+
 export function describeApp(ctx, scan, app) {
   const info = inspectApp(ctx, scan, app)
+  const point = latestPoint(ctx, app)
+  const writeMBpm = typeof point?.writeMBpm === 'number' ? point.writeMBpm : null
   return {
     ...info,
+    writeMBpm,
+    writeAlert: writeMBpm !== null && writeMBpm > ctx.config.writeRateWarnMBPerMin,
     cage: ctx.registry.cageDir(app.id),
     description: app.description ?? '',
     envKeyNames: app.envKeyNames ?? [],
@@ -336,7 +353,7 @@ export async function runCheckup(ctx, { id } = {}) {
         category: 'runaway',
         severity: 'high',
         title: '孤儿进程',
-        detail: `原托管进程 pid ${entry.pid} 已不存在，但仍有 ${info.pids.length} 个关联进程存活（pid ${info.pids.join(', ')}）`,
+        detail: `原托管进程（运行编号 ${entry.pid}）已不存在，但仍有 ${info.pids.length} 个关联进程存活（运行编号 ${info.pids.join(', ')}）`,
         actions: ['stop'],
       })
     }
@@ -374,10 +391,10 @@ export async function runCheckup(ctx, { id } = {}) {
           category: 'port',
           severity: 'high',
           title: '端口冲突',
-          detail: `声明端口 ${app.port} 已被本机其他进程占用（pid ${owner.pid} ${proc?.name ?? '未知'}）`,
+          detail: `声明端口 ${app.port} 已被本机其他进程占用（运行编号 ${owner.pid} ${proc?.name ?? '未知'}）`,
           // Stopping this app cannot free a port owned by an unrelated program.
           actions: [],
-          hint: '占用者与本应用无关，停止本应用无效：请到该程序释放端口，或把说明书中的 port 改成空闲端口后重启',
+          hint: '占用者与本应用无关，停止本应用无效：请到该程序释放端口，或把说明书里的端口改成空闲端口后重启',
         })
       }
     }
@@ -392,7 +409,7 @@ export async function runCheckup(ctx, { id } = {}) {
         category: 'disk',
         severity: 'medium',
         title: '日志体积异常',
-        detail: `logs/ 已达 ${round1(disk.logBytes / MB)} MB（阈值 ${round1(ctx.config.logBytesWarn / MB)} MB）`,
+        detail: `运行日志已占 ${round1(disk.logBytes / MB)} MB（阈值 ${round1(ctx.config.logBytesWarn / MB)} MB）`,
         actions: ['logs'],
       })
     }

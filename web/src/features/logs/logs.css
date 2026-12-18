@@ -136,6 +136,86 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+  .logHeadingTools {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+  }
+  .logNote {
+    color: var(--muted);
+    font: var(--font-text-meta);
+  }
+  .logTableWrap {
+    overflow-x: auto;
+  }
+  .logTable {
+    width: 100%;
+    border-collapse: collapse;
+    font: var(--font-text-meta);
+  }
+  .logTable th {
+    padding: var(--space-2);
+    border-bottom: 1px solid var(--line-subtle);
+    color: var(--muted);
+    font-weight: var(--text-meta-weight);
+    text-align: left;
+    white-space: nowrap;
+  }
+  .logTableRow {
+    border-bottom: 1px solid var(--line-subtle);
+    cursor: pointer;
+  }
+  .logTableRow:hover {
+    background: var(--paper-sunken);
+  }
+  .logTableRow td {
+    padding: var(--space-2);
+    vertical-align: middle;
+    white-space: nowrap;
+  }
+  .logTableRow time {
+    font-variant-numeric: tabular-nums;
+  }
+  .rowChevron {
+    color: var(--muted);
+    transition: transform var(--motion-fast) var(--ease-out);
+  }
+  .rowChevron[data-open] {
+    transform: rotate(180deg);
+  }
+  .logTableDetail td {
+    padding: var(--space-3);
+    background: var(--paper-sunken);
+  }
+  .logTableDetail p {
+    color: var(--muted);
+    font: var(--font-text-meta);
+  }
+  .logTableDetail pre {
+    margin: var(--space-2) 0 0;
+    max-height: 40dvh;
+    overflow: auto;
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: var(--text-meta-size);
+    line-height: var(--text-meta-line);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .logPager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line-subtle);
+  }
+  .pagerText {
+    color: var(--muted);
+    font: var(--font-text-meta);
+    font-variant-numeric: tabular-nums;
+  }
   @container (width < 560px) {
     .approvalFacts {
       grid-template-columns: minmax(0, 1fr);

@@ -10,6 +10,8 @@ export function overlayMask(interaction: Interaction) {
 }
 export const mask = { backgroundColor: 'var(--color-mask)' }
 const navigation = { mask, header: { background: 'var(--sidebar-bg)' }, body: { padding: 0 } }
+// 详情巡检：沿用统一的抽屉内边距与标题栏，只在语义上区分于导航抽屉。
+const inspect = { mask }
 
 // A conditional editor can unmount before the library's closing animation runs.
 // Only restore an orphaned focus, never steal it from a new route or another dialog.
@@ -24,16 +26,21 @@ export function useReturnFocus(open?: boolean) {
   }, [open])
 }
 
+export type DrawerPreset = 'navigation' | 'inspect'
 export function Drawer({
   preset,
   interaction = 'view',
   ...props
 }: Omit<DrawerProps, OverlayOptions> & {
-  preset?: 'navigation'
+  preset?: DrawerPreset
   interaction?: Interaction
 }) {
   useReturnFocus(props.open)
   return (
-    <AntDrawer {...props} mask={overlayMask(interaction)} styles={preset === 'navigation' ? navigation : { mask }} />
+    <AntDrawer
+      {...props}
+      mask={overlayMask(interaction)}
+      styles={preset === 'navigation' ? navigation : preset === 'inspect' ? inspect : { mask }}
+    />
   )
 }

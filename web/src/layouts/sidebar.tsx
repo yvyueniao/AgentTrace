@@ -2,6 +2,7 @@ import { Link } from 'react-router'
 import { Tooltip } from '../components/primitives/base'
 import { PanelLeftClose, PanelLeftOpen, ChevronsLeft, ChevronsRight } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
 import './sidebar.css'
 
 type Item = { path: string; title: string; icon: LucideIcon; development?: boolean; badge?: number }
@@ -36,8 +37,10 @@ type SidebarProps = {
   expanded?: boolean
   onNavigate?: () => void
   drawer?: boolean
+  // 底座只接收一个 ReactNode，业务入口由 main.tsx 传入。
+  footerExtra?: ReactNode
 }
-export function Sidebar({ app, variant, active, compact, toggle, expanded, onNavigate, drawer }: SidebarProps) {
+export function Sidebar({ app, variant, active, compact, toggle, expanded, onNavigate, drawer, footerExtra }: SidebarProps) {
   const Brand = app.mark ?? app.logo
   const Fold = variant === 'A' ? (compact ? ChevronsRight : ChevronsLeft) : compact ? PanelLeftOpen : PanelLeftClose
   function entry(item: Item) {
@@ -85,7 +88,10 @@ export function Sidebar({ app, variant, active, compact, toggle, expanded, onNav
         </div>
       )}
       <nav aria-label="主要导航">{app.pages.map(entry)}</nav>
-      <div className="bottom">{entry(app.settings)}</div>
+      <div className="bottom">
+        {footerExtra}
+        {entry(app.settings)}
+      </div>
     </aside>
   )
 }

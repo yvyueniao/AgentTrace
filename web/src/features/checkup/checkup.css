@@ -19,9 +19,92 @@
     gap: var(--space-2);
     padding-bottom: var(--space-2);
   }
-  .groupHead h3 {
+  .groupToggle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    text-align: left;
+    min-width: 0;
+  }
+  .groupChevron {
+    flex: none;
+    color: var(--ink-3);
+    transition: transform var(--motion-fast) var(--ease-out);
+  }
+  .groupChevron[data-folded] {
+    transform: rotate(-90deg);
+  }
+  .groupName {
     font: var(--font-text-control);
     color: var(--ink-1);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* 顶部仪表盘：左半是可点卡片，重新检查按钮占右侧，与总览条同高。 */
+  .checkupDash {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    padding: var(--space-3);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-card);
+    background: var(--card-bg);
+  }
+  .dashFacts {
+    display: flex;
+    align-items: center;
+    gap: var(--space-5);
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .dashFacts > div {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-1);
+  }
+  .dashFacts span {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .dashFacts strong {
+    color: var(--ink-1);
+    font: var(--text-control-weight) var(--text-reading-size) / var(--text-control-line) var(--font-family);
+    font-variant-numeric: tabular-nums;
+  }
+  .dashFacts small {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .dashFacts .dashTime {
+    font: var(--font-text-control);
+  }
+  .checkupBand {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .bandTitle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font: var(--font-text-control);
+    color: var(--ink-2);
+  }
+  .bandTitle span {
+    min-width: var(--control-inline);
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--paper-sunken);
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+    text-align: center;
+  }
+  .cardHint {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
   }
   .checkupItems {
     margin: 0;

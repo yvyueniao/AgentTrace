@@ -201,6 +201,7 @@ async function runAll(payload) {
     dataPaths: payload.dataPaths,
     outputPaths: payload.outputPaths,
     externalPaths: payload.externalPaths,
+    params: payload.params,
   })
   report.phases.finalize = finalize
   if (!finalize.ok) {

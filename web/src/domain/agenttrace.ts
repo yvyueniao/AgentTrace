@@ -50,6 +50,8 @@ export type AppSummary = {
   daysIdle: number
   idle: boolean
   lastExitCode: number | null
+  writeMBpm: number | null
+  writeAlert: boolean
   description: string
   envKeyNames: string[]
   dataPaths: string[]
@@ -227,10 +229,37 @@ export type SystemLogEntry = {
 export type SystemLogQuery = {
   category?: LogCategory | ''
   appId?: string
-  status?: LogStatus | ''
+  status?: LogStatus | LogStatus[] | ''
   limit?: number
+  offset?: number
 }
-export type SystemLogPage = { file: string; total: number; entries: SystemLogEntry[] }
+export type SystemLogPage = { file: string; total: number; offset: number; truncated: boolean; entries: SystemLogEntry[] }
+
+// 可调参数：普通值落盘在说明书里，密钥只写笼内 .env，接口只回传是否已配置。
+export type ParamValue = string | number | boolean
+export type AppParamType = 'text' | 'path' | 'number' | 'switch' | 'select' | 'secret'
+export type AppParam = {
+  key: string
+  label: string
+  desc?: string
+  type: AppParamType
+  value?: ParamValue
+  min?: number
+  max?: number
+  step?: number
+  unit?: string
+  options?: [string, string][]
+  arg?: string
+  quote?: boolean
+  flag?: string
+  envKey?: string
+  required?: boolean
+  configured?: boolean
+}
+export type AppParamsPayload = { id: string; params: AppParam[]; secrets: Record<string, boolean> }
+export type LaunchPreview = { command: string; args: string[]; program: string; cwd: string }
+export type PickDirKey = 'appsDir' | 'desktopDir' | 'param'
+export type PickDirTarget = { appId: string; paramKey: string; initialDir?: string }
 export type McpConfig = {
   config: { mcpServers: { agenttrace: { command: string; args: string[]; env: Record<string, string> } } }
   nodePath: string
@@ -291,7 +320,12 @@ export interface AgentTraceRepository {
   appLogs(id: string, tail?: number, signal?: AbortSignal): Promise<AppLogs>
   startApp(id: string): Promise<StartResult>
   stopApp(id: string): Promise<StopResult>
-  runOnce(id: string): Promise<RunResult>
+  runOnce(id: string, options?: { params?: Record<string, ParamValue>; timeoutMs?: number }): Promise<RunResult>
+  appParams(id: string, signal?: AbortSignal): Promise<AppParamsPayload>
+  updateAppParams(id: string, params: AppParam[]): Promise<AppParamsPayload>
+  setParamSecret(id: string, key: string, value: string): Promise<{ key: string; configured: boolean }>
+  clearParamSecret(id: string, key: string): Promise<{ key: string; configured: boolean }>
+  previewLaunch(id: string, values?: Record<string, ParamValue>): Promise<LaunchPreview>
   createShortcut(id: string): Promise<ShortcutResult>
   removeShortcut(id: string): Promise<ShortcutResult>
   uninstall(id: string, options: { keepData: boolean; deleteExternalPaths: string[] }): Promise<UninstallReceipt>
@@ -305,10 +339,12 @@ export interface AgentTraceRepository {
   config(): Promise<DaemonConfig>
   updateConfig(patch: ConfigPatch): Promise<ConfigUpdateResult>
   subscribe(listener: (event: AgentTraceEvent) => void): () => void
-  // 仅演示仓库提供：模拟外部 AI 发起一条待审批请求。
+  // 仅演示仓库提供：模拟外部 AI 发起的申请，以及把沙盒重置回初始状态。
   simulateEscalation?(): Promise<void>
+  simulateUninstall?(): Promise<void>
+  resetDemo?(): Promise<void>
   // 仅本机仓库提供：系统文件夹选择框、资源管理器与桌面启动快捷方式（演示模式不提供）。
-  pickDirectory?(key: 'appsDir' | 'desktopDir'): Promise<PickDirResult>
+  pickDirectory?(key: PickDirKey, target?: PickDirTarget): Promise<PickDirResult>
   openDirectory?(target: OpenDirTarget): Promise<{ opened: boolean; path: string }>
   launcherShortcut?(): Promise<LauncherShortcut>
   createLauncherShortcut?(): Promise<{ file: string }>

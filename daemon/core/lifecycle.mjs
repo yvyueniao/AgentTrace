@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { AppError } from './errors.mjs'
 import { isInside } from './fsx.mjs'
+import { buildParamArgs, envFileFor, readEnvFile, validateParamValues } from './params.mjs'
 import { psQuote, runPowerShell } from './powershell.mjs'
 import { descendants, killTrees, matchCageProcesses, scanSystem } from './sysprobe.mjs'
 
@@ -54,15 +55,34 @@ export function expandPlaceholders(value, context) {
   return String(value).replace(/\$\{(CAGE|ROOT|APP|ENV|DATA|OUTPUTS|LOGS)\}/g, (_, key) => context[key.toLowerCase()])
 }
 
-export function resolveLaunch(manifest, context) {
+export function resolveLaunch(manifest, context, options = {}) {
   const launch = manifest.launch
   const cwd = path.resolve(context.cage, launch.cwd ?? 'app')
   let program = expandPlaceholders(launch.command, context)
   if (program === 'node' || program === 'node.exe') program = process.execPath
   else if (/[\\/]/.test(program)) program = path.resolve(context.cage, program)
   const args = (launch.args ?? []).map((arg) => expandPlaceholders(arg, context))
-  const env = { ...process.env, PYTHONUNBUFFERED: '1', AGENTTRACE_APP_ID: manifest.id, AGENTTRACE_CAGE: context.cage }
+  const env = { ...process.env, PYTHONUNBUFFERED: '1' }
   for (const [key, value] of Object.entries(launch.env ?? {})) env[key] = expandPlaceholders(value, context)
+  // 可调参数：普通参数走命令行与环境变量；密钥只从笼内 .env 注入，不灌整个文件。
+  const params = manifest.params ?? []
+  if (params.length > 0) {
+    const values = validateParamValues(params, options.params ?? {})
+    const built = buildParamArgs(params, values)
+    args.push(...built.args)
+    Object.assign(env, built.env)
+    const secrets = params.filter((param) => param.type === 'secret')
+    if (secrets.length > 0) {
+      const stored = readEnvFile(envFileFor(context.cage))
+      for (const param of secrets) {
+        const value = stored.get(param.envKey)
+        if (typeof value === 'string' && value !== '') env[param.envKey] = value
+      }
+    }
+  }
+  // 身份变量最后写入，参数与环境变量都不能覆盖。
+  env.AGENTTRACE_APP_ID = manifest.id
+  env.AGENTTRACE_CAGE = context.cage
   return { program, args, cwd, env }
 }
 
@@ -291,12 +311,13 @@ export async function stopApp(ctx, id) {
 }
 
 // One shot run for script type apps: output is captured, logged and returned with the exit code.
-export async function runOnce(ctx, id, { timeoutMs = 120000 } = {}) {
+// options.params 只对这一次运行生效，不写回说明书。
+export async function runOnce(ctx, id, { timeoutMs = 120000, params } = {}) {
   const app = ctx.registry.get(id)
   if (app.type !== 'script') throw new AppError('NOT_RUNNABLE', '只有 script 形态支持「运行一次」', 400)
   const cage = ctx.registry.cageDir(id)
   const context = cageContext(ctx.config, cage)
-  const { program, args, cwd, env } = resolveLaunch(app, context)
+  const { program, args, cwd, env } = resolveLaunch(app, context, params === undefined ? {} : { params })
   const logFile = logFileFor(ctx, app)
   const startedAt = Date.now()
   const child = spawn(program, args, { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })

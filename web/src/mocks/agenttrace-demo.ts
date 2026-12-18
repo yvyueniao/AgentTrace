@@ -17,6 +17,8 @@ import type {
   ApprovalResolved,
   AppDetail,
   AppLogs,
+  AppParam,
+  AppParamsPayload,
   AppSummary,
   CheckupItem,
   CheckupResult,
@@ -25,7 +27,9 @@ import type {
   DaemonConfig,
   DiskUsage,
   Health,
+  LaunchPreview,
   McpConfig,
+  ParamValue,
   Policy,
   PolicyMode,
   RunResult,
@@ -55,18 +59,48 @@ const HARD_RED_LINES = [
 ]
 const round1 = (value: number) => Math.round(value * 10) / 10
 
+// 演示用的可调参数：全部存在内存里，密钥只记「是否已配置」，永远不回传值。
+const DEMO_PARAMS: Record<string, AppParam[]> = {
+  'thesis-renamer': [
+    { key: 'outDir', label: '输出文件夹', desc: '改名后的文件放这里', type: 'path', value: '', arg: '--out', quote: true },
+    { key: 'batch', label: '每批处理数量', type: 'number', value: 200, min: 1, max: 5000, step: 50, unit: '个', arg: '--batch' },
+    { key: 'dryRun', label: '只预览不落盘', type: 'switch', value: false, flag: '--dry-run' },
+    {
+      key: 'rule',
+      label: '命名规则',
+      type: 'select',
+      value: '学号-姓名-题目',
+      options: [
+        ['学号-姓名-题目', '学号-姓名-题目'],
+        ['姓名-题目', '姓名-题目'],
+      ],
+      arg: '--rule',
+      quote: true,
+    },
+    { key: 'apiKey', label: '转写服务密钥', type: 'secret', envKey: 'RENAMER_API_KEY' },
+  ],
+}
+
+function baseCommand(app: DemoApp) {
+  if (app.type === 'portable_exe') return 'app/dict.exe'
+  if (app.type === 'script') return 'node app/rename.mjs'
+  return 'node app/server.mjs'
+}
+
 // 公网演示仓库：与本机仓库实现同一接口，全部数据为虚构示例，可在浏览器里真实交互。
 export function createDemoRepository(): AgentTraceRepository {
   const createdAt = Date.now()
-  const apps = buildDemoApps(createdAt)
-  const ledger = buildDemoLedger(createdAt)
+  let apps = buildDemoApps(createdAt)
+  let ledger = buildDemoLedger(createdAt)
   const listeners = new Set<(event: AgentTraceEvent) => void>()
   const pending = new Map<string, { record: Approval; timer: ReturnType<typeof setTimeout> }>()
+  let params = new Map(Object.entries(DEMO_PARAMS).map(([id, list]) => [id, list.map((param) => ({ ...param }))]))
+  const secrets = new Map<string, string>()
   let sequence = 0
   let nextPid = 9400
   let escalation = 0
   let mode: PolicyMode = 'ask'
-  let config: DaemonConfig = {
+  const makeConfig = (): DaemonConfig => ({
     root: DEMO_ROOT,
     appsDir: DEMO_APPS_DIR,
     backupsDir: DEMO_BACKUPS_DIR,
@@ -83,7 +117,8 @@ export function createDemoRepository(): AgentTraceRepository {
     logBytesWarn: LOG_WARN,
     diskBytesWarn: DISK_WARN,
     corsOrigins: [],
-  }
+  })
+  let config: DaemonConfig = makeConfig()
 
   const now = () => Date.now()
   const active = () => apps.filter((app) => !app.removed)
@@ -157,6 +192,8 @@ export function createDemoRepository(): AgentTraceRepository {
       daysIdle: idle,
       idle: idle > IDLE_DAYS,
       lastExitCode: app.lastExitCode,
+      writeMBpm: app.metrics.at(-1)?.writeMBpm ?? null,
+      writeAlert: (app.metrics.at(-1)?.writeMBpm ?? 0) > WRITE_WARN,
       description: app.description,
       envKeyNames: [...app.envKeyNames],
       dataPaths: [...app.dataPaths],
@@ -273,6 +310,69 @@ export function createDemoRepository(): AgentTraceRepository {
     }
   }
 
+  function paramsOf(id: string) {
+    const list = params.get(id) ?? []
+    const payloadSecrets: Record<string, boolean> = {}
+    const visible = list.map((param) => {
+      if (param.type !== 'secret') return { ...param }
+      const configured = secrets.has(id + '|' + param.envKey)
+      payloadSecrets[param.key] = configured
+      return { ...param, configured }
+    })
+    return { id, params: visible, secrets: payloadSecrets } satisfies AppParamsPayload
+  }
+
+  // 演示里的两条模拟申请共用一条提交路径。
+  async function raise(template: (typeof DEMO_ESCALATIONS)[number]) {
+    const id = 'demo-apr-' + (sequence + 1)
+    const created = new Date()
+    const record: Approval = {
+      id,
+      kind: template.kind,
+      appId: template.appId,
+      title: template.title,
+      request: { ...template.request },
+      actor: 'mcp',
+      createdAt: created.toISOString(),
+      expiresAt: new Date(created.getTime() + APPROVAL_TIMEOUT_MS).toISOString(),
+    }
+    const timer = setTimeout(() => {
+      if (!pending.delete(id)) return
+      const resolved: ApprovalResolved = {
+        id,
+        kind: record.kind,
+        appId: record.appId,
+        decision: 'reject',
+        by: 'timeout',
+        note: '审批超时，自动拒绝',
+        reason: 'timeout',
+        at: new Date().toISOString(),
+      }
+      emit('approval_resolved', resolved)
+      append({
+        category: 'escalation',
+        action: 'approval.timeout',
+        appId: record.appId,
+        status: 'denied',
+        actor: 'system',
+        summary: `${record.title} 超时自动拒绝`,
+        detail: { id },
+      })
+    }, APPROVAL_TIMEOUT_MS) as ReturnType<typeof setTimeout> & { unref?: () => void }
+    timer.unref?.()
+    pending.set(id, { record, timer })
+    emit('pending_approval', record)
+    append({
+      category: 'escalation',
+      action: 'approval.requested',
+      appId: record.appId,
+      status: 'pending',
+      actor: 'mcp',
+      summary: record.title,
+      detail: { id, request: record.request },
+    })
+  }
+
   return {
     mode: 'demo',
     health: async () => health(),
@@ -383,11 +483,23 @@ export function createDemoRepository(): AgentTraceRepository {
       emit('app_state', { appId: app.id, action: 'stopped', at })
       return { id: app.id, stoppedPids, killed: stoppedPids, staticClosed: false, remaining: [] } satisfies StopResult
     },
-    runOnce: async (id) => {
+    runOnce: async (id, options = {}) => {
       const app = find(id)
       if (app.type !== 'script') throw new ApiError('NOT_RUNNABLE', '只有 script 形态支持「运行一次」', 400)
       const at = new Date().toISOString()
-      const output = ['扫描 12 个文件', '已改名 12 个文件', '完成，退出码 0'].join('\n')
+      const overrides = options.params ?? {}
+      const declared = params.get(app.id) ?? []
+      const secretKeys = new Set(declared.filter((param) => param.type === 'secret').map((param) => param.key))
+      if (Object.keys(overrides).some((key) => secretKeys.has(key))) {
+        throw new ApiError('SECRET_NOT_OVERRIDABLE', '密钥只能在本机填写，不能通过运行接口临时传入', 400)
+      }
+      const values = { ...Object.fromEntries(declared.filter((param) => param.type !== 'secret').map((param) => [param.key, param.value])), ...overrides }
+      const output = [
+        '扫描 12 个文件',
+        `使用参数：${JSON.stringify(values)}`,
+        '已改名 12 个文件',
+        '完成，退出码 0',
+      ].join('\n')
       app.lastUsedAt = at
       app.lastExitCode = 0
       app.updatedAt = at
@@ -399,7 +511,7 @@ export function createDemoRepository(): AgentTraceRepository {
         status: 'ok',
         actor: 'user',
         summary: `运行一次 ${app.name}，退出码 0`,
-        detail: { exitCode: 0 },
+        detail: { exitCode: 0, params: values },
         durationMs: 1200,
       })
       emit('app_state', { appId: app.id, action: 'ran', at })
@@ -413,6 +525,89 @@ export function createDemoRepository(): AgentTraceRepository {
         output,
         logFile: app.cage + '\\logs\\runtime.log',
       } satisfies RunResult
+    },
+    appParams: async (id) => {
+      find(id)
+      return paramsOf(id)
+    },
+    updateAppParams: async (id, next) => {
+      find(id)
+      if (next.some((param) => param.type === 'secret' && param.value !== undefined && param.value !== '')) {
+        throw new ApiError('SECRET_VALUE_IN_MANIFEST', '密钥不能写进说明书，只允许在笼子本地的 .env 里填写', 400)
+      }
+      params.set(
+        id,
+        next.map((param) => (param.type === 'secret' ? { ...param, value: undefined } : { ...param })),
+      )
+      return paramsOf(id)
+    },
+    setParamSecret: async (id, key, value) => {
+      const app = find(id)
+      const param = (params.get(id) ?? []).find((item) => item.key === key && item.type === 'secret')
+      if (!param) throw new ApiError('PARAM_NOT_FOUND', `未找到密钥参数：${key}`, 404)
+      if (typeof value !== 'string' || value.trim() === '') throw new ApiError('INVALID_PARAM_VALUE', '密钥不能为空', 400)
+      secrets.set(app.id + '|' + param.envKey, value)
+      append({
+        category: 'system',
+        action: 'app.params.secret.set',
+        appId: app.id,
+        status: 'ok',
+        actor: 'user',
+        summary: `已更新密钥「${param.label}」`,
+        detail: { key, envKey: param.envKey },
+      })
+      return { key, configured: true }
+    },
+    clearParamSecret: async (id, key) => {
+      const app = find(id)
+      const param = (params.get(id) ?? []).find((item) => item.key === key && item.type === 'secret')
+      if (!param) throw new ApiError('PARAM_NOT_FOUND', `未找到密钥参数：${key}`, 404)
+      secrets.delete(app.id + '|' + param.envKey)
+      append({
+        category: 'system',
+        action: 'app.params.secret.clear',
+        appId: app.id,
+        status: 'ok',
+        actor: 'user',
+        summary: `已清空密钥「${param.label}」`,
+        detail: { key, envKey: param.envKey },
+      })
+      return { key, configured: false }
+    },
+    previewLaunch: async (id, values: Record<string, ParamValue> = {}) => {
+      const app = find(id)
+      const declared = params.get(id) ?? []
+      const secretKeys = new Set(declared.filter((param) => param.type === 'secret').map((param) => param.key))
+      if (Object.keys(values).some((key) => secretKeys.has(key))) {
+        throw new ApiError('SECRET_NOT_OVERRIDABLE', '密钥只能在本机填写，不能通过接口临时传入', 400)
+      }
+      const base = baseCommand(app).split(' ')
+      const rawArgs = base.slice(1)
+      const display = [...base]
+      for (const param of declared) {
+        if (param.type === 'secret') continue
+        const value = values[param.key] === undefined ? param.value : values[param.key]
+        if (param.type === 'switch') {
+          if (value === true && param.flag) {
+            rawArgs.push(param.flag)
+            display.push(param.flag)
+          }
+          continue
+        }
+        if (param.arg === undefined) continue
+        if (param.arg !== '') {
+          rawArgs.push(param.arg)
+          display.push(param.arg)
+        }
+        rawArgs.push(String(value))
+        display.push(param.quote ? `"${String(value).replaceAll('"', '\\"')}"` : String(value))
+      }
+      return {
+        command: display.join(' '),
+        args: rawArgs,
+        program: base[0],
+        cwd: app.cage + '\\app',
+      } satisfies LaunchPreview
     },
     createShortcut: async (id) => {
       const app = find(id)
@@ -457,9 +652,9 @@ export function createDemoRepository(): AgentTraceRepository {
             category: 'port',
             severity: 'high',
             title: '端口冲突',
-            detail: `声明端口 ${app.port} 已被本机其他进程占用（pid ${app.portOwner.pid} ${app.portOwner.name}）`,
+            detail: `声明端口 ${app.port} 已被本机其他进程占用（运行编号 ${app.portOwner.pid} ${app.portOwner.name}）`,
             actions: [],
-            hint: '占用者是别的程序：请到该程序释放端口，或把 port 改成空闲端口后重启',
+            hint: '占用者是别的程序：请到该程序释放端口，或把说明书里的端口改成空闲端口后重启',
           })
         }
         if (app.status === 'running' && app.runningSince) {
@@ -500,7 +695,7 @@ export function createDemoRepository(): AgentTraceRepository {
             category: 'disk',
             severity: 'medium',
             title: '日志体积异常',
-            detail: `logs/ 已达 ${round1(app.disk.logBytes / MB)} MB（阈值 ${LOG_WARN / MB} MB）`,
+            detail: `运行日志已占 ${round1(app.disk.logBytes / MB)} MB（阈值 ${LOG_WARN / MB} MB）`,
             actions: ['logs'],
           })
         }
@@ -603,17 +798,25 @@ export function createDemoRepository(): AgentTraceRepository {
       return resolved
     },
     systemLogs: async (filters: SystemLogQuery) => {
+      const statuses = new Set(
+        (Array.isArray(filters.status) ? filters.status : String(filters.status ?? '').split(','))
+          .map((item) => item.trim())
+          .filter(Boolean),
+      )
       const rows = ledger.filter((entry) => {
         if (filters.category && entry.category !== filters.category) return false
         if (filters.appId && entry.appId !== filters.appId) return false
-        if (filters.status && entry.status !== filters.status) return false
+        if (statuses.size > 0 && !statuses.has(entry.status)) return false
         return true
       })
       const limit = Math.min(Math.max(filters.limit ?? 100, 1), 1000)
+      const offset = Number.isInteger(filters.offset) && Number(filters.offset) > 0 ? Number(filters.offset) : 0
       return {
         file: DEMO_ROOT + '\\audit.jsonl',
         total: rows.length,
-        entries: rows.slice(0, limit),
+        offset,
+        truncated: false,
+        entries: rows.slice(offset, offset + limit),
       } satisfies SystemLogPage
     },
     mcpConfig: async () =>
@@ -685,54 +888,28 @@ export function createDemoRepository(): AgentTraceRepository {
       if (templates.length === 0) {
         throw new ApiError('NO_DEMO_APP', '演示应用已全部卸载，刷新页面即可重新开始演示', 409)
       }
-      const template = templates[escalation++ % templates.length]
-      const id = 'demo-apr-' + (sequence + 1)
-      const created = new Date()
-      const record: Approval = {
-        id,
-        kind: template.kind,
-        appId: template.appId,
-        title: template.title,
-        request: { ...template.request },
-        actor: 'mcp',
-        createdAt: created.toISOString(),
-        expiresAt: new Date(created.getTime() + APPROVAL_TIMEOUT_MS).toISOString(),
-      }
-      const timer = setTimeout(() => {
-        if (!pending.delete(id)) return
-        const resolved: ApprovalResolved = {
-          id,
-          kind: record.kind,
-          appId: record.appId,
-          decision: 'reject',
-          by: 'timeout',
-          note: '审批超时，自动拒绝',
-          reason: 'timeout',
-          at: new Date().toISOString(),
-        }
-        emit('approval_resolved', resolved)
-        append({
-          category: 'escalation',
-          action: 'approval.timeout',
-          appId: record.appId,
-          status: 'denied',
-          actor: 'system',
-          summary: `${record.title} 超时自动拒绝`,
-          detail: { id },
-        })
-      }, APPROVAL_TIMEOUT_MS) as ReturnType<typeof setTimeout> & { unref?: () => void }
-      timer.unref?.()
-      pending.set(id, { record, timer })
-      emit('pending_approval', record)
-      append({
-        category: 'escalation',
-        action: 'approval.requested',
-        appId: record.appId,
-        status: 'pending',
-        actor: 'mcp',
-        summary: record.title,
-        detail: { id, request: record.request },
-      })
+      await raise(templates[escalation++ % templates.length])
+    },
+    async simulateUninstall() {
+      const template = DEMO_ESCALATIONS.find(
+        (item) => item.kind === 'uninstall' && apps.some((app) => app.id === item.appId && !app.removed),
+      )
+      if (!template) throw new ApiError('NO_DEMO_APP', '演示应用已全部卸载，刷新页面即可重新开始演示', 409)
+      await raise(template)
+    },
+    async resetDemo() {
+      for (const item of pending.values()) clearTimeout(item.timer)
+      pending.clear()
+      apps = buildDemoApps(Date.now())
+      ledger = buildDemoLedger(Date.now())
+      params = new Map(Object.entries(DEMO_PARAMS).map(([id, list]) => [id, list.map((param) => ({ ...param }))]))
+      secrets.clear()
+      sequence = 0
+      escalation = 0
+      nextPid = 9400
+      mode = 'ask'
+      config = makeConfig()
+      emit('app_state', { action: 'reset', at: new Date().toISOString() })
     },
   }
 }

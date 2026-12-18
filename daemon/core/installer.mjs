@@ -818,6 +818,7 @@ export async function finalize(ctx, input = {}) {
       outputPaths: input.outputPaths ?? [],
       externalPaths: input.externalPaths ?? [],
       ...merged,
+      params: input.params,
       // Identity is decided by the session, never by an override.
       id,
       name: session.name,

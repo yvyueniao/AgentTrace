@@ -14,12 +14,14 @@ export function Shell({
   page,
   state,
   headerExtra,
+  footerExtra,
   children,
 }: {
   app: AppConfig
   page: AppConfig['pages'][number]
   state: PreferencesState
   headerExtra?: ReactNode
+  footerExtra?: ReactNode
   children: ReactNode
 }) {
   const desktop = useMedia('(min-width:1200px)')
@@ -48,6 +50,7 @@ export function Shell({
           compact={rail}
           expanded={desktop ? !rail : menu}
           toggle={() => (desktop ? state.change({ folded: !rail }) : showMenu(true))}
+          footerExtra={footerExtra}
         />
       )}
       <div className="workspace">
@@ -85,6 +88,7 @@ export function Shell({
           drawer
           toggle={() => showMenu(false)}
           onNavigate={() => showMenu(false)}
+          footerExtra={footerExtra}
         />
       </Drawer>
     </div>

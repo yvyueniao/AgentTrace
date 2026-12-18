@@ -1,0 +1,90 @@
+:where([data-astra-document]) {
+  /* 侧边栏入口与 nav a 同高、同圆角；折叠态只留状态点。 */
+  .modeEntryAnchor {
+    display: block;
+    margin-bottom: var(--space-1);
+  }
+  .modeEntry {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: max(var(--control), var(--control-height));
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    color: var(--ink);
+    font: var(--font-text-control);
+    text-align: left;
+  }
+  .modeEntry:hover,
+  .modeEntry[aria-expanded='true'] {
+    background: color-mix(in srgb, var(--color-text) 5%, transparent);
+    color: var(--color-text);
+  }
+  .modeDot {
+    flex: none;
+    width: var(--dot);
+    height: var(--dot);
+    border-radius: var(--radius-pill);
+    background: var(--status-neutral);
+  }
+  .modeDot[data-mode='local'] {
+    background: var(--status-success);
+  }
+  .modeDot[data-mode='demo'] {
+    background: var(--status-warning);
+  }
+  .modeDot[data-mode='probing'] {
+    background: var(--status-info);
+  }
+  .modeEntryText {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .folded .modeEntry {
+    padding-inline: 0;
+    justify-content: center;
+  }
+  .folded .modeEntryText {
+    display: none;
+  }
+}
+
+:where([data-astra-ui]) {
+  .modeConsole {
+    width: 20rem;
+    z-index: 1310;
+  }
+  .modeConsole:focus {
+    outline: none;
+  }
+  .modeCurrent {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--ink-2);
+  }
+  .modeReason {
+    color: var(--status-error);
+    font: var(--font-text-meta);
+    overflow-wrap: anywhere;
+  }
+  .modeDemo {
+    display: grid;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line-subtle);
+  }
+  .modeNote {
+    color: var(--ink-3);
+    font-size: var(--text-tiny);
+    line-height: var(--leading-reading);
+  }
+  .modeActions {
+    display: grid;
+    gap: var(--space-2);
+    justify-items: start;
+  }
+}

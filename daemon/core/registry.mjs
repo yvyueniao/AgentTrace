@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { AppError } from './errors.mjs'
 import { isInside, readJson, writeJsonAtomic } from './fsx.mjs'
+import { normalizeParams } from './params.mjs'
 import { APP_TYPES, CAGE_DIRS, MANIFEST_FILE } from './paths.mjs'
 
 const APP_ID = /^[a-z0-9][a-z0-9._-]{1,63}$/
@@ -98,6 +99,7 @@ function normalizeManifest(input) {
     createdAt: text(input.createdAt) ?? new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   }
+  if (input.params !== undefined) manifest.params = normalizeParams(input.params, type)
   if (type === 'static_web') {
     manifest.static = {
       dir: relativeInside(input.static?.dir ?? 'app', 'static.dir'),

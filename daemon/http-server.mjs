@@ -12,6 +12,7 @@ import { CLI_PATH, serveSite, writeShortcut } from './core/lifecycle.mjs'
 import { LogManager, logFiles, tailFile } from './core/logs.mjs'
 import * as lifecycle from './core/lifecycle.mjs'
 import * as monitor from './core/monitor.mjs'
+import { describeParams, envFileFor, previewCommand, removeEnvKey, writeEnvKey } from './core/params.mjs'
 import { PolicyGuard } from './core/policyGuard.mjs'
 import { redact } from './core/redact.mjs'
 import { Registry } from './core/registry.mjs'
@@ -121,7 +122,7 @@ function route(method, pattern, handler, options = {}) {
     return '([^/]+)'
   })
   source = source.replace(/\*/g, '.*')
-  routes.push({ method, regex: new RegExp(`^${source}$`), keys, handler, raw: options.raw === true })
+  routes.push({ method, regex: new RegExp(`^${source}$`), keys, handler, raw: options.raw === true, sensitive: options.sensitive === true })
 }
 
 route('GET', '/api/health', () => ({
@@ -197,8 +198,116 @@ route('POST', '/api/apps/:id/stop', logged('app.stop', async ({ params, body, ac
 
 route('POST', '/api/apps/:id/run', logged('app.run', async ({ params, body, actor }) => {
   await runPolicyGuard('app.run', body, actor)
-  return lifecycle.runOnce(ctx, params.id, { timeoutMs: body?.timeoutMs })
+  const overrides = body?.params
+  if (overrides !== undefined) {
+    if (actor === 'mcp') throw new AppError('PARAMS_USER_ONLY', '带参数运行只能由你本人在面板里操作，AI 不能代跑', 403)
+    if (overrides && typeof overrides === 'object' && !Array.isArray(overrides)) {
+      const manifest = ctx.registry.get(params.id)
+      const secretKeys = new Set((manifest.params ?? []).filter((param) => param.type === 'secret').map((param) => param.key))
+      if (Object.keys(overrides).some((key) => secretKeys.has(key))) {
+        throw new AppError('SECRET_NOT_OVERRIDABLE', '密钥只能保存在笼子本地，不能通过运行接口临时传入', 400)
+      }
+    }
+  }
+  return lifecycle.runOnce(ctx, params.id, { timeoutMs: body?.timeoutMs, params: overrides })
 }, { appState: 'ran' }))
+
+// ---- 可调参数与笼内密钥 ----
+// 审计只记键名，绝不记值；这三条写路由也不走 logged()（它会把请求体原样写进账本）。
+function auditSecret(action, { appId, actor, startedAt, detail, error }) {
+  systemLog.append({
+    category: 'system',
+    action,
+    appId,
+    status: error ? 'failed' : 'ok',
+    actor: actor ?? 'user',
+    summary: error ? error.message : `${action}${appId ? `：${appId}` : ''}`,
+    detail: error ? { code: error.code ?? null } : detail,
+    durationMs: Date.now() - startedAt,
+  })
+}
+
+function secretRoute(actionName, handler) {
+  return async ({ params, body, actor }) => {
+    const startedAt = Date.now()
+    try {
+      if (actor === 'mcp') throw new AppError('PARAMS_USER_ONLY', '参数与密钥只能由你本人在面板里修改，AI 不能代改', 403)
+      const { detail, result } = await handler({ params, body, actor })
+      auditSecret(actionName, { appId: params.id, actor, startedAt, detail })
+      return result
+    } catch (error) {
+      auditSecret(actionName, { appId: params.id, actor, startedAt, error })
+      throw error
+    }
+  }
+}
+
+function secretParam(params) {
+  const app = ctx.registry.get(params.id)
+  const param = (app.params ?? []).find((item) => item.key === params.key)
+  if (!param) throw new AppError('PARAM_NOT_FOUND', `未找到参数：${params.key}`, 404)
+  if (param.type !== 'secret') throw new AppError('NOT_SECRET_PARAM', `「${param.label}」不是密钥参数`, 400)
+  return { app, param }
+}
+
+route('GET', '/api/apps/:id/params', ({ params }) => {
+  const app = ctx.registry.get(params.id)
+  return { id: app.id, ...describeParams(app, ctx.registry.cageDir(app.id)) }
+})
+
+route(
+  'PUT',
+  '/api/apps/:id/params',
+  async ({ params, body, actor }) => {
+    const startedAt = Date.now()
+    let keys = []
+    try {
+      if (actor === 'mcp') throw new AppError('PARAMS_USER_ONLY', '可调参数只能由你本人在面板里修改，AI 不能代改', 403)
+      const input = body?.params
+      if (!Array.isArray(input)) throw new AppError('INVALID_PARAMS', '请提交完整的 params 数组', 400)
+      keys = input.map((item) => item?.key).filter((key) => typeof key === 'string')
+      const app = ctx.registry.update(params.id, { params: input })
+      auditSecret('app.params.update', { appId: app.id, actor, startedAt, detail: { keys } })
+      return { id: app.id, ...describeParams(app, ctx.registry.cageDir(app.id)) }
+    } catch (error) {
+      auditSecret('app.params.update', { appId: params.id, actor, startedAt, error })
+      throw error
+    }
+  },
+  { sensitive: true },
+)
+
+route(
+  'PUT',
+  '/api/apps/:id/params/:key/secret',
+  secretRoute('app.params.secret.set', async ({ params, body }) => {
+    const { app, param } = secretParam(params)
+    writeEnvKey(envFileFor(ctx.registry.cageDir(app.id)), param.envKey, body?.value)
+    return { detail: { key: param.key, envKey: param.envKey }, result: { key: param.key, configured: true } }
+  }),
+  { sensitive: true },
+)
+
+route(
+  'DELETE',
+  '/api/apps/:id/params/:key/secret',
+  secretRoute('app.params.secret.clear', async ({ params }) => {
+    const { app, param } = secretParam(params)
+    removeEnvKey(envFileFor(ctx.registry.cageDir(app.id)), param.envKey)
+    return { detail: { key: param.key, envKey: param.envKey }, result: { key: param.key, configured: false } }
+  }),
+  { sensitive: true },
+)
+
+route('POST', '/api/apps/:id/params/preview', ({ params, body, actor }) => {
+  const app = ctx.registry.get(params.id)
+  if (!app.launch) throw new AppError('NOT_PREVIEWABLE', '静态网页没有启动命令，无法预览', 400)
+  if (actor === 'mcp' && body?.values !== undefined) {
+    throw new AppError('PARAMS_USER_ONLY', '带参数预览只能由你本人操作', 403)
+  }
+  const context = lifecycle.cageContext(ctx.config, ctx.registry.cageDir(app.id))
+  return previewCommand(app, context, body?.values ?? {})
+})
 
 route('GET', '/api/apps/:id/logs', ({ params, query }) => {
   const app = ctx.registry.get(params.id)
@@ -450,8 +559,29 @@ function pickDirectory({ initialDir, title }) {
   })
 }
 
-route('POST', '/api/fs/pick-dir', logged('fs.pick', async ({ body }) => {
+route('POST', '/api/fs/pick-dir', logged('fs.pick', async ({ body, actor }) => {
   const payload = bodyObject(body, '请说明要选择哪个目录')
+  // 文件夹选择框只能由人触发：AI 不能弹出系统窗口。
+  if (actor === 'mcp') throw new AppError('PICK_USER_ONLY', '选择文件夹只能由你本人在电脑上操作，AI 不能代选', 403)
+  if (payload.key === 'param') {
+    const id = nonEmptyString(payload.appId)
+    if (!id) throw new AppError('INVALID_PICK_REQUEST', '选择参数目录时必须说明是哪个软件', 400)
+    const paramKey = nonEmptyString(payload.paramKey)
+    if (!paramKey) throw new AppError('INVALID_PICK_REQUEST', '选择参数目录时必须说明是哪个参数', 400)
+    const app = ctx.registry.get(id)
+    const param = (app.params ?? []).find((item) => item.key === paramKey)
+    if (!param) throw new AppError('PARAM_NOT_FOUND', `未找到参数：${paramKey}`, 404)
+    if (param.type !== 'path') throw new AppError('INVALID_PICK_REQUEST', `「${param.label}」不是路径参数`, 400)
+    let initialDir = path.normalize(ctx.registry.cageDir(app.id))
+    if (typeof param.value === 'string' && param.value !== '' && path.isAbsolute(param.value)) {
+      try {
+        if (fs.statSync(param.value).isDirectory()) initialDir = path.normalize(param.value)
+      } catch {
+        /* 目录不在时退回笼子目录 */
+      }
+    }
+    return pickDirectory({ initialDir, title: `选择「${param.label}」的文件夹` })
+  }
   if (typeof payload.key !== 'string' || !PICK_KEYS.has(payload.key)) {
     throw new AppError('INVALID_PICK_REQUEST', '只能更换托管软件目录或快捷方式目录', 400)
   }
@@ -508,6 +638,7 @@ route('GET', '/api/system/logs', ({ query }) =>
     appId: query.appId,
     status: query.status,
     limit: query.limit ? Number(query.limit) : 100,
+    offset: query.offset ? Number(query.offset) : 0,
   }),
 )
 route('GET', '/api/mcp/config', () => ({
@@ -608,6 +739,8 @@ const server = http.createServer(async (req, res) => {
   let params = {}
   let query = {}
   let body
+  // 敏感路由（参数 / 密钥）不把请求体写进 MCP 审计。
+  let sensitive = false
   let startedAt = Date.now()
   try {
     if (!isLoopbackHost(req.headers.host)) {
@@ -627,6 +760,7 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const matched = match.regex.exec(url.pathname)
+    sensitive = match.sensitive === true
     params = Object.fromEntries(match.keys.map((key, index) => [key, decodeURIComponent(matched[index + 1])]))
     query = Object.fromEntries(url.searchParams)
     body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readJsonBody(req) : undefined
@@ -640,7 +774,7 @@ const server = http.createServer(async (req, res) => {
     const data = await match.handler({ req, url, params, query, body, actor })
     send(res, 200, { ok: true, data })
     if (actor === 'mcp') {
-      logMcpCall({ tool, method: req.method, pathname: url.pathname, params, query, body, status: 200, ok: true, durationMs: Date.now() - startedAt })
+      logMcpCall({ tool, method: req.method, pathname: url.pathname, params, query, body: sensitive ? undefined : body, status: 200, ok: true, durationMs: Date.now() - startedAt })
     }
   } catch (error) {
     const status = error instanceof AppError ? error.status : 500
@@ -655,7 +789,7 @@ const server = http.createServer(async (req, res) => {
         pathname: url.pathname,
         params,
         query,
-        body,
+        body: sensitive ? undefined : body,
         status,
         ok: false,
         code,

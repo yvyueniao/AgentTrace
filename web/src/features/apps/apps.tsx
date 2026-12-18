@@ -1,27 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { AppWindow, Boxes, MoreHorizontal, Package, RefreshCw, ScrollText, ShieldAlert } from 'lucide-react'
-import { Dropdown, Segmented, Skeleton } from '../../components/primitives/ui'
+import { Dropdown, Skeleton } from '../../components/primitives/ui'
 import { Drawer } from '../../components/overlays/drawer'
-import { Hint, HoverCard } from '../../components/overlays/hint'
+import { HoverCard } from '../../components/overlays/hint'
 import { EmptyState, InlineError, useToast } from '../../components/overlays/feedback-controls'
-import { Pill, PillStatus } from '../../components/patterns/kit'
+import { Pill } from '../../components/patterns/kit'
 import { useStore } from '../../app/bootstrap/scope'
 import { agentTraceScope, useTrace } from '../../app/bootstrap/agenttrace'
 import { failureText } from '../../services/agenttrace-api'
 import { plainText, runResultText } from '../plain'
 import { dirOpener } from '../open-dir'
 import { AppDetail } from './app-detail'
-import { diskSegments, formatBytes, formatMemory, splitSize, statusView, typeLabel } from './format'
+import { OverviewBar, type AppsFilter } from './overview-bar'
+import { resolveAppState, summarizeApps } from './status'
+import { diskSegments, formatBytes, formatMemory, splitSize, typeLabel } from './format'
 import { TypeIcon } from './type-icon'
 import type { AppSummary } from '../../domain/agenttrace'
 import './apps.css'
-
-type Filter = 'all' | 'running' | 'error' | 'idle'
-
-// 演示模式说明（最终口径，不得改写）。
-export const DEMO_MODE_TEXT =
-  '当前为公网体验版，所有软件与操作均为虚拟沙盒，可随意点击体验启停、体检与模拟审批，不会动你本机文件'
 
 // 占用明细悬浮卡：只放三段体积、占比和一个真实动作。
 function OccupancyCard({ disk, onOpenDir }: { disk: AppSummary['disk']; onOpenDir: (close: () => void) => void }) {
@@ -66,7 +62,7 @@ function AppCard({
   onAction: (action: 'start' | 'stop' | 'run') => void
   onMenu: (key: string) => void
 }) {
-  const view = statusView(app)
+  const view = resolveAppState(app)
   const total = Math.max(1, app.disk.totalBytes)
   const size = splitSize(formatBytes(app.disk.totalBytes))
   const diskLabel =
@@ -92,6 +88,7 @@ function AppCard({
     <article
       className="appCard"
       data-type={app.type}
+      data-write-alert={view.kind === 'write-alert' || undefined}
       onClick={(event) => {
         if ((event.target as HTMLElement).closest('button, a, .atHover')) return
         onOpen()
@@ -124,9 +121,10 @@ function AppCard({
       <div className="appState">
         <span className="stateDot" data-tone={view.tone} aria-hidden="true" />
         <span className="stateText">{view.label}</span>
-        {app.status === 'running' && app.ports.length > 0 && <span className="stateMeta">端口 {app.ports[0]}</span>}
-        {app.status === 'running' && <span className="stateMeta">内存 {formatMemory(app.memMB)}</span>}
-        {app.idle && <span className="idleTag">久未使用</span>}
+        {view.running && app.ports.length > 0 && <span className="stateMeta">端口 {app.ports[0]}</span>}
+        {view.kind === 'write-alert' && <span className="stateMeta">写入 {app.writeMBpm} MB/min</span>}
+        {view.running && <span className="stateMeta">内存 {formatMemory(app.memMB)}</span>}
+        {view.idle && view.detail && <span className="stateMeta">{view.detail}</span>}
       </div>
       <div className="appMetric">
         <HoverCard
@@ -164,7 +162,7 @@ function AppCard({
   )
 }
 
-// 「我的软件」：卡片只留名称、状态与占用，完整信息点开右侧详情抽屉看。
+// 「我的软件」：顶部一条紧凑总览，卡片依次排开，完整信息点开右侧详情抽屉看。
 export function AppsPage() {
   const { store, can } = useStore(agentTraceScope)
   const trace = useTrace(store)
@@ -174,9 +172,9 @@ export function AppsPage() {
   const [apps, setApps] = useState<AppSummary[]>([])
   const [phase, setPhase] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [message, setMessage] = useState('')
-  const [filter, setFilter] = useState<Filter>('all')
+  const [filter, setFilter] = useState<AppsFilter>('all')
+  const [sort, setSort] = useState<'disk' | null>(null)
   const [busyId, setBusyId] = useState('')
-  const [simulating, setSimulating] = useState(false)
   const [toast, holder] = useToast()
   const writable = can('apps.write')
   const demo = trace.mode === 'demo'
@@ -213,28 +211,16 @@ export function AppsPage() {
     setApps([])
   }, [repository])
 
-  const counts = useMemo(
-    () => ({
-      all: apps.length,
-      running: apps.filter((app) => app.status === 'running').length,
-      error: apps.filter((app) => app.status === 'error').length,
-      idle: apps.filter((app) => app.idle).length,
-    }),
-    [apps],
-  )
-  const visible = useMemo(
-    () =>
-      apps.filter((app) =>
-        filter === 'all'
-          ? true
-          : filter === 'running'
-            ? app.status === 'running'
-            : filter === 'error'
-              ? app.status === 'error'
-              : app.idle,
-      ),
-    [apps, filter],
-  )
+  const summary = useMemo(() => summarizeApps(apps), [apps])
+  const visible = useMemo(() => {
+    const filtered = apps.filter((app) => {
+      if (filter === 'all') return true
+      const view = resolveAppState(app)
+      return filter === 'running' ? view.running : view.needsAttention
+    })
+    if (sort !== 'disk') return filtered
+    return [...filtered].sort((a, b) => b.disk.totalBytes - a.disk.totalBytes)
+  }, [apps, filter, sort])
 
   function open(id: string, uninstall = false) {
     const next = new URLSearchParams(params)
@@ -285,24 +271,17 @@ export function AppsPage() {
       toast('error', plainText(failureText(error)))
     }
   }
-  async function simulate() {
-    setSimulating(true)
-    try {
-      await store.simulate()
-    } catch (error) {
-      toast('error', plainText(failureText(error, '模拟没有成功')))
-    } finally {
-      setSimulating(false)
-    }
-  }
-
   const selected = apps.find((app) => app.id === selectedId)
+  const viewing =
+    sort === 'disk'
+      ? '按磁盘占用排序'
+      : filter === 'all'
+        ? '全部托管'
+        : filter === 'running'
+          ? '运行中'
+          : '需关注'
   const subline =
-    phase === 'ready'
-      ? `${counts.all} 个软件 · ${counts.running} 个正在运行`
-      : phase === 'failed'
-        ? '软件列表没有读出来'
-        : '正在读取软件列表…'
+    phase === 'ready' ? `正在看：${viewing} · ${visible.length} 个` : phase === 'failed' ? '软件列表没有读出来' : '正在读取软件列表…'
   return (
     <div className="appsPage stack">
       {holder}
@@ -311,17 +290,6 @@ export function AppsPage() {
           {subline}
         </p>
         <div className="pageHeadEnd">
-          {trace.mode === 'demo' && (
-            <>
-              <PillStatus tone="warning">演示模式</PillStatus>
-              <Hint title="演示模式是什么" points={[DEMO_MODE_TEXT]} label="演示模式说明" />
-            </>
-          )}
-          {repository?.simulateEscalation && (
-            <Pill kind="outline" icon={<ShieldAlert size={13} />} loading={simulating} onClick={() => void simulate()}>
-              模拟越界审批
-            </Pill>
-          )}
           <Pill
             kind="ghost"
             icon={<RefreshCw size={13} />}
@@ -353,24 +321,29 @@ export function AppsPage() {
         />
       ) : (
         <>
-          <div className="filters">
-            <Segmented
-              value={filter}
-              onChange={(value) => setFilter(value as Filter)}
-              options={[
-                { value: 'all', label: `全部 ${counts.all}` },
-                { value: 'running', label: `运行中 ${counts.running}` },
-                { value: 'error', label: `出错了 ${counts.error}` },
-                { value: 'idle', label: `久未使用 ${counts.idle}` },
-              ]}
-            />
-          </div>
+          <OverviewBar
+            summary={summary}
+            filter={filter}
+            sort={sort}
+            onFilter={setFilter}
+            onSort={setSort}
+            view="cards"
+            onView={() => {}}
+            showViewSwitch={false}
+          />
           {visible.length === 0 ? (
             <EmptyState
               kind="filtered"
-              title="没有符合条件的软件"
+              title={filter === 'attention' ? '没有需要关注的软件' : '没有符合条件的软件'}
+              description={filter === 'attention' ? '启动失败和写入异常都会出现在这里。' : undefined}
               action={
-                <Pill kind="outline" onClick={() => setFilter('all')}>
+                <Pill
+                  kind="outline"
+                  onClick={() => {
+                    setFilter('all')
+                    setSort(null)
+                  }}
+                >
                   显示全部
                 </Pill>
               }
@@ -396,6 +369,7 @@ export function AppsPage() {
       <Drawer
         open={!!selectedId}
         title={selected?.name ?? '软件详情'}
+        preset="inspect"
         size="min(100vw, 420px)"
         destroyOnHidden
         onClose={closeDetail}

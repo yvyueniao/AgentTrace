@@ -1,6 +1,5 @@
 import type { Samples } from '../../components/charts/chart-model'
-import type { Tone } from '../../components/primitives/ui'
-import type { AppStatus, AppType, MetricPoint, RunMode } from '../../domain/agenttrace'
+import type { AppType, MetricPoint } from '../../domain/agenttrace'
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB']
 
@@ -41,16 +40,6 @@ export function splitSize(text: string): { value: string; unit: string } {
 
 export function typeLabel(type: AppType) {
   return TYPE_LABELS[type] ?? '未知形态'
-}
-
-export function statusView(app: { status: AppStatus; mode: RunMode | null }): { tone: Tone; label: string } {
-  if (app.status === 'error') return { tone: 'error', label: '出错了' }
-  if (app.status === 'running') {
-    return app.mode === 'external'
-      ? { tone: 'info', label: '运行中 · 自己启动的' }
-      : { tone: 'success', label: '运行中' }
-  }
-  return { tone: 'neutral', label: '已停止' }
 }
 
 export function idleLabel(days: number, lastUsedAt: string | null) {

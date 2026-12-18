@@ -97,6 +97,10 @@ const TOOLS = [
         dataPaths: { type: 'array', items: { type: 'string' } },
         outputPaths: { type: 'array', items: { type: 'string' } },
         externalPaths: { type: 'array', items: { type: 'string' } },
+        params: {
+          type: 'array',
+          description: '可选：装机时抽离的可调参数声明；secret 只写 envKey，严禁写值',
+        },
         verifyTimeoutMs: { type: 'number' },
       },
       required: ['id'],
@@ -218,6 +222,7 @@ const HANDLERS = {
           dataPaths: args.dataPaths,
           outputPaths: args.outputPaths,
           externalPaths: args.externalPaths,
+          params: args.params,
           verifyTimeoutMs: args.verifyTimeoutMs,
         },
         'finalize_install',
