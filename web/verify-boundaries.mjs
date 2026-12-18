@@ -4,6 +4,8 @@ import ts from 'typescript'
 
 const base = new URL('./src/', import.meta.url)
 const dependencies = JSON.parse(readFileSync(new URL('./package.json', import.meta.url))).dependencies
+// 重型 3D 依赖只允许出现在 features/office/ 内。
+const heavy = new Set(['three'])
 const adapters = new Set([
   'components/primitives/ui.tsx',
   'components/primitives/base.tsx',
@@ -29,10 +31,14 @@ for (const entry of readdirSync(base, { recursive: true })) {
   function report(node, message) {
     errors.push(path + ':' + (file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1) + ' ' + message)
   }
-  function check(node, spec) {
+  function check(node, spec, dynamic = false) {
     if (spec.startsWith('.')) {
       const target = posix.join(posix.dirname(path), spec).replace(/\.[jt]sx?$/, '')
       if (target === '..' || target.startsWith('../')) report(node, 'Import outside src: ' + spec)
+      // 3D 办公室必须按需加载：办公室内可以静态引，外面只能 import() 动态引。
+      if (!dynamic && target.startsWith('features/office/') && !path.startsWith('features/office/')) {
+        report(node, 'Office must be loaded with React.lazy: ' + spec)
+      }
       edges.add(target)
       return
     }
@@ -40,6 +46,9 @@ for (const entry of readdirSync(base, { recursive: true })) {
       .split('/')
       .slice(0, spec.startsWith('@') ? 2 : 1)
       .join('/')
+    if (heavy.has(name) && !path.startsWith('features/office/')) {
+      report(node, 'Heavy dependency outside features/office: ' + spec)
+    }
     if (!Object.hasOwn(dependencies, name)) report(node, 'Undeclared dependency: ' + name)
     if ((name === 'antd' || name.startsWith('@ant-design/')) && !adapters.has(path))
       report(node, 'Use the shared UI adapter for ' + spec)
@@ -79,7 +88,7 @@ for (const entry of readdirSync(base, { recursive: true })) {
         (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
     ) {
       const arg = node.arguments[0]
-      if (arg && ts.isStringLiteralLike(arg)) check(node, arg.text)
+      if (arg && ts.isStringLiteralLike(arg)) check(node, arg.text, true)
       else report(node, 'Expected a literal module path')
     }
     if (

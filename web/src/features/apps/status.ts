@@ -33,7 +33,7 @@ export function resolveAppState(app: AppSummary): AppStateView {
       kind: 'idle',
       tone: 'neutral',
       label: '久未使用',
-      detail: app.daysIdle > 0 ? `${app.daysIdle} 天没用` : '',
+      detail: app.daysIdle > 0 ? `${app.daysIdle} 天未使用` : '',
       running: false,
       needsAttention: false,
       idle: true,

@@ -639,8 +639,7 @@
     overflow-x: auto;
     color: var(--ink-2);
     font: var(--font-text-meta);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+    white-space: pre;
   }
   .paramsActions,
   .paramsFooter {

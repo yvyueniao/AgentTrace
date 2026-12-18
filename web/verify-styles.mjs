@@ -8,6 +8,7 @@ const pages = new Map([
   ['features/checkup/checkup.css', '/checkup'],
   ['features/logs/logs.css', '/logs'],
   ['features/settings/settings.css', '/settings'],
+  ['features/office/office.css', '/apps'],
 ])
 for (const file of readdirSync(root, { recursive: true })) {
   const path = file.replaceAll('\\', '/')

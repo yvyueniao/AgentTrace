@@ -42,11 +42,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .folded .modeEntry {
+  .sidebar[data-compact] .modeEntry {
     padding-inline: 0;
     justify-content: center;
   }
-  .folded .modeEntryText {
+  .sidebar[data-compact] .modeEntryText {
     display: none;
   }
 }

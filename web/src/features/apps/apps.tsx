@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { AppWindow, Boxes, MoreHorizontal, Package, RefreshCw, ScrollText, ShieldAlert } from 'lucide-react'
 import { Dropdown, Skeleton } from '../../components/primitives/ui'
@@ -18,6 +18,22 @@ import { diskSegments, formatBytes, formatMemory, splitSize, typeLabel } from '.
 import { TypeIcon } from './type-icon'
 import type { AppSummary } from '../../domain/agenttrace'
 import './apps.css'
+
+// 第一次点「3D 办公室」才加载 three；不做空闲预取。
+const OfficeStage = lazy(() => import('../office/office-stage'))
+
+class OfficeBoundary extends Component<{ onError: (reason: string) => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  componentDidCatch() {
+    this.props.onError('3D 代码没能加载成功')
+  }
+  render() {
+    return this.state.failed ? null : this.props.children
+  }
+}
 
 // 占用明细悬浮卡：只放三段体积、占比和一个真实动作。
 function OccupancyCard({ disk, onOpenDir }: { disk: AppSummary['disk']; onOpenDir: (close: () => void) => void }) {
@@ -121,9 +137,14 @@ function AppCard({
       <div className="appState">
         <span className="stateDot" data-tone={view.tone} aria-hidden="true" />
         <span className="stateText">{view.label}</span>
-        {view.running && app.ports.length > 0 && <span className="stateMeta">端口 {app.ports[0]}</span>}
-        {view.kind === 'write-alert' && <span className="stateMeta">写入 {app.writeMBpm} MB/min</span>}
-        {view.running && <span className="stateMeta">内存 {formatMemory(app.memMB)}</span>}
+        {view.kind === 'write-alert' ? (
+          <span className="stateMeta">写入 {app.writeMBpm} MB/min</span>
+        ) : (
+          <>
+            {view.running && app.ports.length > 0 && <span className="stateMeta">端口 {app.ports[0]}</span>}
+            {view.running && <span className="stateMeta">内存 {formatMemory(app.memMB)}</span>}
+          </>
+        )}
         {view.idle && view.detail && <span className="stateMeta">{view.detail}</span>}
       </div>
       <div className="appMetric">
@@ -174,6 +195,8 @@ export function AppsPage() {
   const [message, setMessage] = useState('')
   const [filter, setFilter] = useState<AppsFilter>('all')
   const [sort, setSort] = useState<'disk' | null>(null)
+  const [view, setView] = useState<'cards' | 'office'>('cards')
+  const [officeError, setOfficeError] = useState('')
   const [busyId, setBusyId] = useState('')
   const [toast, holder] = useToast()
   const writable = can('apps.write')
@@ -280,6 +303,10 @@ export function AppsPage() {
         : filter === 'running'
           ? '运行中'
           : '需关注'
+  function officeFallback(reason: string) {
+    setOfficeError(reason)
+    setView('cards')
+  }
   const subline =
     phase === 'ready' ? `正在看：${viewing} · ${visible.length} 个` : phase === 'failed' ? '软件列表没有读出来' : '正在读取软件列表…'
   return (
@@ -327,11 +354,62 @@ export function AppsPage() {
             sort={sort}
             onFilter={setFilter}
             onSort={setSort}
-            view="cards"
-            onView={() => {}}
-            showViewSwitch={false}
+            view={view}
+            onView={setView}
+            showViewSwitch
           />
-          {visible.length === 0 ? (
+          {officeError && (
+            <div className="officeFallback" role="alert">
+              <span>已回到卡片视图：{officeError}，软件状态不受影响。</span>
+              <Pill kind="outline" onClick={() => setOfficeError('')}>
+                知道了
+              </Pill>
+            </div>
+          )}
+          {view === 'office' ? (
+            visible.length === 0 ? (
+              <EmptyState
+                kind="filtered"
+                title="这里现在没有软件"
+                description="换个指标看看，或者点「显示全部」。"
+                action={
+                  <Pill
+                    kind="outline"
+                    onClick={() => {
+                      setFilter('all')
+                      setSort(null)
+                    }}
+                  >
+                    显示全部
+                  </Pill>
+                }
+              />
+            ) : (
+              <OfficeBoundary onError={officeFallback}>
+                <Suspense
+                  fallback={
+                    <div className="officeLoading" role="status">
+                      <strong>正在加载 3D 办公室…</strong>
+                      <span>第一次进入才加载，不影响卡片视图</span>
+                    </div>
+                  }
+                >
+                  <OfficeStage
+                    apps={apps}
+                    filter={filter}
+                    sort={sort}
+                    approvals={[...trace.approvals]}
+                    repository={repository}
+                    revision={trace.revision}
+                    onOpenApp={(id) => open(id)}
+                    onOpenApprovals={() => navigate('/logs?focus=approvals')}
+                    onAction={(app, action) => void act(action, app)}
+                    onFallback={officeFallback}
+                  />
+                </Suspense>
+              </OfficeBoundary>
+            )
+          ) : visible.length === 0 ? (
             <EmptyState
               kind="filtered"
               title={filter === 'attention' ? '没有需要关注的软件' : '没有符合条件的软件'}

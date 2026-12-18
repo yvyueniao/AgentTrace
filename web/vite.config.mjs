@@ -83,6 +83,20 @@ function firstPage() {
   }
 }
 
+// three 的 @license 头会被压缩器剥掉，构建末尾补回同协议声明。
+function threeLicense() {
+  return {
+    name: 'astra-three-license',
+    generateBundle(_options, bundle) {
+      for (const file of Object.values(bundle)) {
+        if (file.type === 'chunk' && file.fileName.includes('three-vendor')) {
+          file.code = '/*! three.js r187 | MIT License | https://threejs.org */\n' + file.code
+        }
+      }
+    },
+  }
+}
+
 export default {
   // Relative asset URLs so the static build can be served from any sub path.
   base: './',
@@ -100,6 +114,8 @@ export default {
     cssTarget: ['chrome120', 'safari17.2', 'firefox121'],
     rolldownOptions: {
       output: {
+        // 保留 three 的 MIT 许可头，压缩后也不丢。
+        legalComments: 'inline',
         codeSplitting: {
           groups: [
             {
@@ -110,6 +126,11 @@ export default {
             {
               name: 'controls-vendor',
               test: /[/\\]node_modules[/\\]antd[/\\]es[/\\](button|drawer|tooltip|modal|select|switch)[/\\]/,
+            },
+            {
+              // three 只被 3D 办公室动态引入，单独成块，不能进首屏预载。
+              name: 'three-vendor',
+              test: /[/\\]node_modules[/\\]three[/\\]/,
             },
           ],
         },
@@ -126,5 +147,5 @@ export default {
       },
     },
   },
-  plugins: [firstPage()],
+  plugins: [firstPage(), threeLicense()],
 }

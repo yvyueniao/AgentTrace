@@ -2,8 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Tooltip } from '../../components/primitives/base'
 import { Pill, PillStatus } from '../../components/patterns/kit'
-import { useStore } from '../../app/bootstrap/scope'
-import { agentTraceScope, modeLabel, useTrace } from '../../app/bootstrap/agenttrace'
+import { agentTrace, modeLabel, useTrace } from '../../app/bootstrap/agenttrace'
 import './mode-console.css'
 
 // 演示模式说明（最终口径，不得改写）。
@@ -14,8 +13,7 @@ const EDGE = 8
 
 // 侧边栏入口：状态点 + 文案，折叠态只留点（文案进 aria-label 与 Tooltip）。
 export function ModeEntry() {
-  const { store } = useStore(agentTraceScope)
-  const trace = useTrace(store)
+  const trace = useTrace()
   const [open, setOpen] = useState(false)
   const anchor = useRef<HTMLSpanElement>(null)
   const [spot, setSpot] = useState<{ left: number; bottom: number } | null>(null)
@@ -66,8 +64,7 @@ export function ModeConsole({
   spot: { left: number; bottom: number } | null
   onClose: () => void
 }) {
-  const { store } = useStore(agentTraceScope)
-  const trace = useTrace(store)
+  const trace = useTrace()
   const panel = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState('')
@@ -112,7 +109,7 @@ export function ModeConsole({
     setBusy('switch')
     setMessage('')
     try {
-      await store.select(target)
+      await agentTrace.select(target)
     } finally {
       setBusy('')
     }
@@ -153,7 +150,7 @@ export function ModeConsole({
                 <Pill
                   kind="outline"
                   loading={busy === 'escalation'}
-                  onClick={() => void run('escalation', () => store.simulate())}
+                  onClick={() => void run('escalation', () => agentTrace.simulate())}
                 >
                   模拟 AI 申请越界执行
                 </Pill>
@@ -161,14 +158,14 @@ export function ModeConsole({
                   kind="outline"
                   loading={busy === 'uninstall'}
                   onClick={() => void run('uninstall', async () => {
-                    const repo = store.getSnapshot().repository
+                    const repo = agentTrace.getSnapshot().repository
                     if (!repo?.simulateUninstall) throw new Error('当前没有可模拟的卸载申请')
                     await repo.simulateUninstall()
                   })}
                 >
                   模拟 AI 申请卸载
                 </Pill>
-                <Pill kind="ghost" loading={busy === 'reset'} onClick={() => void run('reset', () => store.resetDemo())}>
+                <Pill kind="ghost" loading={busy === 'reset'} onClick={() => void run('reset', () => agentTrace.resetDemo())}>
                   重置演示数据
                 </Pill>
               </div>

@@ -322,12 +322,15 @@ async function run() {
 
   const page1 = await must('GET', '/api/system/logs?limit=5')
   const page2 = await must('GET', '/api/system/logs?limit=5&offset=5')
+  const fullLogs = await must('GET', '/api/system/logs?limit=1000')
   record(
     '系统日志：offset 真分页且 total 不变',
     page2.offset === 5 &&
       page2.total === page1.total &&
+      page2.total === fullLogs.total &&
       typeof page2.truncated === 'boolean' &&
-      page1.entries[0]?.id === allLogs.entries[0]?.id &&
+      page1.entries[0]?.id === fullLogs.entries[0]?.id &&
+      page2.entries[0]?.id === fullLogs.entries[5]?.id &&
       page2.entries.every((entry) => !page1.entries.some((first) => first.id === entry.id)),
     `第 1 页=${page1.entries.length} 第 2 页=${page2.entries.length} total=${page2.total}`,
   )

@@ -68,7 +68,12 @@ export function Sidebar({ app, variant, active, compact, toggle, expanded, onNav
     )
   }
   return (
-    <aside aria-label="工作台侧栏" className={'sidebar' + (drawer ? ' drawerSidebar' : '')} data-variant={variant}>
+    <aside
+      aria-label="工作台侧栏"
+      className={'sidebar' + (drawer ? ' drawerSidebar' : '')}
+      data-variant={variant}
+      data-compact={compact || undefined}
+    >
       {!drawer && (
         <div className="brand">
           {!compact && (

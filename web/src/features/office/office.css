@@ -1,0 +1,232 @@
+:where([data-astra-page="/apps"]) {
+  .officeLoading {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: var(--space-2);
+    min-height: 37.5rem;
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-card);
+    background: var(--paper-sunken);
+    color: var(--ink-2);
+  }
+  .officeLoading span {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .officeFallback {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--status-warning);
+    border-radius: var(--radius-control);
+    background: var(--tone-warning-soft);
+    color: var(--ink-1);
+  }
+  .officeStage {
+    position: relative;
+    min-height: 37.5rem;
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-card);
+    background: var(--paper-sunken);
+    overflow: hidden;
+    container-type: inline-size;
+  }
+  .officeCanvas {
+    display: block;
+    width: 100%;
+    height: 37.5rem;
+  }
+  .officeLabelLayer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  /* 头顶浮标：DOM 覆盖层，深色半透明胶囊，两套皮肤都用反相 token。 */
+  .officeLabel {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    height: 1.5rem;
+    padding-inline: var(--space-2);
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--inverse-bg);
+    color: var(--inverse-fg);
+    font: var(--font-text-meta);
+    white-space: nowrap;
+    pointer-events: auto;
+    box-shadow: var(--shadow-control);
+  }
+  .officeLabel[data-lifted]::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    height: var(--lift, 0px);
+    border-left: 2px solid var(--line-strong);
+  }
+  .labelDot {
+    display: inline-block;
+    flex: none;
+    width: var(--dot);
+    height: var(--dot);
+    border-radius: var(--radius-pill);
+  }
+  .labelName {
+    max-width: 4.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .labelSep {
+    opacity: 0.5;
+  }
+  .labelState {
+    color: var(--inverse-fg);
+    opacity: 0.86;
+  }
+  .officeLegend,
+  .officeRecent {
+    position: absolute;
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--paper) 88%, transparent);
+    box-shadow: var(--shadow-control);
+    pointer-events: none;
+  }
+  .officeLegend {
+    top: var(--space-3);
+    left: var(--space-3);
+  }
+  .legendRow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+  }
+  .legendTypes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+  .legendType {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .officeTheme {
+    position: absolute;
+    top: var(--space-3);
+    right: var(--space-3);
+  }
+  .officeRecent {
+    bottom: var(--space-3);
+    left: var(--space-3);
+    max-width: 16rem;
+  }
+  .officeRecent strong {
+    font: var(--font-text-meta);
+    color: var(--ink-2);
+  }
+  .recentLine {
+    display: flex;
+    gap: var(--space-2);
+    color: var(--ink-3);
+    font-size: var(--text-tiny);
+    line-height: var(--leading-reading);
+  }
+  .recentLine time {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .recentEmpty {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .officeView {
+    position: absolute;
+    bottom: var(--space-3);
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .officeHint {
+    position: absolute;
+    right: var(--space-3);
+    bottom: var(--space-3);
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+    pointer-events: none;
+  }
+  .officeMore {
+    position: absolute;
+    top: 8.5rem;
+    left: var(--space-3);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--paper) 88%, transparent);
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+    box-shadow: var(--shadow-control);
+  }
+  .officeRobotTip {
+    position: absolute;
+    right: var(--space-3);
+    bottom: 4.5rem;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft-strong);
+    color: var(--ink-1);
+    font: var(--font-text-meta);
+    box-shadow: var(--shadow-control);
+  }
+  /* 悬浮快捷卡：宽度固定，位置由指针换算，点击不进 3D 画布。 */
+  .officeHoverCard {
+    position: absolute;
+    z-index: 2;
+    display: grid;
+    gap: var(--space-2);
+    width: 14.5rem;
+    padding: var(--space-3);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-card);
+    background: var(--paper-raised);
+    box-shadow: var(--shadow-popover);
+  }
+  .officeHoverCard header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .officeHoverCard header strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .hoverMeta {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .hoverActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+}

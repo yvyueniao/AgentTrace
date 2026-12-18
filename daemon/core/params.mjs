@@ -273,18 +273,15 @@ export function removeEnvKey(file, key) {
   writeTextAtomic(file, kept.length > 0 ? kept.join('\n').replace(/\n+$/, '') + '\n' : '')
 }
 
-export function secretConfigured(file, envKey) {
-  const value = readEnvFile(file).get(envKey)
-  return typeof value === 'string' && value !== ''
-}
-
 // 对外的说明书视图：secret 项永远不带值，只带 configured。
 export function describeParams(manifest, cageDir) {
-  const file = envFileFor(cageDir)
   const secrets = {}
+  const secretParams = (manifest.params ?? []).filter((param) => param.type === 'secret')
+  const stored = secretParams.length > 0 ? readEnvFile(envFileFor(cageDir)) : new Map()
   const params = (manifest.params ?? []).map((param) => {
     if (param.type !== 'secret') return { ...param }
-    const configured = secretConfigured(file, param.envKey)
+    const value = stored.get(param.envKey)
+    const configured = typeof value === 'string' && value !== ''
     secrets[param.key] = configured
     return { ...param, configured }
   })

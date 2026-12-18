@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FolderOpen } from 'lucide-react'
 import { Input, InputNumber, Modal, Switch, stepLabels } from '../../components/primitives/ui'
 import { Hint } from '../../components/overlays/hint'
@@ -18,6 +18,9 @@ import type {
 } from '../../domain/agenttrace'
 
 type Draft = Record<string, ParamValue | null>
+
+// 空列表用同一个引用，避免每次渲染都生成新数组触发 effect。
+const NO_PARAMS: AppParam[] = []
 
 const SETUP_HINTS = [
   '这些参数来自安装时写下的说明书。改完保存即可，不用去翻配置文件。',
@@ -260,8 +263,10 @@ export function ParamsPanel({
     return () => controller.abort()
   }, [load])
 
-  const params = payload?.params ?? []
-  const adjustables = params.filter((param) => param.type !== 'secret')
+  const params = payload?.params ?? NO_PARAMS
+  const adjustables = useMemo(() => params.filter((param) => param.type !== 'secret'), [params])
+  const draftRef = useRef(draft)
+  draftRef.current = draft
 
   const onChange = useCallback((key: string, value: ParamValue | null) => {
     setDraft((current) => ({ ...current, [key]: value }))
@@ -290,7 +295,7 @@ export function ParamsPanel({
         const result = await repository.pickDirectory('param', {
           appId,
           paramKey: param.key,
-          initialDir: typeof draft[param.key] === 'string' ? String(draft[param.key]) : undefined,
+          initialDir: typeof draftRef.current[param.key] === 'string' ? String(draftRef.current[param.key]) : undefined,
         })
         if (result.ok) onChange(param.key, result.path)
         else if (result.message) toast('info', result.message)
@@ -298,7 +303,7 @@ export function ParamsPanel({
         toast('error', plainText(failureText(error)))
       }
     },
-    [repository, appId, draft, onChange, toast],
+    [repository, appId, onChange, toast],
   )
 
   const saveSecret = useCallback(

@@ -248,11 +248,11 @@ export async function startApp(ctx, id, { source = 'api' } = {}) {
   if (entry.pid && scan.byPid.has(entry.pid)) {
     const proc = scan.byPid.get(entry.pid)
     if (!entry.processName || proc.name.toLowerCase() === String(entry.processName).toLowerCase()) {
-      throw new AppError('ALREADY_RUNNING', `应用 ${id} 已在运行（pid ${entry.pid}）`, 409)
+      throw new AppError('ALREADY_RUNNING', `应用 ${id} 已在运行（运行编号 ${entry.pid}）`, 409)
     }
   }
   if (matched.all.length > 0) {
-    throw new AppError('ALREADY_RUNNING', `检测到应用 ${id} 已在运行（外部启动，pid ${matched.direct.join(', ')}），请先停止再启动`, 409)
+    throw new AppError('ALREADY_RUNNING', `检测到应用 ${id} 已在运行（外部启动，运行编号 ${matched.direct.join(', ')}），请先停止再启动`, 409)
   }
   const { child, entry: runtimeEntry } = spawnManaged(ctx, app, source)
   const ports = app.port ? [app.port] : []
