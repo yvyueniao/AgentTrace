@@ -1,0 +1,1748 @@
+<!doctype html>
+<html lang="zh-CN" data-astra-document data-dark="false" data-density="标准">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentTrace 全站设计语言升级 v3 · 评审稿</title>
+<style>
+/* ============================================================
+   1. 基础档位 —— 与 web/src/theme/navigation.generated.css 一致
+   ============================================================ */
+:root{
+  --space-0:0rem;--space-1:.25rem;--space-2:.5rem;--space-3:.75rem;--space-4:1rem;
+  --space-6:1.5rem;--space-8:2rem;--space-10:2.5rem;--space-12:3rem;--space-16:4rem;
+  --radius-sm:.5rem;--radius-md:.75rem;--radius-lg:1rem;--radius-pill:62.4375rem;
+  --text-meta-size:.75rem;--text-meta-line:1.25rem;--text-meta-weight:400;
+  --text-body-size:.875rem;--text-body-line:1.375rem;--text-body-weight:400;
+  --text-control-size:.875rem;--text-control-line:1.375rem;--text-control-weight:500;
+  --title-card-size:1rem;--title-card-line:1.5rem;--title-card-weight:600;
+  --title-section-size:1.25rem;--title-section-line:1.75rem;--title-section-weight:600;
+  --title-page-size:1.5rem;--title-page-line:2rem;--title-page-weight:600;
+  --number-metric-size:2rem;--number-metric-line:2.5rem;--number-metric-weight:600;
+  --font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Segoe UI",sans-serif;
+  --font-text-meta:var(--text-meta-weight) var(--text-meta-size)/var(--text-meta-line) var(--font-family);
+  --font-text-body:var(--text-body-weight) var(--text-body-size)/var(--text-body-line) var(--font-family);
+  --font-text-control:var(--text-control-weight) var(--text-control-size)/var(--text-control-line) var(--font-family);
+  --font-title-card:var(--title-card-weight) var(--title-card-size)/var(--title-card-line) var(--font-family);
+  --font-title-section:var(--title-section-weight) var(--title-section-size)/var(--title-section-line) var(--font-family);
+  --font-title-page:var(--title-page-weight) var(--title-page-size)/var(--title-page-line) var(--font-family);
+  --font-number-metric:var(--number-metric-weight) var(--number-metric-size)/var(--number-metric-line) var(--font-family);
+  --header-height:3.5rem;--sidebar-width:13.75rem;--rail-width:4.5rem;--control-height:2.5rem;
+  --touch-height:3rem;--icon-size:1.25rem;--target-min:2rem;
+  --control:2.5rem;--row:3rem;--unit:var(--space-6);--gap:var(--space-3);--cell-y:var(--space-2);
+}
+[data-density="紧凑"]{--control:2rem;--row:2.5rem;--unit:var(--space-4);--gap:var(--space-2);--cell-y:var(--space-1)}
+[data-density="舒适"]{--control:3rem;--row:3.5rem;--unit:var(--space-8);--gap:var(--space-4);--cell-y:var(--space-3)}
+
+/* ============================================================
+   2. 中性色 —— 与 navigation.generated.ts 的 colors 一致（浅 / 深）
+   ============================================================ */
+:root{
+  --color-canvas:#F8FAFC;--color-surface:#FFFFFF;--color-surface-subtle:#F1F5F9;--color-surface-elevated:#FFFFFF;
+  --color-text:#0F172A;--color-text-secondary:#475569;--color-text-tertiary:#5B6B80;--color-text-onCanvas:#475569;
+  --color-text-disabled:#94A3B8;--color-border:#CBD5E1;--color-divider:#E2E8F0;--color-border-control:#64748B;
+  --color-placeholder:#5B6B80;--color-onAccent:#FFFFFF;--color-focus-ring:#1D4ED8;
+  --color-interaction-hover:#E8EDF4;--color-interaction-pressed:#DCE4EF;--color-row-meta:#475569;
+  --color-skeleton-base:#E2E8F0;--color-skeleton-highlight:#F1F5F9;--color-mask:rgba(15,23,42,.48);
+}
+[data-dark="true"]{
+  --color-canvas:#12161F;--color-surface:#1C2230;--color-surface-subtle:#232B3A;--color-surface-elevated:#242D3D;
+  --color-text:#F1F5F9;--color-text-secondary:#B0BACC;--color-text-tertiary:#94A3B8;--color-text-onCanvas:#B0BACC;
+  --color-text-disabled:#6E7A91;--color-border:#526079;--color-divider:#334155;--color-border-control:#94A3B8;
+  --color-placeholder:#94A3B8;--color-onAccent:#0F172A;--color-focus-ring:#93C5FD;
+  --color-interaction-hover:#2B3548;--color-interaction-pressed:#344158;--color-row-meta:#CBD5E1;
+  --color-skeleton-base:#334155;--color-skeleton-highlight:#475569;--color-mask:rgba(2,6,23,.64);
+}
+
+/* ============================================================
+   3. 语义层 —— theme/surfaces.css + style.css 派生 + v3 新增
+   ============================================================ */
+:root{
+  /* style.css :root 派生 */
+  --muted:var(--color-text-secondary);--soft:var(--color-surface-subtle);--line:var(--color-divider);
+  --selected:color-mix(in srgb,var(--accent) 10%,transparent);
+  --link:color-mix(in srgb,var(--accent) 84%,var(--color-text));
+  --edge:var(--space-6);
+  /* surfaces.css 固定色板（浅） */
+  --tile-blue:#2563eb;--tile-purple:#7954d5;--tile-teal:#098474;--tile-orange:#bd6306;
+  --status-success:#047857;--status-success-bg:#ecfdf5;--status-info:#1d4ed8;--status-info-bg:#eff6ff;
+  --status-warning:#92400e;--status-warning-bg:#fffbeb;--status-neutral:#475569;--status-neutral-bg:#f1f5f9;
+  --status-error:#be123c;--status-error-bg:#fff1f2;
+  --shadow-card-ink:rgba(15,23,42,.045);--shadow-popup-ink:rgb(0 0 0 / 18%);
+}
+[data-dark="true"]{
+  --tile-blue:#80b4ff;--tile-purple:#b7a3ff;--tile-teal:#52dfc7;--tile-orange:#ffbd69;
+  --status-success:#6ee7b7;--status-success-bg:#064e3b;--status-info:#bfdbfe;--status-info-bg:#1e3a8a;
+  --status-warning:#fde68a;--status-warning-bg:#78350f;--status-neutral:#cbd5e1;--status-neutral-bg:#334155;
+  --status-error:#fda4af;--status-error-bg:#881337;
+  --shadow-card-ink:rgba(2,6,23,.34);--shadow-popup-ink:rgb(0 0 0 / 42%);
+}
+:root{
+  /* AgentTrace 语义层（surfaces.css 已有） */
+  --ink-1:var(--color-text);--ink-2:var(--color-text-secondary);--ink-3:var(--color-text-tertiary);
+  --paper:var(--color-surface);--paper-sunken:var(--color-surface-subtle);--paper-raised:var(--color-surface-elevated);
+  --line-subtle:var(--color-divider);--line-strong:var(--color-border-control);
+  --accent-soft:color-mix(in srgb,var(--accent) 12%,transparent);
+  --accent-soft-strong:color-mix(in srgb,var(--accent) 18%,transparent);
+  --accent-line:color-mix(in srgb,var(--accent) 30%,transparent);
+  --tone-neutral-soft:color-mix(in srgb,var(--status-neutral) 14%,transparent);
+  --tone-info-soft:color-mix(in srgb,var(--status-info) 14%,transparent);
+  --tone-success-soft:color-mix(in srgb,var(--status-success) 14%,transparent);
+  --tone-warning-soft:color-mix(in srgb,var(--status-warning) 14%,transparent);
+  --tone-danger-soft:color-mix(in srgb,var(--status-error) 14%,transparent);
+  /* v3：类型色固定四色 */
+  --type-web:var(--tile-blue);--type-static:var(--tile-teal);--type-script:var(--tile-orange);--type-portable:var(--tile-purple);
+  --type-web-soft:color-mix(in srgb,var(--type-web) 14%,transparent);
+  --type-static-soft:color-mix(in srgb,var(--type-static) 14%,transparent);
+  --type-script-soft:color-mix(in srgb,var(--type-script) 14%,transparent);
+  --type-portable-soft:color-mix(in srgb,var(--type-portable) 14%,transparent);
+  --type-web-grad:linear-gradient(150deg,color-mix(in srgb,var(--type-web) 26%,var(--paper)),color-mix(in srgb,var(--type-web) 8%,var(--paper)));
+  --type-static-grad:linear-gradient(150deg,color-mix(in srgb,var(--type-static) 26%,var(--paper)),color-mix(in srgb,var(--type-static) 8%,var(--paper)));
+  --type-script-grad:linear-gradient(150deg,color-mix(in srgb,var(--type-script) 26%,var(--paper)),color-mix(in srgb,var(--type-script) 8%,var(--paper)));
+  --type-portable-grad:linear-gradient(150deg,color-mix(in srgb,var(--type-portable) 26%,var(--paper)),color-mix(in srgb,var(--type-portable) 8%,var(--paper)));
+  --type-web-ring:color-mix(in srgb,var(--type-web) 36%,transparent);
+  --type-static-ring:color-mix(in srgb,var(--type-static) 36%,transparent);
+  --type-script-ring:color-mix(in srgb,var(--type-script) 36%,transparent);
+  --type-portable-ring:color-mix(in srgb,var(--type-portable) 36%,transparent);
+  --type-web-glow:color-mix(in srgb,var(--type-web) 18%,transparent);
+  --type-static-glow:color-mix(in srgb,var(--type-static) 18%,transparent);
+  --type-script-glow:color-mix(in srgb,var(--type-script) 18%,transparent);
+  --type-portable-glow:color-mix(in srgb,var(--type-portable) 18%,transparent);
+  /* v3：运行状态六态 */
+  --state-running:var(--status-success);--state-running-soft:var(--tone-success-soft);
+  --state-stopped:var(--status-neutral);--state-stopped-soft:var(--tone-neutral-soft);
+  --state-failed:var(--status-error);--state-failed-soft:var(--tone-danger-soft);
+  --state-write:var(--status-warning);--state-write-soft:var(--tone-warning-soft);
+  --state-idle:#5F5B8C;--state-idle-soft:color-mix(in srgb,var(--state-idle) 14%,transparent);
+  --ai-tone:#4C46C9;--ai-tone-soft:color-mix(in srgb,var(--ai-tone) 12%,transparent);--ai-tone-line:color-mix(in srgb,var(--ai-tone) 30%,transparent);
+  /* v3：空间构成三色 */
+  --usage-program:var(--tile-blue);--usage-data:var(--tile-teal);--usage-logs:var(--tile-orange);
+  /* v3：轻拟物层次 */
+  --shadow-card:inset 0 1px 0 color-mix(in srgb,var(--paper) 70%,transparent),0 1px 2px var(--shadow-card-ink),0 8px 24px var(--shadow-card-ink);
+  --shadow-card-hover:inset 0 1px 0 color-mix(in srgb,var(--paper) 70%,transparent),0 2px 6px var(--shadow-card-ink),0 16px 32px var(--shadow-popup-ink);
+  --shadow-popover:0 12px 32px var(--shadow-popup-ink),0 1px 2px var(--shadow-card-ink);
+  --card-ring:color-mix(in srgb,var(--line) 70%,transparent);
+  --lift:calc(var(--space-1) / 2);
+  /* v3：尺寸与动效补充 */
+  --tile:2rem;--tile-small:1.375rem;--tile-lg:3rem;--icon-lg:1.5rem;--dot:.375rem;--bar-thin:.25rem;
+  --control-compact:2.125rem;--control-inline:1.875rem;--sev-bar:var(--space-1);
+  --motion-fast:130ms;--motion-base:180ms;--motion-slow:240ms;--motion-breathe:2400ms;--motion-pop:var(--motion-slow);
+  --ease-out:cubic-bezier(.2,.6,.2,1);
+}
+[data-dark="true"]{--state-idle:#A7A6C8;--ai-tone:#A5A0FF;--accent-soft:color-mix(in srgb,var(--accent) 18%,transparent)}
+/* 出厂默认预设（雾蓝 + 海盐蓝 + 浅色 + 25%），与 appearance.tsx 的 initial 一致；运行时由脚本覆盖 */
+:root{
+  --accent:#2563EB;--accent-hover:#1D4ED8;--accent-active:#1E40AF;
+  --skin:radial-gradient(85% 76% at 8% 0%,#CBE7F7,transparent 85%),radial-gradient(74% 68% at 100% 5%,#D6DDFC,transparent 88%);
+  --skin-tone:color-mix(in srgb,#CBE7F7 70%,#D6DDFC);
+  --strength:.25;--sidebar-weight:23%;--header-weight:18%;--card-weight:11%;
+  --card-bg:color-mix(in srgb,var(--skin-tone) var(--card-weight),var(--color-surface));
+  --header-bg:color-mix(in srgb,var(--skin-tone) var(--header-weight),var(--color-surface));
+  --sidebar-bg:color-mix(in srgb,var(--skin-tone) var(--sidebar-weight),var(--color-surface));
+}
+
+/* ============================================================
+   4. 评审稿骨架
+   ============================================================ */
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html{scroll-behavior:smooth}
+body{
+  margin:0;font:var(--font-text-body);color:var(--ink-1);background:var(--color-canvas);
+  font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;
+}
+body::before{content:'';position:fixed;inset:0;background:var(--skin);opacity:var(--strength);z-index:-1;pointer-events:none}
+h1,h2,h3,h4,p,ul,ol,dl,dd,figure{margin:0;padding:0}
+ul,ol{list-style:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+a{color:inherit;text-decoration:none}
+.ic{width:1rem;height:1rem;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.ic-20{width:1.25rem;height:1.25rem}
+.ic-24{width:1.5rem;height:1.5rem}
+
+.topbar{position:sticky;top:0;z-index:60;display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3);
+  padding:var(--space-3) var(--space-6);background:color-mix(in srgb,var(--paper) 88%,transparent);
+  backdrop-filter:blur(14px);border-bottom:1px solid var(--line-subtle)}
+.topbar h1{font:var(--font-title-card);display:flex;align-items:center;gap:var(--space-2)}
+.brandmark{width:1.75rem;height:1.75rem;border-radius:var(--radius-sm);display:grid;place-items:center;
+  background:var(--accent);color:var(--color-onAccent);box-shadow:0 3px 8px var(--accent-soft-strong)}
+.ctl{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
+.ctl-label{font:var(--font-text-meta);color:var(--ink-3)}
+.chip{display:inline-flex;align-items:center;gap:var(--space-1);height:1.75rem;padding:0 var(--space-2);
+  border-radius:var(--radius-pill);border:1px solid var(--line-subtle);background:var(--paper);
+  font:var(--font-text-meta);color:var(--ink-2);transition:background-color var(--motion-fast) var(--ease-out),border-color var(--motion-fast) var(--ease-out),color var(--motion-fast) var(--ease-out)}
+.chip:hover{background:var(--color-interaction-hover);color:var(--ink-1)}
+.chip[aria-pressed="true"]{background:var(--accent-soft-strong);border-color:var(--accent);color:var(--link);font-weight:var(--text-control-weight)}
+.swatchdot{width:.875rem;height:.875rem;border-radius:var(--radius-pill);border:1px solid var(--card-ring)}
+.topbar .spacer{flex:1 1 auto}
+.navlinks{display:flex;gap:var(--space-1);overflow-x:auto;padding:var(--space-2) var(--space-6);background:color-mix(in srgb,var(--paper) 70%,transparent);border-bottom:1px solid var(--line-subtle);position:sticky;top:3.6rem;z-index:55}
+.navlinks a{white-space:nowrap;padding:var(--space-1) var(--space-3);border-radius:var(--radius-pill);font:var(--font-text-meta);color:var(--ink-3)}
+.navlinks a:hover{background:var(--color-interaction-hover);color:var(--ink-1)}
+
+main{max-width:78rem;margin:0 auto;padding:var(--space-6) var(--space-6) 8rem;display:grid;gap:var(--space-8)}
+.section{display:grid;gap:var(--space-4);scroll-margin-top:7rem}
+.section > header{display:grid;gap:var(--space-1)}
+.section > header .no{font:var(--font-text-meta);color:var(--link);letter-spacing:.08em}
+.section > header h2{font:var(--font-title-section)}
+.section > header p{color:var(--ink-2);max-width:60ch}
+.stage{background:var(--card-bg);border:1px solid var(--card-ring);border-radius:var(--radius-lg);box-shadow:var(--shadow-card);padding:var(--unit);display:grid;gap:var(--unit)}
+.notes{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.tag{display:inline-flex;align-items:center;gap:var(--space-1);padding:2px var(--space-2);border-radius:var(--radius-sm);
+  background:var(--paper-sunken);color:var(--ink-3);font:400 .6875rem/1.4 ui-monospace,Consolas,monospace}
+.tag b{color:var(--link);font-weight:600}
+body.no-notes .notes{display:none}
+.grid2{display:grid;gap:var(--unit);grid-template-columns:repeat(auto-fit,minmax(20rem,1fr))}
+.grid3{display:grid;gap:var(--unit);grid-template-columns:repeat(auto-fit,minmax(16rem,1fr))}
+.row{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
+.muted{color:var(--ink-3);font:var(--font-text-meta)}
+.hr{height:1px;background:var(--line-subtle);border:0}
+
+/* ============================================================
+   5. 通用微控件（对齐 kit.css：Pill / PillStatus / 图标底座）
+   ============================================================ */
+.pill{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);height:var(--control-inline);
+  padding:0 .875rem;border-radius:var(--radius-pill);border:1px solid transparent;white-space:nowrap;
+  font:var(--font-text-control);transition:background-color var(--motion-base) var(--ease-out),border-color var(--motion-base) var(--ease-out),color var(--motion-base) var(--ease-out),box-shadow var(--motion-base) var(--ease-out),translate var(--motion-base) var(--ease-out)}
+.pill--soft{color:var(--link);background:var(--accent-soft);border-color:var(--accent-line)}
+.pill--soft:hover{color:var(--color-onAccent);background:var(--accent);border-color:var(--accent)}
+.pill--outline{color:var(--ink-2);background:var(--paper);border-color:var(--line-strong);box-shadow:0 1px 2px var(--shadow-card-ink)}
+.pill--outline:hover{color:var(--ink-1);box-shadow:var(--shadow-card-hover);translate:0 calc(var(--lift) * -1)}
+.pill--ghost{color:var(--ink-3)}
+.pill--ghost:hover{color:var(--ink-1);background:var(--paper-sunken)}
+.pill--danger{color:var(--status-error);background:var(--tone-danger-soft);border-color:color-mix(in srgb,var(--status-error) 30%,transparent)}
+.pill--danger:hover{color:var(--color-onAccent);background:var(--status-error);border-color:var(--status-error)}
+.pill--solid{color:var(--color-onAccent);background:var(--accent);border-color:var(--accent);box-shadow:0 2px 8px var(--accent-soft-strong)}
+.pill--solid:hover{filter:brightness(1.06)}
+.pill--inactive{color:var(--ink-3);background:var(--paper-sunken);border-color:transparent;box-shadow:none}
+.pill .ic{width:.8125rem;height:.8125rem}
+
+.status{display:inline-flex;align-items:center;gap:var(--space-2);min-height:1.5rem;padding:0 var(--space-3);
+  border-radius:var(--radius-pill);font:var(--font-text-control);font-size:var(--text-meta-size);white-space:nowrap;
+  color:var(--state-stopped);background:var(--state-stopped-soft)}
+.status::before{content:'';width:var(--dot);height:var(--dot);border-radius:var(--radius-pill);background:currentColor;flex:none}
+.status[data-tone="running"]{color:var(--state-running);background:var(--state-running-soft)}
+.status[data-tone="failed"]{color:var(--state-failed);background:var(--state-failed-soft)}
+.status[data-tone="write"]{color:var(--state-write);background:var(--state-write-soft)}
+.status[data-tone="idle"]{color:var(--state-idle);background:var(--state-idle-soft)}
+.status[data-tone="await"]{color:var(--ai-tone);background:var(--ai-tone-soft)}
+.status--icon::before{display:none}
+.breathe{width:var(--dot);height:var(--dot);border-radius:var(--radius-pill);background:var(--state-running);flex:none;animation:astraBreathe var(--motion-breathe) ease-in-out infinite}
+
+.glyph{display:inline-flex;align-items:center;justify-content:center;flex:none;width:var(--tile-lg);height:var(--tile-lg);border-radius:var(--radius-md)}
+.glyph .ic{width:var(--icon-lg);height:var(--icon-lg)}
+.glyph--sm{width:var(--tile);height:var(--tile);border-radius:var(--radius-sm)}
+.glyph--sm .ic{width:1.25rem;height:1.25rem}
+.glyph[data-type="web_service"]{color:var(--type-web);background:var(--type-web-grad)}
+.glyph[data-type="static_web"]{color:var(--type-static);background:var(--type-static-grad)}
+.glyph[data-type="script"]{color:var(--type-script);background:var(--type-script-grad)}
+.glyph[data-type="portable_exe"]{color:var(--type-portable);background:var(--type-portable-grad)}
+.glyph--flat[data-type="web_service"]{background:var(--type-web-soft)}
+.glyph--flat[data-type="static_web"]{background:var(--type-static-soft)}
+.glyph--flat[data-type="script"]{background:var(--type-script-soft)}
+.glyph--flat[data-type="portable_exe"]{background:var(--type-portable-soft)}
+
+/* ============================================================
+   6. 首页 mock
+   ============================================================ */
+.tour{display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;padding:var(--space-3) var(--space-4);
+  border-radius:var(--radius-card);background:var(--accent-soft);border:1px solid var(--accent-line)}
+.tour strong{font:var(--font-text-control)}
+.pagehead{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);flex-wrap:wrap}
+.pagehead .sub{color:var(--ink-3);font:var(--font-text-meta)}
+.seg{display:inline-flex;padding:3px;border-radius:var(--radius-pill);background:var(--paper-sunken);border:1px solid var(--line-subtle)}
+.seg button{display:inline-flex;align-items:center;gap:var(--space-1);height:1.75rem;padding:0 var(--space-3);border-radius:var(--radius-pill);
+  font:var(--font-text-meta);color:var(--ink-3);transition:background-color var(--motion-base) var(--ease-out),color var(--motion-base) var(--ease-out),box-shadow var(--motion-base) var(--ease-out)}
+.seg button[aria-pressed="true"]{background:var(--paper);color:var(--ink-1);box-shadow:0 1px 2px var(--shadow-card-ink);font-weight:var(--text-control-weight)}
+
+.ovbar{display:grid;gap:var(--space-3);grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:980px){.ovbar{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:420px){.ovbar{grid-template-columns:1fr}}
+.stat{position:relative;display:grid;gap:var(--space-2);min-height:4.5rem;padding:var(--space-3);text-align:left;
+  border-radius:var(--radius-card);border:1px solid var(--card-ring);background:var(--paper-sunken);box-shadow:var(--shadow-card);
+  transition:border-color var(--motion-fast) var(--ease-out),background-color var(--motion-fast) var(--ease-out),box-shadow var(--motion-fast) var(--ease-out)}
+.stat:hover{border-color:var(--accent-line)}
+.stat[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft-strong);box-shadow:inset 0 0 0 1px var(--accent)}
+.stat .top{display:flex;align-items:center;gap:var(--space-2)}
+.stat .label{font:var(--font-text-meta);color:var(--ink-3)}
+.stat .num{font:var(--font-number-metric);color:var(--ink-1);line-height:1}
+.stat .num small{font:var(--font-text-meta);color:var(--ink-2);margin-left:var(--space-1)}
+.stat .meta{font:var(--font-text-meta);color:var(--ink-2);padding-inline-end:var(--space-6);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stat[data-tone="running"]{background:var(--state-running-soft)}
+.stat[data-tone="write"]{background:var(--state-write-soft)}
+.stat .q{position:absolute;top:var(--space-2);inset-inline-end:var(--space-2);width:.9375rem;height:.9375rem;border-radius:var(--radius-pill);
+  border:1px solid var(--line-strong);color:var(--ink-3);font:600 .625rem/1 var(--font-family);display:grid;place-items:center}
+.stat .q:hover{border-color:var(--accent-line);background:var(--accent-soft);color:var(--link)}
+.typebits{display:flex;gap:var(--space-1);align-items:center}
+.typebits .glyph--sm{width:1.25rem;height:1.25rem;border-radius:var(--radius-sm)}
+.typebits .glyph--sm .ic{width:.8125rem;height:.8125rem}
+.ring{width:2.75rem;height:2.75rem;flex:none}
+
+.appgrid{display:grid;gap:var(--space-3);grid-template-columns:repeat(auto-fill,minmax(15rem,1fr))}
+.appcard{position:relative;display:grid;gap:var(--space-3);padding:var(--space-4);border-radius:var(--radius-card);
+  border:1px solid var(--card-ring);background:var(--card-bg);box-shadow:var(--shadow-card);cursor:pointer;text-align:left;
+  transition:box-shadow var(--motion-base) var(--ease-out),border-color var(--motion-base) var(--ease-out),translate var(--motion-base) var(--ease-out)}
+.appcard:hover{translate:0 calc(var(--lift) * -1);box-shadow:var(--shadow-card-hover)}
+.appcard[data-type="web_service"]:hover{border-color:var(--type-web-ring);box-shadow:var(--shadow-card-hover),0 8px 24px var(--type-web-glow)}
+.appcard[data-type="static_web"]:hover{border-color:var(--type-static-ring);box-shadow:var(--shadow-card-hover),0 8px 24px var(--type-static-glow)}
+.appcard[data-type="script"]:hover{border-color:var(--type-script-ring);box-shadow:var(--shadow-card-hover),0 8px 24px var(--type-script-glow)}
+.appcard[data-type="portable_exe"]:hover{border-color:var(--type-portable-ring);box-shadow:var(--shadow-card-hover),0 8px 24px var(--type-portable-glow)}
+.appcard::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:radial-gradient(120% 90% at 0% 0%,var(--glow,transparent),transparent 60%)}
+.appcard[data-type="web_service"]{--glow:var(--type-web-glow)}
+.appcard[data-type="static_web"]{--glow:var(--type-static-glow)}
+.appcard[data-type="script"]{--glow:var(--type-script-glow)}
+.appcard[data-type="portable_exe"]{--glow:var(--type-portable-glow)}
+.appcard[data-alert="failed"]{border-color:color-mix(in srgb,var(--state-failed) 30%,transparent)}
+.appcard[data-alert="write"]{border-color:color-mix(in srgb,var(--state-write) 30%,transparent)}
+.appcard[data-selected="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent),var(--shadow-card)}
+.appcard .head{display:flex;gap:var(--space-3);align-items:flex-start}
+.appcard .name{font:var(--font-title-card);color:var(--ink-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.appcard .desc{font:var(--font-text-meta);color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.appcard .more{margin-inline-start:auto;width:1.75rem;height:1.75rem;border-radius:var(--radius-pill);display:grid;place-items:center;color:var(--ink-3)}
+.appcard .more:hover{background:var(--color-interaction-hover);color:var(--ink-1)}
+.appcard .state{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;font:var(--font-text-control);color:var(--ink-2)}
+.appcard .state .meta{font:var(--font-text-meta);color:var(--ink-3)}
+.alertbar{display:flex;gap:var(--space-2);align-items:flex-start;padding:var(--space-2) var(--space-3);border-radius:var(--radius-control);
+  background:var(--state-failed-soft);border-inline-start:var(--sev-bar) solid var(--state-failed);font:var(--font-text-meta);color:var(--ink-2)}
+.alertbar[data-tone="write"]{background:var(--state-write-soft);border-inline-start-color:var(--state-write)}
+.alertbar .ic{color:var(--state-failed);margin-top:1px}
+.alertbar[data-tone="write"] .ic{color:var(--state-write)}
+.appcard .foot{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);margin-top:auto}
+.usage{display:grid;gap:var(--space-1);min-width:0}
+.usage .txt{font:var(--font-text-meta);color:var(--ink-3)}
+.usage .txt b{font:var(--font-title-card);color:var(--ink-2);font-weight:var(--text-control-weight)}
+.bar{display:flex;gap:1px;height:var(--space-1);border-radius:var(--radius-pill);overflow:hidden;background:var(--paper-sunken)}
+.bar i{display:block;height:100%;min-width:2px}
+.bar .program{background:var(--usage-program)}
+.bar .data{background:var(--usage-data)}
+.bar .logs{background:var(--usage-logs)}
+.bar--lg{height:var(--space-2)}
+.acts{display:flex;gap:var(--space-2);align-items:center;flex:none}
+
+/* ============================================================
+   7. 抽屉 + 卸载三步
+   ============================================================ */
+.drawer{position:fixed;inset-block:0;inset-inline-end:0;width:min(100vw,29rem);z-index:70;display:grid;gap:var(--unit);
+  padding:var(--space-6);overflow:auto;background:var(--paper-raised);border-inline-start:1px solid var(--line-strong);
+  box-shadow:var(--shadow-popover);transform:translateX(100%);transition:transform var(--motion-slow) var(--ease-out);visibility:hidden}
+.drawer.open{transform:none;visibility:visible}
+.drawer h3{font:var(--font-title-card)}
+.drawer .close{position:absolute;top:var(--space-4);inset-inline-end:var(--space-4);width:2rem;height:2rem;border-radius:var(--radius-pill);display:grid;place-items:center;color:var(--ink-3)}
+.drawer .close:hover{background:var(--color-interaction-hover);color:var(--ink-1)}
+.drawer .dhead{display:flex;gap:var(--space-3);align-items:center;padding-inline-end:2rem}
+.facts{display:grid;gap:var(--space-3);grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (max-width:520px){.facts{grid-template-columns:1fr}}
+.fact{display:grid;gap:var(--space-1);padding:var(--space-4);border-radius:var(--radius-sm);background:var(--paper-sunken)}
+.fact .k{display:flex;align-items:center;gap:var(--space-2);font:var(--font-text-meta);color:var(--ink-3)}
+.fact .v{font:var(--font-title-card);color:var(--ink-1)}
+.legend{display:grid;gap:var(--space-2)}
+.legend li{display:flex;align-items:center;gap:var(--space-2);font:var(--font-text-meta);color:var(--ink-2)}
+.legend i{width:var(--space-3);height:var(--space-3);border-radius:var(--radius-sm);flex:none}
+.reason{display:grid;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-radius:var(--radius-control);
+  background:var(--state-failed-soft);border-inline-start:var(--sev-bar) solid var(--state-failed)}
+.reason h4{font:var(--font-text-control);color:var(--ink-1);display:flex;gap:var(--space-2);align-items:center}
+.reason h4 .ic{color:var(--state-failed)}
+details.fold{border-radius:var(--radius-control);background:var(--paper-sunken);padding:var(--space-3) var(--space-4)}
+details.fold > summary{cursor:pointer;font:var(--font-text-control);color:var(--ink-2);display:flex;align-items:center;gap:var(--space-2)}
+details.fold pre{margin:var(--space-3) 0 0;font:400 .75rem/1.6 ui-monospace,Consolas,monospace;color:var(--ink-3);white-space:pre-wrap;overflow-wrap:anywhere}
+.scrim{position:fixed;inset:0;z-index:80;background:var(--color-mask);display:none;place-items:center;padding:var(--space-4)}
+.scrim.open{display:grid}
+.modal{width:min(40rem,100%);max-height:calc(100dvh - 2rem);overflow:auto;background:var(--paper-raised);border-radius:var(--radius-lg);
+  box-shadow:var(--shadow-popover);padding:var(--space-6);display:grid;gap:var(--space-4);animation:astraPop var(--motion-slow) var(--ease-out)}
+.modal h3{font:var(--font-title-section)}
+.steps{display:grid;gap:var(--space-3)}
+.step{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--space-3);padding:var(--space-4);border-radius:var(--radius-card);
+  background:var(--paper-sunken);border:1px solid transparent;opacity:.55;transition:opacity var(--motion-base) var(--ease-out),border-color var(--motion-base) var(--ease-out)}
+.step.on{opacity:1;border-color:var(--accent-line);background:var(--accent-soft)}
+.step.done{opacity:1}
+.step .ico{width:var(--tile-lg);height:var(--tile-lg);border-radius:var(--radius-md);display:grid;place-items:center;background:var(--paper);color:var(--ink-2);box-shadow:var(--shadow-card)}
+.step.on .ico{background:var(--accent);color:var(--color-onAccent)}
+.step h4{font:var(--font-title-card);display:flex;align-items:center;gap:var(--space-2)}
+.step p{color:var(--ink-2);font:var(--font-text-meta)}
+.step--keep{background:var(--state-running-soft);border-color:color-mix(in srgb,var(--state-running) 30%,transparent)}
+.step--keep .ico{background:var(--state-running);color:var(--color-onAccent)}
+.step--keep ul{display:grid;gap:var(--space-1);margin-top:var(--space-2)}
+.step--keep li{font:400 .75rem/1.5 ui-monospace,Consolas,monospace;color:var(--ink-2);overflow-wrap:anywhere}
+.warm{display:grid;gap:var(--space-2);padding:var(--space-3);border-radius:var(--radius-control);background:var(--state-write-soft);border:1px dashed color-mix(in srgb,var(--state-write) 40%,transparent)}
+.check{display:flex;gap:var(--space-2);align-items:flex-start;font:var(--font-text-meta);color:var(--ink-2)}
+.check input{width:1rem;height:1rem;margin-top:2px;accent-color:var(--accent)}
+.modal .foot{display:flex;justify-content:flex-end;gap:var(--space-2)}
+
+/* ============================================================
+   8. 体检 / 记录 / 设置 / 控制台
+   ============================================================ */
+.hero{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--space-6);align-items:center}
+@media (max-width:720px){.hero{grid-template-columns:1fr}}
+.gauge{position:relative;width:7.5rem;height:7.5rem;display:grid;place-items:center}
+.gauge svg{position:absolute;inset:0;transform:rotate(-90deg)}
+.gauge .val{font:var(--font-number-metric);color:var(--ink-1);line-height:1}
+.gauge .cap{font:var(--font-text-meta);color:var(--ink-3)}
+.cells{display:grid;gap:var(--space-3);grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (max-width:560px){.cells{grid-template-columns:1fr}}
+.cell{padding:var(--space-3) var(--space-4);border-radius:var(--radius-sm);background:var(--paper-sunken);display:grid;gap:var(--space-1)}
+.cell .k{font:var(--font-text-meta);color:var(--ink-3)}
+.cell .v{font:var(--font-title-section);color:var(--ink-1)}
+.cell[data-tone="failed"] .v{color:var(--state-failed)}
+.cell[data-tone="write"] .v{color:var(--state-write)}
+.group{border-radius:var(--radius-card);border:1px solid var(--card-ring);background:var(--card-bg);box-shadow:var(--shadow-card);overflow:hidden}
+.group > .row{flex-wrap:nowrap}
+.group .ghead{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-3) var(--space-4);cursor:pointer;flex:1;min-width:0;text-align:left}
+.group .ghead:hover{background:var(--paper-sunken)}
+.group .sev{width:var(--sev-bar);align-self:stretch;border-radius:var(--radius-pill);background:var(--state-write);flex:none}
+.group[data-sev="high"] .sev{background:var(--state-failed)}
+.group[data-sev="low"] .sev{background:var(--state-idle)}
+.group .gtitle{font:var(--font-title-card);color:var(--ink-1)}
+.group .gcount{margin-inline-start:auto}
+.group .body{display:grid;gap:var(--space-2);padding:0 var(--space-4) var(--space-4)}
+.group[data-open="false"] .body{display:none}
+.issue{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--space-3);align-items:center;padding:var(--space-3);
+  border-radius:var(--radius-control);background:var(--paper-sunken)}
+@media (max-width:560px){.issue{grid-template-columns:auto minmax(0,1fr)}.issue .acts{grid-column:1/-1;justify-content:flex-end}}
+.issue .t{font:var(--font-text-control);color:var(--ink-1)}
+.issue .d{font:var(--font-text-meta);color:var(--ink-3)}
+.level{display:grid;gap:var(--space-1)}
+.level .track{position:relative;height:var(--space-2);border-radius:var(--radius-pill);background:var(--paper-sunken);overflow:visible}
+.level .fill{height:100%;border-radius:var(--radius-pill);background:var(--state-write)}
+.level .mark{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink-2);border-radius:2px}
+.level .cap{display:flex;justify-content:space-between;font:var(--font-text-meta);color:var(--ink-3)}
+
+.ai-card{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--space-4);padding:var(--space-4);border-radius:var(--radius-card);
+  background:var(--ai-tone-soft);border:1px solid var(--ai-tone-line)}
+@media (max-width:560px){.ai-card{grid-template-columns:1fr}}
+.ai-card .bot{width:var(--tile-lg);height:var(--tile-lg);border-radius:var(--radius-md);display:grid;place-items:center;color:var(--ai-tone);
+  background:linear-gradient(150deg,color-mix(in srgb,var(--ai-tone) 26%,var(--paper)),color-mix(in srgb,var(--ai-tone) 8%,var(--paper)))}
+.ai-card .ttl{font:var(--font-title-card);color:var(--ink-1)}
+.factlist{display:grid;gap:var(--space-2);margin-top:var(--space-2)}
+.factlist div{display:grid;grid-template-columns:5.5rem minmax(0,1fr);gap:var(--space-3);align-items:center}
+.factlist dt{font:var(--font-text-meta);color:var(--ink-3)}
+.factlist dd{font:var(--font-text-meta);color:var(--ink-1);display:flex;align-items:center;gap:var(--space-2);overflow-wrap:anywhere}
+.ai-card .foot{display:flex;gap:var(--space-2);flex-wrap:wrap;margin-top:var(--space-3)}
+.countdown{margin-inline-start:auto;font:var(--font-text-meta);color:var(--ai-tone)}
+.okbar{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-radius:var(--radius-card);
+  background:var(--state-running-soft);color:var(--state-running);font:var(--font-text-control)}
+.timeline{display:grid}
+.tl{display:grid;grid-template-columns:5.5rem auto minmax(0,1fr) auto;gap:var(--space-3);align-items:center;padding:var(--space-3) var(--space-2);
+  border-radius:var(--radius-control);position:relative}
+.tl:hover{background:var(--paper-sunken)}
+.tl time{font:var(--font-text-meta);color:var(--ink-3)}
+.tl .axis{display:grid;justify-items:center;gap:var(--space-1);height:100%}
+.tl .axis i{width:1px;flex:1;background:var(--line-subtle)}
+.tl .act{font:var(--font-text-control);color:var(--ink-1)}
+.tl .sum{font:var(--font-text-meta);color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:640px){.tl{grid-template-columns:5.5rem auto minmax(0,1fr)}.tl .status{grid-column:3;justify-self:start}}
+table.tbl{width:100%;border-collapse:separate;border-spacing:0;font:var(--font-text-meta)}
+table.tbl th{text-align:left;font:var(--font-text-control);color:var(--ink-3);background:var(--paper-sunken);padding:var(--space-2) var(--space-3)}
+table.tbl th:first-child{border-radius:var(--radius-sm) 0 0 var(--radius-sm)}
+table.tbl th:last-child{border-radius:0 var(--radius-sm) var(--radius-sm) 0;text-align:right}
+table.tbl td{padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--line-subtle);color:var(--ink-2)}
+table.tbl td:last-child{text-align:right}
+.pager{display:flex;align-items:center;gap:var(--space-2);justify-content:flex-end;font:var(--font-text-meta);color:var(--ink-3)}
+
+.tabs{display:flex;gap:var(--space-1);padding:var(--space-1);border-radius:var(--radius-md);background:var(--paper-sunken);width:max-content;max-width:100%;overflow-x:auto}
+.tabs button{padding:var(--space-2) var(--space-4);border-radius:var(--radius-sm);font:var(--font-text-control);color:var(--ink-3);white-space:nowrap}
+.tabs button[aria-selected="true"]{background:var(--selected);color:var(--link);font-weight:var(--title-card-weight)}
+.shields{display:grid;gap:var(--space-3);grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (max-width:900px){.shields{grid-template-columns:1fr}}
+.shield{position:relative;display:grid;gap:var(--space-2);padding:var(--space-4);border-radius:var(--radius-card);text-align:left;
+  border:1px solid var(--card-ring);background:var(--card-bg);box-shadow:var(--shadow-card);
+  transition:border-color var(--motion-base) var(--ease-out),background-color var(--motion-base) var(--ease-out),translate var(--motion-base) var(--ease-out)}
+.shield:hover{translate:0 calc(var(--lift) * -1)}
+.shield[aria-checked="true"]{border-color:var(--accent);background:var(--accent-soft-strong);box-shadow:inset 0 0 0 1px var(--accent)}
+.shield .ico{width:var(--tile-lg);height:var(--tile-lg);border-radius:var(--radius-md);display:grid;place-items:center;background:var(--paper-sunken);color:var(--ink-2)}
+.shield[aria-checked="true"] .ico{background:var(--accent);color:var(--color-onAccent)}
+.shield h4{font:var(--font-title-card);color:var(--ink-1);display:flex;align-items:center;gap:var(--space-2)}
+.shield p{font:var(--font-text-meta);color:var(--ink-2)}
+.shield .rec{font:var(--font-text-meta);color:var(--link);background:var(--accent-soft);border-radius:var(--radius-pill);padding:0 var(--space-2)}
+.shield .tick{position:absolute;top:var(--space-3);inset-inline-end:var(--space-3);width:1.25rem;height:1.25rem;border-radius:var(--radius-pill);display:none;place-items:center;background:var(--accent);color:var(--color-onAccent)}
+.shield[aria-checked="true"] .tick{display:grid}
+.stepline{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-3)}
+@media (max-width:720px){.stepline{grid-template-columns:1fr}}
+.stepline .s{display:flex;gap:var(--space-3);align-items:center;padding:var(--space-3);border-radius:var(--radius-card);background:var(--paper-sunken);border:1px solid transparent;cursor:pointer;text-align:left}
+.stepline .s[aria-current="true"]{border-color:var(--accent);background:var(--accent-soft-strong)}
+.stepline .n{width:2rem;height:2rem;border-radius:var(--radius-pill);display:grid;place-items:center;background:var(--paper);color:var(--ink-2);font:var(--font-text-control);box-shadow:var(--shadow-card);flex:none}
+.stepline .s[aria-current="true"] .n{background:var(--accent);color:var(--color-onAccent)}
+.stepline .t{font:var(--font-text-control);color:var(--ink-1)}
+.stepline .d{font:var(--font-text-meta);color:var(--ink-3)}
+
+.console{position:fixed;inset-block-end:var(--space-4);inset-inline-start:var(--space-4);z-index:65;display:grid;gap:var(--space-2);
+  padding:var(--space-3);border-radius:var(--radius-card);background:var(--paper-raised);border:1px solid var(--line-strong);box-shadow:var(--shadow-popover);width:16rem}
+.console.collapsed{width:auto;padding:var(--space-2)}
+.console.collapsed .cbody,.console.collapsed .ctitle{display:none}
+.console.static{position:static;width:min(20rem,100%);box-shadow:var(--shadow-card)}
+.console .chead{display:flex;align-items:center;gap:var(--space-2);font:var(--font-text-control);color:var(--ink-1)}
+.console .cbody{display:grid;gap:var(--space-2)}
+.console .qbtn{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);border-radius:var(--radius-control);
+  background:var(--paper-sunken);color:var(--ink-2);font:var(--font-text-meta);text-align:left}
+.console .qbtn:hover{background:var(--accent-soft);color:var(--link)}
+
+/* ============================================================
+   9. 表格 / 微交互演示 / 标注
+   ============================================================ */
+.spec-table{width:100%;border-collapse:collapse;font:var(--font-text-meta)}
+.spec-table th,.spec-table td{text-align:left;padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--line-subtle);vertical-align:top}
+.spec-table th{color:var(--ink-3);font-weight:var(--text-control-weight);white-space:nowrap}
+.spec-table td code{font:400 .72rem/1.4 ui-monospace,Consolas,monospace;color:var(--link);overflow-wrap:anywhere}
+.spec-table tr:last-child td{border-bottom:0}
+.scroll-x{overflow-x:auto}
+.demo{display:grid;gap:var(--space-3);grid-template-columns:repeat(auto-fit,minmax(13rem,1fr))}
+.demo .box{display:grid;gap:var(--space-2);padding:var(--space-4);border-radius:var(--radius-card);background:var(--paper-sunken);place-items:start}
+.spin{animation:astraSpin 800ms linear infinite}
+.pop{animation:astraPop var(--motion-pop) var(--ease-out)}
+.fadein{animation:astraFadeIn var(--motion-base) var(--ease-out)}
+.decision{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--space-3);align-items:start;padding:var(--space-4);
+  border-radius:var(--radius-card);background:var(--card-bg);border:1px solid var(--card-ring);box-shadow:var(--shadow-card)}
+.decision input{width:1.125rem;height:1.125rem;margin-top:2px;accent-color:var(--accent)}
+.decision h4{font:var(--font-title-card);color:var(--ink-1)}
+.decision p{font:var(--font-text-meta);color:var(--ink-2);margin-top:var(--space-1)}
+.decision .pick{font:var(--font-text-meta);color:var(--link);background:var(--accent-soft);border-radius:var(--radius-pill);padding:var(--space-1) var(--space-3);white-space:nowrap}
+@media (max-width:640px){.decision{grid-template-columns:auto minmax(0,1fr)}.decision .pick{grid-column:2}}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--space-2) var(--space-4);font:var(--font-text-meta)}
+.kv dt{color:var(--ink-3);white-space:nowrap}
+.kv dd{color:var(--ink-1);overflow-wrap:anywhere}
+.footer{padding:var(--space-8) var(--space-6);text-align:center;color:var(--ink-3);font:var(--font-text-meta)}
+
+@keyframes astraBreathe{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
+@keyframes astraSpin{to{transform:rotate(360deg)}}
+@keyframes astraPop{0%{opacity:0;transform:scale(.8)}60%{opacity:1;transform:scale(1.08)}100%{transform:scale(1)}}
+@keyframes astraFadeIn{from{opacity:0;translate:0 var(--space-2)}to{opacity:1;translate:0 0}}
+[data-reduce-motion="true"] *,[data-reduce-motion="true"] *::before,[data-reduce-motion="true"] *::after{
+  animation-duration:0s !important;animation-iteration-count:1 !important;transition:none !important;scroll-behavior:auto !important}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3Z"/></symbol>
+  <symbol id="i-filecode" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5M10 13l-2 2 2 2M14 13l2 2-2 2"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7Z"/></symbol>
+  <symbol id="i-package" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7Z"/><path d="M3 7l9 5 9-5M12 12v10"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5Z"/></symbol>
+  <symbol id="i-circlealert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></symbol>
+  <symbol id="i-trianglealert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4.5M12 17v.01"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4M9 13v1M15 13v1M9.5 17h5M2 13h2M20 13h2"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11M12 11V4.5a1.5 1.5 0 0 1 3 0V11M15 11V6.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-2.7L4 13.5a1.6 1.6 0 0 1 2.6-1.9L9 14"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 7V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v2M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+  <symbol id="i-shieldcheck" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.4 3.2 8 8 9 4.8-1 8-4.6 8-9V6Z"/><path d="m9 12 2.2 2.2L15.5 10"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="10" rx="2.5"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10M12 14v2.5"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><path d="M10 21v-6h4v6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v1"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.6 6.9"/><path d="M20 5v6h-6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="18.5" cy="12" r="1.4" fill="currentColor"/></symbol>
+  <symbol id="i-arrowupright" viewBox="0 0 24 24"><path d="M8 16 16 8M9 8h7v7"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-chevdown" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chevright" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5ZM3 13l9 5 9-5M3 17.5l9 5 9-5"/></symbol>
+  <symbol id="i-drive" viewBox="0 0 24 24"><path d="M4 13 6.5 6A2 2 0 0 1 8.4 4.7h7.2A2 2 0 0 1 17.5 6L20 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><path d="M4 13h16M8 17h.01M12 17h.01"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0ZM12 17v4"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 5 12 2.5-6H21"/></symbol>
+  <symbol id="i-stetho" viewBox="0 0 24 24"><path d="M6 3v5a4 4 0 0 0 8 0V3M4 3h4M12 3h4M10 12v2a5 5 0 0 0 10 0v-2"/><circle cx="20" cy="10" r="2"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13h5l1.5 3h5L16 13h5M4.5 5h15l1.5 8v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Z"/></symbol>
+</svg>
+
+<!-- ======================= 顶部评审控制台 ======================= -->
+<header class="topbar">
+  <h1><span class="brandmark"><svg class="ic ic-20"><use href="#i-layers"/></svg></span>AgentTrace 设计语言升级 v3 · 评审稿</h1>
+  <span class="spacer"></span>
+  <div class="ctl" role="group" aria-label="背景主题">
+    <span class="ctl-label">背景主题</span>
+    <button class="chip" data-skin="mist-blue" aria-pressed="true">雾蓝</button>
+    <button class="chip" data-skin="default" aria-pressed="false">素白</button>
+    <button class="chip" data-skin="forest" aria-pressed="false">森林</button>
+    <button class="chip" data-skin="dusk-purple" aria-pressed="false">暮紫</button>
+    <button class="chip" data-skin="warm-sand" aria-pressed="false">暖沙</button>
+  </div>
+  <div class="ctl" role="group" aria-label="背景强度">
+    <span class="ctl-label">强度</span>
+    <button class="chip" data-strength="0" aria-pressed="false">0</button>
+    <button class="chip" data-strength="25" aria-pressed="true">25</button>
+    <button class="chip" data-strength="50" aria-pressed="false">50</button>
+    <button class="chip" data-strength="75" aria-pressed="false">75</button>
+    <button class="chip" data-strength="100" aria-pressed="false">100</button>
+  </div>
+  <div class="ctl" role="group" aria-label="交互主色">
+    <span class="ctl-label">主色</span>
+    <button class="chip" data-accent="sea-salt" aria-pressed="true"><span class="swatchdot" style="background:#2563EB"></span>海盐蓝</button>
+    <button class="chip" data-accent="emerald" aria-pressed="false"><span class="swatchdot" style="background:#047857"></span>翡翠绿</button>
+    <button class="chip" data-accent="indigo" aria-pressed="false"><span class="swatchdot" style="background:#4F46E5"></span>靛青紫</button>
+    <button class="chip" data-accent="amber" aria-pressed="false"><span class="swatchdot" style="background:#B45309"></span>暖琥珀</button>
+    <button class="chip" data-accent="coral" aria-pressed="false"><span class="swatchdot" style="background:#CF1740"></span>珊瑚红</button>
+    <button class="chip" data-accent="graphite" aria-pressed="false"><span class="swatchdot" style="background:#334155"></span>石墨黑</button>
+  </div>
+  <div class="ctl" role="group" aria-label="明暗与密度">
+    <button class="chip" id="toggleDark" aria-pressed="false">深色</button>
+    <button class="chip" id="toggleMotion" aria-pressed="false">减少动效</button>
+    <button class="chip" id="toggleNotes" aria-pressed="true">显示标注</button>
+  </div>
+</header>
+
+<nav class="navlinks" aria-label="评审稿分区">
+  <a href="#s1">01 三套色彩</a>
+  <a href="#s2">02 首页</a>
+  <a href="#s3">03 抽屉与卸载</a>
+  <a href="#s4">04 一键体检</a>
+  <a href="#s5">05 操作记录与审批</a>
+  <a href="#s6">06 设置与控制台</a>
+  <a href="#s7">07 微交互</a>
+  <a href="#s8">08 文案与去黑话</a>
+  <a href="#s9">09 Token 映射</a>
+  <a href="#s10">10 待拍板</a>
+</nav>
+
+<main>
+
+<!-- ======================= 01 三套色彩体系 ======================= -->
+<section class="section" id="s1">
+  <header>
+    <span class="no">01</span>
+    <h2>三套独立色彩体系</h2>
+    <p>动态主题（跟随外观设置）· 软件类型色（固定四色）· 运行状态色（固定六态）。三者互不借用，颜色永远配文字或图标。</p>
+  </header>
+
+  <div class="stage">
+    <h3>① 动态主题与画布层次（严禁写死颜色）</h3>
+    <div class="grid3">
+      <div class="fact" style="background:var(--color-canvas);border:1px solid var(--card-ring)">
+        <span class="k">画布</span><span class="v" style="font:var(--font-text-control)">--color-canvas + 皮肤层</span>
+        <span class="muted">皮肤层 = --skin × --strength</span>
+      </div>
+      <div class="fact" style="background:var(--card-bg);border:1px solid var(--card-ring);box-shadow:var(--shadow-card)">
+        <span class="k">内容卡片</span><span class="v" style="font:var(--font-text-control)">--card-bg + --shadow-card</span>
+        <span class="muted">1px --card-ring + 顶部高光</span>
+      </div>
+      <div class="fact" style="background:var(--paper-raised);border:1px solid var(--line-strong);box-shadow:var(--shadow-popover)">
+        <span class="k">悬浮 / 抽屉 / 浮窗</span><span class="v" style="font:var(--font-text-control)">--paper-raised + --shadow-popover</span>
+        <span class="muted">最上层，最实</span>
+      </div>
+    </div>
+    <div class="row">
+      <span class="muted">主色三态：</span>
+      <span class="pill pill--solid">实底主按钮</span>
+      <span class="pill pill--soft">柔底次操作</span>
+      <span class="pill pill--outline">描边操作</span>
+      <span class="status" style="color:var(--link);background:var(--accent-soft-strong)">选中态 --accent-soft-strong</span>
+    </div>
+    <div class="notes">
+      <span class="tag"><b>--skin</b> / <b>--strength</b> / <b>--skin-tone</b></span>
+      <span class="tag"><b>--card-weight</b> / <b>--header-weight</b> / <b>--sidebar-weight</b></span>
+      <span class="tag"><b>--accent</b> / <b>--accent-soft-strong</b> / <b>--accent-line</b></span>
+      <span class="tag">出厂默认：雾蓝 + 海盐蓝 + 浅色 + 25%</span>
+    </div>
+  </div>
+
+  <div class="stage">
+    <h3>② 软件类型色（固定四色 · 卡片 / 体检 / 操作记录 / 3D 统一）</h3>
+    <div class="grid2">
+      <div class="row"><span class="glyph" data-type="web_service"><svg class="ic"><use href="#i-globe"/></svg></span>
+        <div><div style="font:var(--font-title-card)">网页工具</div><div class="muted">--type-web = --tile-blue · Globe</div></div></div>
+      <div class="row"><span class="glyph" data-type="static_web"><svg class="ic"><use href="#i-filecode"/></svg></span>
+        <div><div style="font:var(--font-title-card)">静态网页</div><div class="muted">--type-static = --tile-teal · FileCode2</div></div></div>
+      <div class="row"><span class="glyph" data-type="script"><svg class="ic"><use href="#i-zap"/></svg></span>
+        <div><div style="font:var(--font-title-card)">小脚本</div><div class="muted">--type-script = --tile-orange · Zap</div></div></div>
+      <div class="row"><span class="glyph" data-type="portable_exe"><svg class="ic"><use href="#i-package"/></svg></span>
+        <div><div style="font:var(--font-title-card)">便携软件</div><div class="muted">--type-portable = --tile-purple · Package</div></div></div>
+    </div>
+    <div class="notes">
+      <span class="tag">底座 <b>--tile-lg</b> 48px · 圆角 <b>--radius-md</b> · 渐变 <b>--type-*-grad</b></span>
+      <span class="tag">字形 <b>--icon-lg</b> 24px · 描边 1.5</span>
+      <span class="tag">悬浮：<b>--type-*-ring</b> 描边 + <b>--type-*-glow</b> 同色阴影</span>
+      <span class="tag">修正：<b>--type-web</b> 由 var(--accent) 改为固定海盐蓝</span>
+    </div>
+  </div>
+
+  <div class="stage">
+    <h3>③ 运行状态色（固定六态 · 与类型色解耦）</h3>
+    <div class="row">
+      <span class="status" data-tone="running"><span class="breathe"></span>运行中 · 96.4 MB</span>
+      <span class="status" data-tone="stopped">已停止</span>
+      <span class="status status--icon" data-tone="failed"><svg class="ic"><use href="#i-circlealert"/></svg>启动失败</span>
+      <span class="status status--icon" data-tone="write"><svg class="ic"><use href="#i-trianglealert"/></svg>写入活动异常</span>
+      <span class="status status--icon" data-tone="idle"><svg class="ic"><use href="#i-moon"/></svg>久未使用 · 23 天</span>
+      <span class="status status--icon" data-tone="await"><svg class="ic"><use href="#i-bot"/></svg>等待你确认</span>
+    </div>
+    <div class="notes">
+      <span class="tag"><b>--state-running</b> / <b>--state-stopped</b> / <b>--state-failed</b> / <b>--state-write</b> 复用固定状态语义</span>
+      <span class="tag">新增固定色 <b>--state-idle</b> 灰紫 · <b>--ai-tone</b> AI 紫（需登记 verify-styles 白名单）</span>
+      <span class="tag">异常只做静态强调，<b>禁止闪烁</b></span>
+    </div>
+  </div>
+
+  <div class="stage">
+    <h3>④ 空间构成三色（实色，不再用透明度）</h3>
+    <div class="bar bar--lg" role="img" aria-label="程序和依赖 148 MB，我的数据 42 MB，运行记录 3.1 MB">
+      <i class="program" style="width:76%"></i><i class="data" style="width:22%"></i><i class="logs" style="width:2%"></i>
+    </div>
+    <ul class="legend">
+      <li><i style="background:var(--usage-program)"></i>📦 程序和依赖 · 148 MB</li>
+      <li><i style="background:var(--usage-data)"></i>📁 我的数据 · 42 MB</li>
+      <li><i style="background:var(--usage-logs)"></i>📄 运行记录 · 3.1 MB</li>
+    </ul>
+    <div class="notes">
+      <span class="tag"><b>--usage-program</b> / <b>--usage-data</b> / <b>--usage-logs</b></span>
+      <span class="tag">条高 <b>--space-1</b> 4px · 段间 1px · 最小可见宽 2px</span>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 02 首页 ======================= -->
+<section class="section" id="s2">
+  <header>
+    <span class="no">02</span>
+    <h2>首页「我的软件」</h2>
+    <p>顶部 4 张图形化统计卡 + 同一水平线的视图切换与刷新 + 三段式软件卡。删掉「正在看：全部托管 · 4 个」那行。</p>
+  </header>
+
+  <div class="stage">
+    <div class="tour" id="tour">
+      <svg class="ic ic-20" style="color:var(--link)"><use href="#i-activity"/></svg>
+      <strong>60 秒体验导览</strong>
+      <button class="pill pill--outline" data-tour="checkup">查看体检异常</button>
+      <button class="pill pill--outline" data-tour="approval">体验 AI 特殊操作确认</button>
+      <button class="pill pill--outline" data-tour="uninstall">体验保数据安全卸载</button>
+      <button class="pill pill--ghost" id="tourClose" aria-label="关闭导览"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+
+    <div class="pagehead">
+      <p class="sub">4 个软件 · 2 个正在运行</p>
+      <div class="row">
+        <div class="seg" role="group" aria-label="视图">
+          <button aria-pressed="true" data-view="cards"><svg class="ic"><use href="#i-layers"/></svg>卡片视图</button>
+          <button aria-pressed="false" data-view="office"><svg class="ic"><use href="#i-home"/></svg>3D 办公室</button>
+        </div>
+        <button class="pill pill--ghost" id="refreshBtn"><svg class="ic"><use href="#i-refresh"/></svg>刷新</button>
+      </div>
+    </div>
+
+    <div class="ovbar" id="ovbar">
+      <button class="stat" aria-pressed="true" data-filter="all">
+        <span class="top"><span class="glyph glyph--sm glyph--flat" data-type="web_service" style="background:var(--paper);color:var(--ink-2)"><svg class="ic"><use href="#i-layers"/></svg></span><span class="label">全部软件</span></span>
+        <span class="num">4</span>
+        <span class="meta"><span class="typebits">
+          <span class="glyph glyph--sm glyph--flat" data-type="web_service"><svg class="ic"><use href="#i-globe"/></svg></span>
+          <span class="glyph glyph--sm glyph--flat" data-type="static_web"><svg class="ic"><use href="#i-filecode"/></svg></span>
+          <span class="glyph glyph--sm glyph--flat" data-type="script"><svg class="ic"><use href="#i-zap"/></svg></span>
+          <span class="glyph glyph--sm glyph--flat" data-type="portable_exe"><svg class="ic"><use href="#i-package"/></svg></span>
+          网页 1 · 静态 1 · 脚本 1 · 便携 1</span></span>
+        <span class="q" role="img" aria-label="说明">?</span>
+      </button>
+      <button class="stat" data-tone="running" aria-pressed="false" data-filter="running">
+        <span class="top"><span class="glyph glyph--sm" style="background:var(--state-running-soft);color:var(--state-running)"><svg class="ic"><use href="#i-play"/></svg></span><span class="label">运行中</span></span>
+        <span class="num">2<small>个</small></span>
+        <span class="meta">合计 139.0 MB</span>
+        <span class="q" role="img" aria-label="说明">?</span>
+      </button>
+      <button class="stat" data-tone="write" aria-pressed="false" data-filter="attention">
+        <span class="top"><span class="glyph glyph--sm" style="background:var(--state-write-soft);color:var(--state-write)"><svg class="ic"><use href="#i-trianglealert"/></svg></span><span class="label">需关注</span></span>
+        <span class="num">2<small>个</small></span>
+        <span class="meta">失败 1 · 写入 1</span>
+        <span class="q" role="img" aria-label="说明">?</span>
+      </button>
+      <button class="stat" aria-pressed="false" data-filter="disk">
+        <span class="top"><span class="glyph glyph--sm" style="background:var(--paper);color:var(--ink-2)"><svg class="ic"><use href="#i-drive"/></svg></span><span class="label">磁盘总占用</span></span>
+        <span class="row" style="justify-content:space-between">
+          <span class="num">211<small>MB</small></span>
+          <svg class="ring" viewBox="0 0 44 44" aria-label="空间构成环">
+            <circle cx="22" cy="22" r="17" fill="none" stroke="var(--paper-sunken)" stroke-width="7"/>
+            <circle cx="22" cy="22" r="17" fill="none" stroke="var(--usage-program)" stroke-width="7" stroke-dasharray="78 107" transform="rotate(-90 22 22)"/>
+            <circle cx="22" cy="22" r="17" fill="none" stroke="var(--usage-data)" stroke-width="7" stroke-dasharray="22 107" stroke-dashoffset="-78" transform="rotate(-90 22 22)"/>
+            <circle cx="22" cy="22" r="17" fill="none" stroke="var(--usage-logs)" stroke-width="7" stroke-dasharray="4 107" stroke-dashoffset="-100" transform="rotate(-90 22 22)"/>
+          </svg>
+        </span>
+        <span class="meta">久未使用 1</span>
+        <span class="q" role="img" aria-label="说明">?</span>
+      </button>
+    </div>
+
+    <div class="appgrid" id="appGrid"></div>
+
+    <div class="notes">
+      <span class="tag">统计卡 <b>min-height 4.5rem</b> · 4 列 / &lt;980 两列 / &lt;360 单列</span>
+      <span class="tag">「?」绝对定位右上角，副信息区预留 <b>--space-6</b>，永不重叠</span>
+      <span class="tag">卡片 <b>--radius-card</b> + <b>--shadow-card</b>，悬浮上浮 <b>--lift</b> 2px</span>
+      <span class="tag">主按钮由状态驱动（见 09 页状态机表）</span>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 03 抽屉与卸载 ======================= -->
+<section class="section" id="s3">
+  <header>
+    <span class="no">03</span>
+    <h2>详情抽屉 + 图形化三步安全卸载</h2>
+    <p>点上面任意一张软件卡可打开抽屉；抽屉里的「安全卸载」走三步流程卡。关闭抽屉会恢复先前展开的侧边栏。</p>
+  </header>
+
+  <div class="stage">
+    <div class="row">
+      <button class="pill pill--soft" id="openDrawer"><svg class="ic"><use href="#i-eye"/></svg>打开详情抽屉</button>
+      <button class="pill pill--danger" id="openUninstall"><svg class="ic"><use href="#i-trash"/></svg>打开三步卸载</button>
+      <span class="muted">抽屉宽 min(100vw, 460px) · 非模态 · 技术日志默认折叠</span>
+    </div>
+    <div class="notes">
+      <span class="tag">信息块 <b>--paper-sunken</b> + <b>--radius-sm</b> + <b>--space-4</b></span>
+      <span class="tag">异常区 <b>--state-failed-soft</b> + 4px 色条</span>
+      <span class="tag">技术日志 <b>&lt;details&gt;</b> 折叠，标题「展开技术详情」</span>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 04 一键体检 ======================= -->
+<section class="section" id="s4">
+  <header>
+    <span class="no">04</span>
+    <h2>一键体检</h2>
+    <p>顶部健康总览 Hero 卡（评分环 + 三格 + 实底重新检查），下方按软件聚合为独立圆角卡，默认只展开含严重问题的卡。</p>
+  </header>
+
+  <div class="stage">
+    <div class="hero">
+      <div class="gauge">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle cx="60" cy="60" r="52" fill="none" stroke="var(--paper-sunken)" stroke-width="10"/>
+          <circle cx="60" cy="60" r="52" fill="none" stroke="var(--state-running)" stroke-width="10" stroke-dasharray="245 327" stroke-linecap="round"/>
+          <circle cx="60" cy="60" r="52" fill="none" stroke="var(--state-write)" stroke-width="10" stroke-dasharray="40 327" stroke-dashoffset="-245"/>
+          <circle cx="60" cy="60" r="52" fill="none" stroke="var(--state-failed)" stroke-width="10" stroke-dasharray="22 327" stroke-dashoffset="-285"/>
+        </svg>
+        <div style="display:grid;justify-items:center;gap:2px">
+          <span class="val">76</span><span class="cap">健康分</span>
+        </div>
+      </div>
+      <div class="cells">
+        <div class="cell" data-tone="failed"><span class="k">阻断运行</span><span class="v">1</span></div>
+        <div class="cell" data-tone="write"><span class="k">建议处理</span><span class="v">4</span></div>
+        <div class="cell"><span class="k">上次检查</span><span class="v" style="font:var(--font-title-card)">3 分钟前</span></div>
+      </div>
+      <button class="pill pill--solid" id="recheck"><svg class="ic"><use href="#i-refresh"/></svg>重新检查</button>
+    </div>
+    <p class="muted">评分 = 100 − 12×严重 − 6×中等 − 2×轻微（真实计算，不造假）；文案「健康分 76 · 有 1 个问题会挡住运行」。</p>
+  </div>
+
+  <div class="stage">
+    <div class="group" data-sev="high" data-open="true">
+      <div class="row" style="align-items:stretch">
+        <span class="sev"></span>
+        <button class="ghead" aria-expanded="true">
+          <span class="glyph glyph--sm" data-type="web_service"><svg class="ic"><use href="#i-globe"/></svg></span>
+          <span class="gtitle">课程笔记整理器</span>
+          <span class="status status--icon" data-tone="failed"><svg class="ic"><use href="#i-circlealert"/></svg>2 个问题</span>
+          <svg class="ic gcount"><use href="#i-chevdown"/></svg>
+        </button>
+      </div>
+      <div class="body">
+        <div class="issue">
+          <svg class="ic ic-20" style="color:var(--state-failed)"><use href="#i-circlealert"/></svg>
+          <div><div class="t">端口被别的软件占用了</div><div class="d">它要用的 4521 号端口被另一个程序占着，所以启动不了。</div></div>
+          <div class="acts"><button class="pill pill--outline"><svg class="ic"><use href="#i-copy"/></svg>复制问题给 AI</button><button class="pill pill--ghost"><svg class="ic"><use href="#i-more"/></svg></button></div>
+        </div>
+        <div class="issue">
+          <svg class="ic ic-20" style="color:var(--state-write)"><use href="#i-trianglealert"/></svg>
+          <div><div class="t">写入活动异常</div><div class="d">这个软件正在快速往硬盘写文件。</div>
+            <div class="level" style="margin-top:var(--space-2)">
+              <div class="track"><div class="fill" style="width:72%"></div><span class="mark" style="inset-inline-start:46%"></span></div>
+              <div class="cap"><span>46.5 MB/min</span><span>提醒线 30 MB/min</span></div>
+            </div>
+          </div>
+          <div class="acts"><button class="pill pill--danger">停止</button><button class="pill pill--ghost"><svg class="ic"><use href="#i-more"/></svg></button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="group" data-sev="medium" data-open="false">
+      <div class="row" style="align-items:stretch">
+        <span class="sev"></span>
+        <button class="ghead" aria-expanded="false">
+          <span class="glyph glyph--sm" data-type="script"><svg class="ic"><use href="#i-zap"/></svg></span>
+          <span class="gtitle">论文文件改名脚本</span>
+          <span class="status" data-tone="write">2 个问题</span>
+          <svg class="ic gcount"><use href="#i-chevright"/></svg>
+        </button>
+      </div>
+      <div class="body">
+        <div class="issue">
+          <svg class="ic ic-20" style="color:var(--state-write)"><use href="#i-trianglealert"/></svg>
+          <div><div class="t">运行记录占的空间太大了</div><div class="d">已经占 9.8 MB，超过提醒线 5 MB。</div></div>
+          <div class="acts"><button class="pill pill--outline">查看日志</button></div>
+        </div>
+        <div class="issue">
+          <svg class="ic ic-20" style="color:var(--state-write)"><use href="#i-trianglealert"/></svg>
+          <div><div class="t">一直在后台运行，你也许并不知道</div><div class="d">它已经连续跑了 6 小时。</div></div>
+          <div class="acts"><button class="pill pill--danger">停止</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="group" data-sev="low" data-open="false">
+      <div class="row" style="align-items:stretch">
+        <span class="sev"></span>
+        <button class="ghead" aria-expanded="false">
+          <span class="glyph glyph--sm" data-type="static_web"><svg class="ic"><use href="#i-filecode"/></svg></span>
+          <span class="gtitle">实验数据可视化页</span>
+          <span class="status status--icon" data-tone="idle"><svg class="ic"><use href="#i-moon"/></svg>1 个问题</span>
+          <svg class="ic gcount"><use href="#i-chevright"/></svg>
+        </button>
+      </div>
+      <div class="body">
+        <div class="issue">
+          <svg class="ic ic-20" style="color:var(--state-idle)"><use href="#i-moon"/></svg>
+          <div><div class="t">很久没有用了</div><div class="d">已经 23 天没有打开过。</div></div>
+          <div class="acts"><button class="pill pill--outline">打开安全卸载</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="notes">
+      <span class="tag">聚合卡左侧 <b>--sev-bar</b> 4px 严重度色条</span>
+      <span class="tag">默认只展开含 <b>high</b> 的卡</span>
+      <span class="tag">水位条 <b>--space-2</b> + 2px 阈值标记（数值来自后端配置）</span>
+      <span class="tag">每行只放真实可执行动作</span>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 05 操作记录与审批 ======================= -->
+<section class="section" id="s5">
+  <header>
+    <span class="no">05</span>
+    <h2>操作记录（原系统日志）与 AI 审批</h2>
+    <p>AI 请求统一紫色浅底圆角容器 + 机器人图标，四行结构化事实；无待审批时收敛为一行绿色提示条；时间线等宽列对齐 + 左侧类型图标与细轴线。</p>
+  </header>
+
+  <div class="stage">
+    <div class="row" style="justify-content:space-between">
+      <h3>需要你确认</h3>
+      <span class="muted">进入本页自动隐藏顶部重复审批横幅</span>
+    </div>
+
+    <div id="approvalArea">
+      <article class="ai-card">
+        <span class="bot"><svg class="ic ic-24"><use href="#i-bot"/></svg></span>
+        <div>
+          <div class="row">
+            <span class="ttl">AI 想卸载「实验数据可视化页」</span>
+            <span class="countdown">还剩 01:47</span>
+          </div>
+          <dl class="factlist">
+            <div><dt>谁发起</dt><dd>外部 AI 助手</dd></div>
+            <div><dt>针对哪个软件</dt><dd><span class="glyph glyph--sm glyph--flat" data-type="static_web"><svg class="ic"><use href="#i-filecode"/></svg></span>实验数据可视化页</dd></div>
+            <div><dt>准备做什么</dt><dd>卸载软件（先备份我的数据）</dd></div>
+            <div><dt>影响哪些文件</dt><dd>独立文件夹 C:\AgentTraceDemo\apps\club-signup</dd></div>
+          </dl>
+          <div class="foot">
+            <button class="pill pill--solid" data-decide="allow">允许本次卸载</button>
+            <button class="pill pill--danger" data-decide="reject">拒绝</button>
+            <button class="pill pill--ghost" id="restoreApproval">重置示意</button>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <div class="okbar" id="okBar" hidden>
+      <svg class="ic ic-20"><use href="#i-check"/></svg>现在没有需要你确认的操作
+    </div>
+
+    <div class="notes">
+      <span class="tag">容器 <b>--ai-tone-soft</b> 底 + <b>--ai-tone-line</b> 描边 + <b>--radius-card</b></span>
+      <span class="tag">四行事实：谁发起 / 针对哪个软件（中文名 + 彩色图标）/ 准备做什么 / 影响哪些文件</span>
+      <span class="tag">表面<b>禁止</b>英文 id、工具名、错误码</span>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="row" style="justify-content:space-between">
+      <h3>操作记录</h3>
+      <div class="row">
+        <div class="seg" role="group" aria-label="记录视图">
+          <button aria-pressed="true" data-logview="timeline">时间线</button>
+          <button aria-pressed="false" data-logview="table">表格</button>
+        </div>
+      </div>
+    </div>
+    <div class="row">
+      <div class="seg" role="group" aria-label="分类筛选">
+        <button aria-pressed="true">全部</button><button aria-pressed="false">我的操作</button><button aria-pressed="false">AI 的操作</button><button aria-pressed="false">特殊操作确认</button>
+      </div>
+      <span class="muted">共 <b id="logCount">6</b> 条</span>
+    </div>
+
+    <div class="timeline" id="timeline"></div>
+    <div class="scroll-x" id="logTable" hidden></div>
+
+    <div class="pager">
+      <button class="pill pill--outline" id="prevPage">上一页</button>
+      <span>第 <b id="pageNo">1</b> / 2 页</span>
+      <button class="pill pill--outline" id="nextPage">下一页</button>
+    </div>
+
+    <div class="notes">
+      <span class="tag">时间列定宽 <b>5.5rem</b> + <b>tabular-nums</b></span>
+      <span class="tag">左侧类型图标 20px + 1px 细轴线 <b>--line-subtle</b></span>
+      <span class="tag">原码 / JSON 只在「展开技术详情」里</span>
+      <span class="tag">真分页：后端 offset / limit / total</span>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 06 设置与体验控制台 ======================= -->
+<section class="section" id="s6">
+  <header>
+    <span class="no">06</span>
+    <h2>设置 + 左下「体验控制台」</h2>
+    <p>AI 权限边界改 3 张横向图形盾牌选择卡；连接 AI 助手加 3 步可视化图标步骤条；4 个 Tab 顶栏对齐；体验控制台瘦身为「模式切换分段 + 3 个带图标快捷体验按钮」。</p>
+  </header>
+
+  <div class="stage">
+    <div class="row" style="justify-content:space-between">
+      <div class="tabs" role="tablist" aria-label="设置分区">
+        <button role="tab" aria-selected="true">外观</button>
+        <button role="tab" aria-selected="false">AI 权限边界</button>
+        <button role="tab" aria-selected="false">文件与存储</button>
+        <button role="tab" aria-selected="false">连接 AI 助手</button>
+      </div>
+      <span class="muted">Tab 与页面标题同一水平线</span>
+    </div>
+
+    <h3>AI 权限边界</h3>
+    <div class="shields" role="radiogroup" aria-label="AI 权限边界">
+      <button class="shield" role="radio" aria-checked="false" data-policy="deny">
+        <span class="ico"><svg class="ic ic-24"><use href="#i-lock"/></svg></span>
+        <h4>严格守护</h4>
+        <p>AI 做什么都先问你，你不同意就不动。</p>
+        <span class="tick"><svg class="ic"><use href="#i-check"/></svg></span>
+      </button>
+      <button class="shield" role="radio" aria-checked="true" data-policy="ask">
+        <span class="ico"><svg class="ic ic-24"><use href="#i-hand"/></svg></span>
+        <h4>动手前先举手 <span class="rec">推荐</span></h4>
+        <p>每次动手前先问你，你同意才执行。</p>
+        <span class="tick"><svg class="ic"><use href="#i-check"/></svg></span>
+      </button>
+      <button class="shield" role="radio" aria-checked="false" data-policy="allow">
+        <span class="ico"><svg class="ic ic-24"><use href="#i-home"/></svg></span>
+        <h4>软件文件夹内自主处理</h4>
+        <p>只在软件自己的文件夹里自己动手，红线照常生效。</p>
+        <span class="tick"><svg class="ic"><use href="#i-check"/></svg></span>
+      </button>
+    </div>
+
+    <h3>连接 AI 助手</h3>
+    <div class="stepline" id="stepline">
+      <button class="s" aria-current="true" data-step="1"><span class="n">1</span><span><span class="t">复制配置</span><br><span class="d">点一下就能复制</span></span></button>
+      <button class="s" aria-current="false" data-step="2"><span class="n">2</span><span><span class="t">粘进 TRAE</span><br><span class="d">设置 → MCP 里粘贴保存</span></span></button>
+      <button class="s" aria-current="false" data-step="3"><span class="n">3</span><span><span class="t">自动连上</span><br><span class="d">点「检查连接」确认</span></span></button>
+    </div>
+    <div class="row">
+      <button class="pill pill--soft"><svg class="ic"><use href="#i-copy"/></svg>复制</button>
+      <button class="pill pill--outline"><svg class="ic"><use href="#i-plug"/></svg>检查连接</button>
+      <span class="status" data-tone="stopped">未检查</span>
+      <button class="pill pill--inactive" title="体验模式不可用">生成到桌面</button>
+      <span class="muted">体验模式不可用的按钮：置灰但可点，点击给一句温和提示</span>
+    </div>
+    <details class="fold">
+      <summary><svg class="ic"><use href="#i-chevright"/></svg>展开技术详情（连接配置 JSON）</summary>
+      <pre>{ "mcpServers": { "agenttrace": { "command": "node", "args": ["…/mcp/server.mjs"] } } }</pre>
+    </details>
+
+    <div class="notes">
+      <span class="tag">盾牌卡 <b>--radius-card</b> + 48px 底座；选中 <b>--accent</b> 描边 + <b>--accent-soft-strong</b> 底</span>
+      <span class="tag">步骤条 32px 圆形序号，当前步 <b>--accent</b> 实底</span>
+      <span class="tag">JSON 默认折叠；「检查连接」真实对接 /api/health</span>
+    </div>
+
+    <div>
+      <h3 style="margin-bottom:var(--space-2)">体验控制台（左下浮窗 · 展开态预览）</h3>
+      <div class="console static">
+        <div class="chead"><svg class="ic"><use href="#i-settings"/></svg>体验控制台</div>
+        <div class="cbody">
+          <div class="seg" role="group" aria-label="模式切换预览">
+            <button aria-pressed="false">本机</button>
+            <button aria-pressed="true">体验</button>
+          </div>
+          <button class="qbtn"><svg class="ic"><use href="#i-stetho"/></svg>看一次体检异常</button>
+          <button class="qbtn"><svg class="ic"><use href="#i-bot"/></svg>体验一次特殊操作确认</button>
+          <button class="qbtn"><svg class="ic"><use href="#i-trash"/></svg>体验保数据安全卸载</button>
+        </div>
+      </div>
+      <p class="muted" style="margin-top:var(--space-2)">浮窗平时收起成左下角一枚小按钮；只在体验模式出现后两个快捷按钮，三个按钮都对应真实动作。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 07 微交互 ======================= -->
+<section class="section" id="s7">
+  <header>
+    <span class="no">07</span>
+    <h2>全站微交互</h2>
+    <p>150–250ms 纯 CSS，严格尊重「减少动态效果」；异常状态不持续刺眼闪烁。</p>
+  </header>
+
+  <div class="stage">
+    <div class="demo">
+      <div class="box"><span class="muted">运行中呼吸点 · 2400ms 循环</span>
+        <span class="row"><span class="breathe"></span><span class="status" data-tone="running">运行中 · 96.4 MB</span></span></div>
+      <div class="box"><span class="muted">启动中旋转 · 800ms linear</span>
+        <span class="row"><svg class="ic ic-20 spin" style="color:var(--link)"><use href="#i-refresh"/></svg><span class="pill pill--soft">正在启动…</span></span></div>
+      <div class="box"><span class="muted">成功图标微弹 · 240ms</span>
+        <span class="row"><span class="pill pill--outline" id="popBtn"><svg class="ic" id="popIcon"><use href="#i-check"/></svg>点我试微弹</span></span></div>
+      <div class="box"><span class="muted">筛选平滑过渡 · 180ms</span>
+        <span class="row"><button class="pill pill--outline" id="fadeBtn">重新播放列表淡入</button></span>
+        <span class="muted fadein" id="fadeDemo">新内容从下方 8px 淡入</span></div>
+      <div class="box"><span class="muted">异常状态 · 静态不闪烁</span>
+        <span class="alertbar"><svg class="ic"><use href="#i-circlealert"/></svg>端口被别的软件占用了</span></div>
+    </div>
+
+    <div class="scroll-x">
+      <table class="spec-table">
+        <thead><tr><th>动作</th><th>token / 时长</th><th>曲线</th><th>减少动效</th></tr></thead>
+        <tbody>
+          <tr><td>卡片悬浮抬起 + 描边 + 阴影</td><td><code>--motion-base</code> 180ms</td><td><code>--ease-out</code></td><td>归零</td></tr>
+          <tr><td>统计卡选中 / 取消</td><td><code>--motion-fast</code> 130ms（只改颜色）</td><td><code>--ease-out</code></td><td>归零</td></tr>
+          <tr><td>筛选切换（列表换内容）</td><td><code>--motion-base</code> 180ms</td><td><code>--ease-out</code></td><td>归零</td></tr>
+          <tr><td>抽屉 / 弹窗进出</td><td><code>--motion-slow</code> 240ms</td><td>antd 默认</td><td>归零</td></tr>
+          <tr><td>悬浮浮窗出现</td><td><code>--motion-fast</code> 130ms</td><td><code>--ease-out</code></td><td>归零</td></tr>
+          <tr><td>运行中呼吸点</td><td><code>--motion-breathe</code> 2400ms 循环</td><td>ease-in-out</td><td>停</td></tr>
+          <tr><td>启动中旋转</td><td>800ms 循环 linear</td><td>—</td><td>静态图标 + 文字</td></tr>
+          <tr><td>成功图标微弹</td><td><code>--motion-pop</code> 240ms</td><td><code>--ease-out</code></td><td>归零</td></tr>
+          <tr><td>异常状态</td><td><b>0</b>（禁止闪烁 / 脉冲）</td><td>—</td><td>—</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 08 文案与去黑话 ======================= -->
+<section class="section" id="s8">
+  <header>
+    <span class="no">08</span>
+    <h2>统一文案与去黑话</h2>
+    <p>技术原码只进「展开技术详情」；表面一律说人话。完整文案表见 Markdown 细则第 6 章。</p>
+  </header>
+
+  <div class="stage">
+    <div class="scroll-x">
+      <table class="spec-table">
+        <thead><tr><th>现在的文案</th><th>改为</th><th>出现位置</th></tr></thead>
+        <tbody>
+          <tr><td>全部托管</td><td><b>全部软件</b></td><td>统计卡、筛选、页头</td></tr>
+          <tr><td>正在看：全部托管 · 4 个</td><td><b>删除该行</b></td><td>首页</td></tr>
+          <tr><td>演示模式 · 虚拟沙盒</td><td><b>体验模式（虚拟沙盒数据）</b></td><td>模式徽标、提示</td></tr>
+          <tr><td>系统日志</td><td><b>操作记录</b></td><td>侧栏、页面标题</td></tr>
+          <tr><td>参数与配置</td><td><b>运行设置</b></td><td>抽屉分区</td></tr>
+          <tr><td>软件形态 / 形态</td><td><b>软件类型</b></td><td>抽屉、卡片</td></tr>
+          <tr><td>外部启动 / 运行中 · 自己启动的</td><td><b>从其他地方打开</b></td><td>状态文案</td></tr>
+          <tr><td>越界审批 / 越界执行</td><td><b>特殊操作确认 / 特殊操作</b></td><td>审批、记录分类</td></tr>
+          <tr><td>AI 越界执行权限</td><td><b>AI 权限边界</b></td><td>设置 Tab</td></tr>
+          <tr><td>复制 AI 排障指令</td><td><b>复制问题给 AI</b></td><td>体检、抽屉</td></tr>
+          <tr><td>MCP 接入 / 接入配置</td><td><b>连接 AI 助手 / 连接配置</b></td><td>设置</td></tr>
+          <tr><td>目录与存储</td><td><b>文件与存储</b></td><td>设置 Tab</td></tr>
+          <tr><td>笼子</td><td><b>独立文件夹</b></td><td>抽屉、卸载、演示文案</td></tr>
+          <tr><td>说明书</td><td><b>软件档案</b></td><td>抽屉、提示</td></tr>
+          <tr><td>磁盘读写速率 / 磁盘写入异常</td><td><b>进程 I/O 读写速率 / 写入活动异常</b></td><td>趋势图、体检、状态</td></tr>
+          <tr><td>日志 / 日志体积异常</td><td><b>运行记录 / 运行记录占的空间太大了</b></td><td>图例、体检</td></tr>
+          <tr><td>仅同意本次</td><td><b>允许本次卸载 / 允许本次操作</b></td><td>审批卡</td></tr>
+          <tr><td>暂无待审批请求</td><td><b>现在没有需要你确认的操作</b></td><td>审批区</td></tr>
+          <tr><td><code>offline-dict</code> / <code>club-signup</code> / <code>run_command</code> / <code>list_apps</code> / <code>uninstall_app</code> / <code>POLICY_DENIED</code> / <code>listen EADDRINUSE</code></td><td><b>表面一律不显示</b>，只进「展开技术详情」</td><td>审批卡、记录、体检</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 09 Token 映射 ======================= -->
+<section class="section" id="s9">
+  <header>
+    <span class="no">09</span>
+    <h2>Token 映射与新增清单</h2>
+    <p>全部落到真实 token 名；映射不到的写明在 theme 层补什么语义 token，并登记 verify-styles 白名单。</p>
+  </header>
+
+  <div class="stage">
+    <h3>① 现有 token 修正（4 项，本轮必改）</h3>
+    <div class="scroll-x">
+      <table class="spec-table">
+        <thead><tr><th>现状</th><th>问题</th><th>改为</th></tr></thead>
+        <tbody>
+          <tr><td><code>--type-web: var(--accent)</code></td><td>类型色跟着主色漂移</td><td><code>--type-web: var(--tile-blue)</code></td></tr>
+          <tr><td><code>--type-static: var(--status-success)</code></td><td>与「运行中」绿撞车</td><td><code>--type-static: var(--tile-teal)</code></td></tr>
+          <tr><td><code>--type-script: var(--status-warning)</code></td><td>与「需关注」橙撞车</td><td><code>--type-script: var(--tile-orange)</code></td></tr>
+          <tr><td>卡片标签用 <code>--text-tiny</code>(11px)</td><td>规范要求必要文字 ≥12px</td><td><code>--font-text-meta</code>(12/20)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="stage">
+    <h3>② 本轮新增语义 token（写进 <code>web/src/theme/surfaces.css</code>）</h3>
+    <div class="scroll-x">
+      <table class="spec-table">
+        <thead><tr><th>token</th><th>定义</th><th>用途</th><th>需登记白名单</th></tr></thead>
+        <tbody>
+          <tr><td><code>--type-*-grad</code></td><td><code>linear-gradient(150deg, color-mix(…26%, paper), color-mix(…8%, paper))</code></td><td>48px 图标底座渐变</td><td>否（color-mix 派生）</td></tr>
+          <tr><td><code>--type-*-ring</code> / <code>--type-*-glow</code></td><td><code>color-mix(… 36% / 18%, transparent)</code></td><td>悬浮描边 / 卡片微光与同色阴影</td><td>否</td></tr>
+          <tr><td><code>--state-running / -stopped / -failed / -write</code></td><td>指向 <code>--status-*</code></td><td>状态前景（与类型色解耦）</td><td>否</td></tr>
+          <tr><td><code>--state-idle</code></td><td>浅 <code>#5F5B8C</code> / 深 <code>#A7A6C8</code></td><td>久未使用（灰紫）</td><td><b>是</b></td></tr>
+          <tr><td><code>--ai-tone</code></td><td>浅 <code>#4C46C9</code> / 深 <code>#A5A0FF</code></td><td>等待确认 / AI 请求容器</td><td><b>是</b></td></tr>
+          <tr><td><code>--usage-program / -data / -logs</code></td><td>指向 <code>--tile-blue / -teal / -orange</code></td><td>空间构成三色</td><td>否</td></tr>
+          <tr><td><code>--shadow-card</code> / <code>--shadow-card-hover</code></td><td>1px 高光 + 接触阴影 + 环境阴影</td><td>轻拟物层次（走规范例外）</td><td>否（用已有 ink）</td></tr>
+          <tr><td><code>--card-ring</code> / <code>--lift</code></td><td><code>color-mix(--line 70%)</code> / <code>calc(--space-1 / 2)</code></td><td>卡片描边 / 悬浮上浮 2px</td><td>否</td></tr>
+          <tr><td><code>--tile-lg</code> / <code>--icon-lg</code> / <code>--sev-bar</code></td><td><code>3rem</code> / <code>1.5rem</code> / <code>var(--space-1)</code></td><td>48px 底座 / 24px 字形 / 4px 色条</td><td>否</td></tr>
+          <tr><td><code>--motion-breathe</code> / <code>--motion-pop</code></td><td><code>2400ms</code> / <code>var(--motion-slow)</code></td><td>呼吸点 / 成功微弹</td><td>否</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="stage">
+    <h3>③ verify-styles / verify-boundaries 登记</h3>
+    <div class="scroll-x">
+      <table class="spec-table">
+        <thead><tr><th>文件</th><th>改动</th></tr></thead>
+        <tbody>
+          <tr><td><code>web/verify-styles.mjs</code></td><td>裸色值白名单追加 <code>|state-idle|ai-tone</code>（v2 已加 <code>spot</code>）</td></tr>
+          <tr><td><code>web/verify-styles.mjs</code></td><td>新增 <code>features/office/office.css</code> 需登记 <code>['features/office/office.css','/apps']</code></td></tr>
+          <tr><td>新增 <code>@keyframes</code></td><td>必须顶层且 <code>astra</code> + 大写开头（astraBreathe / astraPop / astraSpin / astraFadeIn）</td></tr>
+          <tr><td>圆角</td><td>只能 <code>0 / 50% / inherit / var(--radius-sm|md|lg|pill|control|card|icon)</code></td></tr>
+          <tr><td><code>!important</code></td><td>除 reduce-motion 上下文外一律禁止</td></tr>
+          <tr><td><code>.tsx</code></td><td>禁字面 <code>#hex</code>、禁 <code>styles / theme / rootStyle / getContainer</code>；3D 色板放 <code>scene-palette.ts</code></td></tr>
+          <tr><td>生成物</td><td><code>theme/*.generated.*</code>、<code>measures.json</code>、<code>DESIGN_REFERENCE</code> 数值表<b>不改</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="stage">
+    <h3>④ 卡片主按钮状态机（零假按钮）</h3>
+    <div class="scroll-x">
+      <table class="spec-table">
+        <thead><tr><th>状态</th><th>主按钮</th><th>次按钮</th></tr></thead>
+        <tbody>
+          <tr><td>未运行（非脚本）</td><td>▶ 启动</td><td>—</td></tr>
+          <tr><td>未运行（脚本）</td><td>▶ 运行一次</td><td>—</td></tr>
+          <tr><td>运行中 · 网页工具</td><td>↗ 打开网页</td><td>停止</td></tr>
+          <tr><td>运行中 · 脚本 / 便携软件</td><td>停止</td><td>—</td></tr>
+          <tr><td>从其他地方打开</td><td>停止（悬浮说明「它是你自己打开的，停止会一并关掉」）</td><td>—</td></tr>
+          <tr><td>启动失败</td><td>查看原因</td><td>重试</td></tr>
+          <tr><td>写入活动异常</td><td>查看情况</td><td>停止</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 10 待拍板 ======================= -->
+<section class="section" id="s10">
+  <header>
+    <span class="no">10</span>
+    <h2>待拍板清单（10 条，每条带推荐项）</h2>
+    <p>勾选表示「同意推荐项」。全部为推荐项时，本轮可以直接进入研发。</p>
+  </header>
+  <div class="stage" id="decisions"></div>
+</section>
+
+<p class="footer">AgentTrace 全站设计语言升级 v3 · 评审稿 · 所有数据为<b>评审示意数据</b>，不代表真实运行结果 · 配套细则：design-language-v3.md</p>
+</main>
+
+<!-- ======================= 详情抽屉 ======================= -->
+<aside class="drawer" id="drawer" aria-label="软件详情">
+  <button class="close" id="drawerClose" aria-label="关闭抽屉"><svg class="ic"><use href="#i-x"/></svg></button>
+  <div class="dhead">
+    <span class="glyph" id="dGlyph" data-type="web_service"><svg class="ic"><use href="#i-globe"/></svg></span>
+    <div>
+      <h3 id="dName">课程笔记整理器</h3>
+      <div class="row" style="margin-top:var(--space-1)"><span class="status" id="dStatus" data-tone="failed">启动失败</span><span class="muted" id="dType">网页工具</span></div>
+    </div>
+  </div>
+  <div class="row">
+    <button class="pill pill--outline"><svg class="ic"><use href="#i-arrowupright"/></svg>打开网页</button>
+    <button class="pill pill--outline"><svg class="ic"><use href="#i-folder"/></svg>打开文件夹</button>
+    <button class="pill pill--outline"><svg class="ic"><use href="#i-package"/></svg>生成快捷方式</button>
+    <button class="pill pill--outline"><svg class="ic"><use href="#i-list"/></svg>查看日志</button>
+    <button class="pill pill--danger" id="drawerUninstall"><svg class="ic"><use href="#i-trash"/></svg>安全卸载</button>
+  </div>
+
+  <div class="facts">
+    <div class="fact"><span class="k"><svg class="ic"><use href="#i-activity"/></svg>内存</span><span class="v" id="dMem">未运行</span></div>
+    <div class="fact"><span class="k"><svg class="ic"><use href="#i-drive"/></svg>空间</span><span class="v" id="dDisk">193.1 MB</span></div>
+    <div class="fact"><span class="k"><svg class="ic"><use href="#i-clock"/></svg>上次使用</span><span class="v" id="dUsed">今天用过</span></div>
+  </div>
+
+  <div>
+    <h3 style="margin-bottom:var(--space-2)">空间构成</h3>
+    <div class="bar bar--lg" id="dBar"></div>
+    <ul class="legend" id="dLegend" style="margin-top:var(--space-2)"></ul>
+  </div>
+
+  <div class="reason" id="dReason">
+    <h4><svg class="ic"><use href="#i-circlealert"/></svg>出了什么问题</h4>
+    <p class="muted" id="dReasonText">它要用的 4521 号端口被另一个程序占着，所以启动不了。</p>
+    <div class="row"><button class="pill pill--outline"><svg class="ic"><use href="#i-copy"/></svg>复制问题给 AI</button></div>
+  </div>
+
+  <div>
+    <h3 style="margin-bottom:var(--space-2)">运行设置</h3>
+    <p class="muted">这个软件没有可调参数。</p>
+  </div>
+
+  <details class="fold">
+    <summary><svg class="ic"><use href="#i-chevright"/></svg>展开技术详情（运行记录 / 原码）</summary>
+    <pre id="dLog">[12:04:31] 启动失败：端口 4521 已被本机其他程序占用（EADDRINUSE）
+[12:04:31] 占用程序：python.exe（运行编号 8123）</pre>
+  </details>
+
+  <p class="muted">关闭抽屉会恢复先前展开的侧边栏（记录 folded 状态，关闭时原样恢复）。</p>
+</aside>
+
+<!-- ======================= 三步安全卸载 ======================= -->
+<div class="scrim" id="scrim" role="dialog" aria-modal="true" aria-label="安全卸载">
+  <div class="modal">
+    <div class="row" style="justify-content:space-between">
+      <h3 id="mTitle">安全卸载「课程笔记整理器」</h3>
+      <button class="pill pill--ghost" id="mClose" aria-label="关闭"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+
+    <div class="steps" id="mSteps">
+      <div class="step on" data-step="1">
+        <span class="ico"><svg class="ic ic-24"><use href="#i-power"/></svg></span>
+        <div>
+          <h4>① 关闭软件</h4>
+          <p id="mStopText">python.exe（运行编号 8123）会被停止。</p>
+        </div>
+      </div>
+      <div class="step step--keep" data-step="2">
+        <span class="ico"><svg class="ic ic-24"><use href="#i-shieldcheck"/></svg></span>
+        <div>
+          <h4>② 保留我的数据</h4>
+          <p>下面这些会原样保留，并且先备份到备份文件夹：</p>
+          <ul>
+            <li>C:\AgentTraceDemo\apps\course-notes\data</li>
+            <li>C:\AgentTraceDemo\apps\course-notes\outputs</li>
+          </ul>
+          <label class="check" style="margin-top:var(--space-2)"><input type="checkbox" checked>先备份到备份文件夹（默认开）</label>
+        </div>
+      </div>
+      <div class="step" data-step="3">
+        <span class="ico"><svg class="ic ic-24"><use href="#i-trash"/></svg></span>
+        <div>
+          <h4>③ 移入回收站</h4>
+          <p>独立文件夹会移入回收站，需要时可以还原；桌面快捷方式一并移除。</p>
+          <div class="warm" style="margin-top:var(--space-2)">
+            <strong style="font:var(--font-text-control)">其他位置的文件（默认不动）</strong>
+            <label class="check"><input type="checkbox">D:\我的论文\词库（12 MB）</label>
+            <label class="check"><input type="checkbox">D:\实验数据\原始表格（86 MB）</label>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="steps" id="mReceipt" hidden>
+      <div class="step done"><span class="ico" style="background:var(--state-running);color:var(--color-onAccent)"><svg class="ic ic-24"><use href="#i-check"/></svg></span>
+        <div><h4>已停止</h4><p>已停止 1 个程序，还剩 0 个。</p></div></div>
+      <div class="step done"><span class="ico" style="background:var(--state-running);color:var(--color-onAccent)"><svg class="ic ic-24"><use href="#i-check"/></svg></span>
+        <div><h4>已备份</h4><p>已备份到备份文件夹（42 MB）。</p></div></div>
+      <div class="step done"><span class="ico" style="background:var(--state-running);color:var(--color-onAccent)"><svg class="ic ic-24"><use href="#i-check"/></svg></span>
+        <div><h4>已移入回收站</h4><p>独立文件夹已移入回收站，需要时可以还原。</p></div></div>
+    </div>
+
+    <div class="foot">
+      <button class="pill pill--outline" id="mPrev">上一步</button>
+      <button class="pill pill--solid" id="mNext">下一步</button>
+      <button class="pill pill--danger" id="mConfirm" hidden>确认卸载</button>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= 体验控制台 ======================= -->
+<div class="console collapsed" id="console">
+  <div class="chead">
+    <svg class="ic"><use href="#i-settings"/></svg>
+    <span class="ctitle">体验控制台</span>
+    <button class="pill pill--ghost" id="consoleToggle" style="margin-inline-start:auto;height:1.5rem">展开</button>
+  </div>
+  <div class="cbody">
+    <div class="seg" role="group" aria-label="模式切换">
+      <button aria-pressed="false" data-mode="local">本机</button>
+      <button aria-pressed="true" data-mode="demo">体验</button>
+    </div>
+    <button class="qbtn" data-quick="checkup"><svg class="ic"><use href="#i-stetho"/></svg>看一次体检异常</button>
+    <button class="qbtn" data-quick="approval"><svg class="ic"><use href="#i-bot"/></svg>体验一次特殊操作确认</button>
+    <button class="qbtn" data-quick="uninstall"><svg class="ic"><use href="#i-trash"/></svg>体验保数据安全卸载</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var SKINS = {
+    'default': { name: '素白', colors: [['#F8FAFC', '#F1F5F9'], ['#12161F', '#12161F']] },
+    'mist-blue': { name: '雾蓝', colors: [['#CBE7F7', '#D6DDFC'], ['#17293B', '#20283B']] },
+    'forest': { name: '森林', colors: [['#D1FAE5', '#E0F2FE'], ['#142F29', '#182B33']] },
+    'dusk-purple': { name: '暮紫', colors: [['#E0D7FA', '#DCE7FE'], ['#29213D', '#1D2940']] },
+    'warm-sand': { name: '暖沙', colors: [['#F5E2C8', '#F8F5F0'], ['#33291F', '#2D2926']] }
+  };
+  var ACCENTS = {
+    'sea-salt': { name: '海盐蓝', colors: [['#2563EB', '#1D4ED8', '#1E40AF'], ['#60A5FA', '#93C5FD', '#BFDBFE']] },
+    'emerald': { name: '翡翠绿', colors: [['#047857', '#065F46', '#064E3B'], ['#34D399', '#6EE7B7', '#A7F3D0']] },
+    'indigo': { name: '靛青紫', colors: [['#4F46E5', '#4338CA', '#3730A3'], ['#818CF8', '#A5B4FC', '#C7D2FE']] },
+    'amber': { name: '暖琥珀', colors: [['#B45309', '#92400E', '#78350F'], ['#FBBF24', '#FCD34D', '#FDE68A']] },
+    'coral': { name: '珊瑚红', colors: [['#CF1740', '#BE123C', '#9F1239'], ['#FB7185', '#FDA4AF', '#FECDD3']] },
+    'graphite': { name: '石墨黑', colors: [['#334155', '#1E293B', '#0F172A'], ['#94A3B8', '#CBD5E1', '#E2E8F0']] }
+  };
+  var state = { skin: 'mist-blue', strength: 25, accent: 'sea-salt', dark: false, reduceMotion: false };
+  // 评审可分享外观：?skin=forest&strength=50&accent=emerald&dark=1&motion=reduce
+  (function () {
+    var q = new URLSearchParams(location.search);
+    if (SKINS[q.get('skin')]) state.skin = q.get('skin');
+    if (ACCENTS[q.get('accent')]) state.accent = q.get('accent');
+    if (q.get('strength') !== null && [0, 25, 50, 75, 100].indexOf(Number(q.get('strength'))) >= 0) state.strength = Number(q.get('strength'));
+    if (q.get('dark') === '1') state.dark = true;
+    if (q.get('motion') === 'reduce') state.reduceMotion = true;
+  })();
+
+  // 与 web/src/theme/appearance.tsx 的 background() 同算法
+  function background(id, index) {
+    var c = SKINS[id].colors[index];
+    if (id === 'default') return c[0];
+    return 'radial-gradient(85% 76% at 8% 0%, ' + c[0] + ', transparent 85%), radial-gradient(74% 68% at 100% 5%, ' + c[1] + ', transparent 88%)';
+  }
+  function apply() {
+    var index = state.dark ? 1 : 0;
+    root.dataset.dark = String(state.dark);
+    root.dataset.reduceMotion = String(state.reduceMotion);
+    var a = ACCENTS[state.accent].colors[index];
+    var s = SKINS[state.skin].colors[index];
+    var tint = state.skin === 'default' ? 0 : Math.sqrt(state.strength / 100);
+    root.style.setProperty('--accent', a[0]);
+    root.style.setProperty('--accent-hover', a[1]);
+    root.style.setProperty('--accent-active', a[2]);
+    root.style.setProperty('--skin', background(state.skin, index));
+    root.style.setProperty('--skin-tone', 'color-mix(in srgb, ' + s[0] + ' 70%, ' + s[1] + ')');
+    root.style.setProperty('--strength', String(state.strength / 100));
+    root.style.setProperty('--sidebar-weight', tint * (state.dark ? 74 : 46) + '%');
+    root.style.setProperty('--header-weight', tint * (state.dark ? 60 : 36) + '%');
+    root.style.setProperty('--card-weight', tint * (state.dark ? 44 : 22) + '%');
+    root.style.setProperty('--card-bg', 'color-mix(in srgb, var(--skin-tone) var(--card-weight), var(--color-surface))');
+    root.style.setProperty('--header-bg', 'color-mix(in srgb, var(--skin-tone) var(--header-weight), var(--color-surface))');
+    root.style.setProperty('--sidebar-bg', 'color-mix(in srgb, var(--skin-tone) var(--sidebar-weight), var(--color-surface))');
+  }
+  function press(group, attr, value) {
+    document.querySelectorAll('[' + attr + ']').forEach(function (el) {
+      if (!el.hasAttribute(attr)) return;
+      if (el.closest('[' + group + ']') || group === '') el.setAttribute('aria-pressed', String(el.getAttribute(attr) === value));
+    });
+  }
+  document.querySelectorAll('[data-skin]').forEach(function (el) {
+    el.addEventListener('click', function () {
+      state.skin = el.dataset.skin;
+      document.querySelectorAll('[data-skin]').forEach(function (b) { b.setAttribute('aria-pressed', String(b === el)); });
+      apply();
+    });
+  });
+  document.querySelectorAll('[data-strength]').forEach(function (el) {
+    el.addEventListener('click', function () {
+      state.strength = Number(el.dataset.strength);
+      document.querySelectorAll('[data-strength]').forEach(function (b) { b.setAttribute('aria-pressed', String(b === el)); });
+      apply();
+    });
+  });
+  document.querySelectorAll('[data-accent]').forEach(function (el) {
+    el.addEventListener('click', function () {
+      state.accent = el.dataset.accent;
+      document.querySelectorAll('[data-accent]').forEach(function (b) { b.setAttribute('aria-pressed', String(b === el)); });
+      apply();
+    });
+  });
+  document.getElementById('toggleDark').addEventListener('click', function (e) {
+    state.dark = !state.dark;
+    e.currentTarget.setAttribute('aria-pressed', String(state.dark));
+    e.currentTarget.textContent = state.dark ? '浅色' : '深色';
+    apply();
+  });
+  document.getElementById('toggleMotion').addEventListener('click', function (e) {
+    state.reduceMotion = !state.reduceMotion;
+    e.currentTarget.setAttribute('aria-pressed', String(state.reduceMotion));
+    apply();
+  });
+  document.getElementById('toggleNotes').addEventListener('click', function (e) {
+    var on = document.body.classList.toggle('no-notes');
+    e.currentTarget.setAttribute('aria-pressed', String(!on));
+  });
+  apply();
+  // 让控制台按钮与 URL 参数保持一致
+  document.querySelectorAll('[data-skin]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.skin === state.skin)); });
+  document.querySelectorAll('[data-strength]').forEach(function (b) { b.setAttribute('aria-pressed', String(Number(b.dataset.strength) === state.strength)); });
+  document.querySelectorAll('[data-accent]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.accent === state.accent)); });
+  document.getElementById('toggleDark').setAttribute('aria-pressed', String(state.dark));
+  document.getElementById('toggleDark').textContent = state.dark ? '浅色' : '深色';
+  document.getElementById('toggleMotion').setAttribute('aria-pressed', String(state.reduceMotion));
+
+  /* ---------- 首页：软件卡（示意数据） ---------- */
+  var TYPE_LABEL = { web_service: '网页工具', static_web: '静态网页', script: '小脚本', portable_exe: '便携软件' };
+  var TYPE_ICON = { web_service: 'i-globe', static_web: 'i-filecode', script: 'i-zap', portable_exe: 'i-package' };
+  var APPS = [
+    { id: 'course-notes', name: '课程笔记整理器', type: 'web_service', desc: '把课堂录音转成文字并按课程归档',
+      state: 'failed', mem: null, used: '今天用过', disk: [148, 42, 3.1], reason: '它要用的 4521 号端口被另一个程序占着，所以启动不了。',
+      primary: { label: '查看原因', icon: 'i-eye', kind: 'soft' }, second: { label: '重试', icon: 'i-refresh', kind: 'outline' } },
+    { id: 'club-signup', name: '实验数据可视化页', type: 'static_web', desc: '把实验数据画成图表的静态网页',
+      state: 'stopped', mem: null, used: '23 天前', idle: 23, disk: [6.2, 0.8, 0.2],
+      primary: { label: '启动', icon: 'i-play', kind: 'soft' } },
+    { id: 'thesis-renamer', name: '论文文件改名脚本', type: 'script', desc: '按「学号-姓名-题目」批量改名',
+      state: 'running', mem: 42.6, used: '今天用过', disk: [2.1, 0, 9.8],
+      primary: { label: '停止', icon: 'i-x', kind: 'danger' } },
+    { id: 'offline-dict', name: '离线学术词典', type: 'portable_exe', desc: '免安装的绿色词典，断网也能查',
+      state: 'external', mem: 96.4, used: '31 天前', disk: [88, 12, 4],
+      primary: { label: '停止', icon: 'i-x', kind: 'danger' } },
+    { id: 'lab-sync', name: '实验记录同步器（评审示意）', type: 'web_service', desc: '用于演示「写入活动异常」状态',
+      state: 'write', mem: 64.2, used: '今天用过', disk: [52, 18, 6], reason: '这个软件正在快速往硬盘写文件（46.5 MB/min，超过提醒线 30 MB/min）。',
+      primary: { label: '查看情况', icon: 'i-eye', kind: 'soft' }, second: { label: '停止', icon: 'i-x', kind: 'danger' } }
+  ];
+  function icon(name, cls) { return '<svg class="ic ' + (cls || '') + '"><use href="#' + name + '"/></svg>'; }
+  function stateRow(app) {
+    if (app.state === 'running') return '<span class="breathe"></span><span>运行中</span><span class="meta">内存 ' + app.mem + ' MB</span>';
+    if (app.state === 'external') return '<span class="status" data-tone="running" style="background:var(--state-running-soft)">从其他地方打开</span><span class="meta">内存 ' + app.mem + ' MB</span>';
+    if (app.state === 'stopped') return '<span class="status" data-tone="stopped">已停止</span>' + (app.idle ? '<span class="status status--icon" data-tone="idle">' + icon('i-moon') + '久未使用 · ' + app.idle + ' 天</span>' : '');
+    return '';
+  }
+  function alertBar(app) {
+    if (app.state === 'failed') return '<div class="alertbar">' + icon('i-circlealert') + '<span>' + app.reason + '</span></div>';
+    if (app.state === 'write') return '<div class="alertbar" data-tone="write">' + icon('i-trianglealert') + '<span>' + app.reason + '</span></div>';
+    return '';
+  }
+  function diskBar(d) {
+    var total = d[0] + d[1] + d[2];
+    return '<div class="bar" role="img" aria-label="程序和依赖 ' + d[0] + ' MB，我的数据 ' + d[1] + ' MB，运行记录 ' + d[2] + ' MB">' +
+      (d[0] > 0 ? '<i class="program" style="width:' + (d[0] / total * 100) + '%"></i>' : '') +
+      (d[1] > 0 ? '<i class="data" style="width:' + (d[1] / total * 100) + '%"></i>' : '') +
+      (d[2] > 0 ? '<i class="logs" style="width:' + (d[2] / total * 100) + '%"></i>' : '') + '</div>';
+  }
+  function renderApps() {
+    var grid = document.getElementById('appGrid');
+    grid.innerHTML = APPS.map(function (app, i) {
+      var p = app.primary, s = app.second;
+      return '<article class="appcard" data-type="' + app.type + '" data-index="' + i + '"' +
+        (app.state === 'failed' ? ' data-alert="failed"' : app.state === 'write' ? ' data-alert="write"' : '') + '>' +
+        '<div class="head"><span class="glyph" data-type="' + app.type + '">' + icon(TYPE_ICON[app.type]) + '</span>' +
+        '<div style="min-width:0"><div class="name">' + app.name + '</div><div class="desc">' + app.desc + '</div></div>' +
+        '<button class="more" aria-label="更多操作">' + icon('i-more') + '</button></div>' +
+        '<div class="state">' + stateRow(app) + '</div>' + alertBar(app) +
+        '<div class="foot"><div class="usage"><span class="txt"><b>' + (app.disk[0] + app.disk[1] + app.disk[2]).toFixed(1) + '</b> MB 占用</span>' + diskBar(app.disk) + '</div>' +
+        '<div class="acts"><button class="pill pill--' + p.kind + '">' + icon(p.icon) + p.label + '</button>' +
+        (s ? '<button class="pill pill--' + s.kind + '">' + (s.icon ? icon(s.icon) : '') + s.label + '</button>' : '') + '</div></div></article>';
+    }).join('');
+    grid.querySelectorAll('.appcard').forEach(function (card) {
+      card.addEventListener('click', function (e) {
+        if (e.target.closest('button')) return;
+        openDrawer(Number(card.dataset.index));
+      });
+    });
+  }
+  renderApps();
+
+  /* ---------- 统计卡筛选（示意） ---------- */
+  document.querySelectorAll('#ovbar .stat').forEach(function (stat) {
+    stat.addEventListener('click', function () {
+      document.querySelectorAll('#ovbar .stat').forEach(function (s) { s.setAttribute('aria-pressed', String(s === stat)); });
+    });
+  });
+
+  /* ---------- 抽屉 ---------- */
+  var drawer = document.getElementById('drawer');
+  function openDrawer(i) {
+    var app = APPS[i];
+    document.querySelectorAll('.appcard').forEach(function (c) { c.dataset.selected = String(Number(c.dataset.index) === i); });
+    document.getElementById('dGlyph').dataset.type = app.type;
+    document.getElementById('dGlyph').innerHTML = icon(TYPE_ICON[app.type]);
+    document.getElementById('dName').textContent = app.name;
+    document.getElementById('dType').textContent = TYPE_LABEL[app.type];
+    var st = document.getElementById('dStatus');
+    var map = { failed: ['failed', '启动失败'], write: ['write', '写入活动异常'], running: ['running', '运行中'], external: ['running', '从其他地方打开'], stopped: ['stopped', '已停止'] };
+    st.dataset.tone = map[app.state][0];
+    st.textContent = map[app.state][1];
+    document.getElementById('dMem').textContent = app.mem ? app.mem + ' MB' : '未运行';
+    document.getElementById('dDisk').textContent = (app.disk[0] + app.disk[1] + app.disk[2]).toFixed(1) + ' MB';
+    document.getElementById('dUsed').textContent = app.used;
+    var total = app.disk[0] + app.disk[1] + app.disk[2];
+    document.getElementById('dBar').innerHTML = diskBar(app.disk).replace('class="bar"', 'class="bar bar--lg"');
+    document.getElementById('dLegend').innerHTML =
+      '<li><i style="background:var(--usage-program)"></i>📦 程序和依赖 · ' + app.disk[0] + ' MB</li>' +
+      '<li><i style="background:var(--usage-data)"></i>📁 我的数据 · ' + app.disk[1] + ' MB</li>' +
+      '<li><i style="background:var(--usage-logs)"></i>📄 运行记录 · ' + app.disk[2] + ' MB</li>';
+    var reason = document.getElementById('dReason');
+    reason.hidden = !(app.state === 'failed' || app.state === 'write');
+    document.getElementById('dReasonText').textContent = app.reason || '';
+    document.getElementById('mTitle').textContent = '安全卸载「' + app.name + '」';
+    document.getElementById('mStopText').textContent = app.mem ? '正在运行的程序会被停止。' : '没有程序在运行。';
+    drawer.classList.add('open');
+  }
+  document.getElementById('drawerClose').addEventListener('click', function () { drawer.classList.remove('open'); });
+  document.getElementById('openDrawer').addEventListener('click', function () { openDrawer(0); });
+
+  /* ---------- 三步卸载 ---------- */
+  var scrim = document.getElementById('scrim'), step = 1;
+  function syncSteps() {
+    document.querySelectorAll('#mSteps .step').forEach(function (el) {
+      var n = Number(el.dataset.step);
+      el.classList.toggle('on', n === step);
+      el.classList.toggle('done', n < step);
+    });
+    document.getElementById('mPrev').hidden = step === 1;
+    document.getElementById('mNext').hidden = step === 3;
+    document.getElementById('mConfirm').hidden = step !== 3;
+  }
+  function openModal() { step = 1; document.getElementById('mSteps').hidden = false; document.getElementById('mReceipt').hidden = true; syncSteps(); scrim.classList.add('open'); }
+  function closeModal() { scrim.classList.remove('open'); }
+  document.getElementById('openUninstall').addEventListener('click', openModal);
+  document.getElementById('drawerUninstall').addEventListener('click', openModal);
+  document.getElementById('mClose').addEventListener('click', closeModal);
+  document.getElementById('mNext').addEventListener('click', function () { step = Math.min(3, step + 1); syncSteps(); });
+  document.getElementById('mPrev').addEventListener('click', function () { step = Math.max(1, step - 1); syncSteps(); });
+  document.getElementById('mConfirm').addEventListener('click', function () {
+    document.getElementById('mSteps').hidden = true;
+    document.getElementById('mReceipt').hidden = false;
+    document.getElementById('mPrev').hidden = true;
+    document.getElementById('mNext').hidden = true;
+    document.getElementById('mConfirm').hidden = true;
+  });
+  scrim.addEventListener('click', function (e) { if (e.target === scrim) closeModal(); });
+
+  /* ---------- 体检：折叠 / 展开 ---------- */
+  document.querySelectorAll('.group .ghead').forEach(function (head) {
+    head.addEventListener('click', function () {
+      var group = head.closest('.group');
+      var open = group.dataset.open !== 'true';
+      group.dataset.open = String(open);
+      head.setAttribute('aria-expanded', String(open));
+      head.querySelector('.gcount').innerHTML = icon(open ? 'i-chevdown' : 'i-chevright');
+    });
+  });
+  document.getElementById('recheck').addEventListener('click', function (e) {
+    e.currentTarget.classList.remove('pop');
+    void e.currentTarget.offsetWidth;
+    e.currentTarget.classList.add('pop');
+  });
+
+  /* ---------- 审批 ---------- */
+  var area = document.getElementById('approvalArea'), okBar = document.getElementById('okBar');
+  document.querySelectorAll('[data-decide]').forEach(function (btn) {
+    btn.addEventListener('click', function () { area.hidden = true; okBar.hidden = false; });
+  });
+  document.getElementById('restoreApproval').addEventListener('click', function () { area.hidden = false; okBar.hidden = true; });
+
+  /* ---------- 操作记录：时间线 / 表格 / 分页 ---------- */
+  var LOGS = [
+    { t: '12:04:31', cat: '特殊操作确认', icon: 'i-bot', act: 'AI 申请卸载「实验数据可视化页」', sum: '等待你确认', tone: 'await', label: '待确认' },
+    { t: '12:02:10', cat: 'AI 的操作', icon: 'i-bot', act: '查看软件情况', sum: '课程笔记整理器', tone: 'stopped', label: '成功' },
+    { t: '11:58:02', cat: '我的操作', icon: 'i-play', act: '启动', sum: '论文文件改名脚本', tone: 'running', label: '成功' },
+    { t: '11:41:27', cat: '我的操作', icon: 'i-x', act: '停止', sum: '离线学术词典（从其他地方打开）', tone: 'running', label: '成功' },
+    { t: '11:20:45', cat: '特殊操作确认', icon: 'i-shieldcheck', act: '拦截特殊操作', sum: 'AI 想以管理员身份重启服务', tone: 'failed', label: '已拦截' },
+    { t: '10:59:13', cat: 'AI 的操作', icon: 'i-list', act: '查看软件列表', sum: '共 4 个软件', tone: 'stopped', label: '成功' },
+    { t: '10:30:00', cat: '我的操作', icon: 'i-refresh', act: '一键体检', sum: '发现 5 个问题', tone: 'write', label: '完成' },
+    { t: '09:12:38', cat: '我的操作', icon: 'i-package', act: '生成桌面快捷方式', sum: '课程笔记整理器', tone: 'running', label: '成功' }
+  ];
+  var page = 1, perPage = 4, view = 'timeline';
+  function renderLogs() {
+    var slice = LOGS.slice((page - 1) * perPage, page * perPage);
+    document.getElementById('logCount').textContent = String(LOGS.length);
+    document.getElementById('pageNo').textContent = String(page);
+    var tl = document.getElementById('timeline'), tb = document.getElementById('logTable');
+    tl.hidden = view !== 'timeline';
+    tb.hidden = view !== 'table';
+    tl.innerHTML = slice.map(function (l) {
+      return '<div class="tl"><time>' + l.t + '</time>' +
+        '<span class="axis"><span class="glyph glyph--sm glyph--flat" style="background:var(--paper-sunken);color:var(--ink-3)">' + icon(l.icon) + '</span><i></i></span>' +
+        '<span style="min-width:0"><span class="act">' + l.act + '</span><br><span class="sum">' + l.cat + ' · ' + l.sum + '</span></span>' +
+        '<span class="status" data-tone="' + l.tone + '">' + l.label + '</span></div>';
+    }).join('');
+    tb.innerHTML = '<table class="tbl"><thead><tr><th>时间</th><th>分类</th><th>操作</th><th>对象</th><th>结果</th></tr></thead><tbody>' +
+      slice.map(function (l) {
+        return '<tr><td>' + l.t + '</td><td>' + l.cat + '</td><td>' + l.act + '</td><td>' + l.sum + '</td><td>' + l.label + '</td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+  document.querySelectorAll('[data-logview]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      view = b.dataset.logview;
+      document.querySelectorAll('[data-logview]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+      renderLogs();
+    });
+  });
+  document.getElementById('prevPage').addEventListener('click', function () { page = Math.max(1, page - 1); renderLogs(); });
+  document.getElementById('nextPage').addEventListener('click', function () { page = Math.min(2, page + 1); renderLogs(); });
+  renderLogs();
+
+  /* ---------- 设置：盾牌三档 / 步骤条 ---------- */
+  document.querySelectorAll('.shield').forEach(function (card) {
+    card.addEventListener('click', function () {
+      document.querySelectorAll('.shield').forEach(function (c) { c.setAttribute('aria-checked', String(c === card)); });
+    });
+  });
+  document.querySelectorAll('#stepline .s').forEach(function (s) {
+    s.addEventListener('click', function () {
+      document.querySelectorAll('#stepline .s').forEach(function (x) { x.setAttribute('aria-current', String(x === s)); });
+    });
+  });
+  document.querySelectorAll('.tabs button').forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      document.querySelectorAll('.tabs button').forEach(function (t) { t.setAttribute('aria-selected', String(t === tab)); });
+    });
+  });
+
+  /* ---------- 微交互演示 ---------- */
+  document.getElementById('popBtn').addEventListener('click', function () {
+    var ic = document.getElementById('popIcon');
+    ic.classList.remove('pop'); void ic.offsetWidth; ic.classList.add('pop');
+  });
+  document.getElementById('fadeBtn').addEventListener('click', function () {
+    var d = document.getElementById('fadeDemo');
+    d.classList.remove('fadein'); void d.offsetWidth; d.classList.add('fadein');
+  });
+
+  /* ---------- 体验控制台 ---------- */
+  var consoleEl = document.getElementById('console');
+  document.getElementById('consoleToggle').addEventListener('click', function (e) {
+    var collapsed = consoleEl.classList.toggle('collapsed');
+    e.currentTarget.textContent = collapsed ? '展开' : '收起';
+  });
+  document.querySelectorAll('[data-mode]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('[data-mode]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+    });
+  });
+  function quick(kind) {
+    if (kind === 'checkup') document.getElementById('s4').scrollIntoView({ behavior: 'smooth' });
+    if (kind === 'approval') { document.getElementById('s5').scrollIntoView({ behavior: 'smooth' }); area.hidden = false; okBar.hidden = true; }
+    if (kind === 'uninstall') { document.getElementById('s3').scrollIntoView({ behavior: 'smooth' }); openModal(); }
+  }
+  document.querySelectorAll('[data-quick]').forEach(function (b) { b.addEventListener('click', function () { quick(b.dataset.quick); }); });
+  document.querySelectorAll('[data-tour]').forEach(function (b) { b.addEventListener('click', function () { quick(b.dataset.tour); }); });
+  document.getElementById('tourClose').addEventListener('click', function () { document.getElementById('tour').hidden = true; });
+  document.getElementById('refreshBtn').addEventListener('click', function () {
+    var grid = document.getElementById('appGrid');
+    grid.classList.remove('fadein'); void grid.offsetWidth; grid.classList.add('fadein');
+  });
+
+  /* ---------- 待拍板清单 ---------- */
+  var DECISIONS = [
+    ['类型色是否与交互主色彻底解耦', 'A 固定四色（--tile-*）｜B 网页工具继续跟随主色', '推荐 A'],
+    ['久未使用（灰紫）与等待确认（AI 紫）是否新增固定色', 'A 新增 2 个 token + 登记白名单｜B 复用现有紫 / 灰', '推荐 A'],
+    ['统计卡「一卡一色」是否走规范例外', 'A 批准例外（限定复用既有语义色）｜B 全部改中性底', '推荐 A'],
+    ['轻拟物双层阴影是否替换规范三档几何', 'A 采用双层（高光 + 接触 + 环境）｜B 沿用 §7.2 单层', '推荐 A'],
+    ['卡片悬浮上浮范围', 'A 只有整卡可点的卡片升 2px｜B 全部卡片都升', '推荐 A'],
+    ['动效时长区间', 'A 位移 / 尺寸类 180 / 240ms，颜色反馈保留 130ms｜B 新增 150ms 档', '推荐 A'],
+    ['3D 办公室相关条目如何落地', 'A 先统一口径，真实分支核对后回填类名｜B 等源码可见再出细则', '推荐 A'],
+    ['体验版示例软件改名是否连 id 一起改', 'A 只改中文名，id 保留｜B id 同步改', '推荐 A'],
+    ['表面禁英文 id / 工具名 / 错误码的兜底位置', 'A 前端渲染层兜底 + 演示数据同步改｜B 只改演示数据', '推荐 A'],
+    ['体验控制台浮窗的定位', 'A 仅体验模式显示后两个快捷按钮｜B 常驻所有模式', '推荐 A']
+  ];
+  document.getElementById('decisions').innerHTML = DECISIONS.map(function (d, i) {
+    return '<label class="decision"><input type="checkbox" checked>' +
+      '<span><h4>' + (i + 1) + '. ' + d[0] + '</h4><p>' + d[1] + '</p></span>' +
+      '<span class="pick">' + d[2] + '</span></label>';
+  }).join('');
+})();
+</script>
+</body>
+</html>
