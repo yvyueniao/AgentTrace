@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Copy, Link2, RefreshCw, Trash2, Unlink } from 'lucide-react'
+import { Copy, ExternalLink, Link2, RefreshCw, Trash2, Unlink } from 'lucide-react'
 import { Button, Segmented, Status } from '../../components/primitives/ui'
 import { InlineError, useToast } from '../../components/overlays/feedback-controls'
 import { copyText } from '../../lib/clipboard'
@@ -120,6 +120,19 @@ export function AppDetail({
     toast(copied ? 'success' : 'error', copied ? '已复制排障指令' : '复制失败，请手动选中复制')
   }
 
+  // 资源管理器只有本机守护进程能打开；演示模式只给一句提示，不造假。
+  async function openDir(target: string) {
+    if (repository.mode !== 'local' || !repository.openDirectory) {
+      toast('info', '演示模式：连接本机守护进程后可打开资源管理器')
+      return
+    }
+    try {
+      await repository.openDirectory(target)
+    } catch (error) {
+      toast('error', failureText(error))
+    }
+  }
+
   if (!detail) {
     return (
       <div className="appDetail">
@@ -226,6 +239,13 @@ export function AppDetail({
 
       <section className="detailSection">
         <h3>三档隔离</h3>
+        <div className="cageRow">
+          <span>笼子目录</span>
+          <strong className="mono">{detail.cage}</strong>
+          <Button size="small" icon={<ExternalLink size={14} />} onClick={() => void openDir(detail.cage)}>
+            打开目录
+          </Button>
+        </div>
         <ul className="isolationList">
           <li>
             <strong>程序与依赖</strong>

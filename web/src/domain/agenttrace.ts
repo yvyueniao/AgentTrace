@@ -27,6 +27,7 @@ export type DiskUsage = {
 }
 export type AppSummary = {
   id: string
+  cage: string
   name: string
   type: AppType
   version: string | null
@@ -255,7 +256,7 @@ export type DaemonConfig = {
   diskBytesWarn: number
   corsOrigins: string[]
 }
-export type ConfigPatch = { appsDir?: string; migrate?: boolean }
+export type ConfigPatch = { appsDir?: string; desktopDir?: string; migrate?: boolean }
 export type ConfigUpdateResult = { config: DaemonConfig; migrated: string[]; previousAppsDir: string }
 export type Health = {
   service: string
@@ -301,4 +302,7 @@ export interface AgentTraceRepository {
   subscribe(listener: (event: AgentTraceEvent) => void): () => void
   // 仅演示仓库提供：模拟外部 AI 发起一条待审批请求。
   simulateEscalation?(): Promise<void>
+  // 仅本机仓库提供：系统文件夹选择框与资源管理器（演示模式下页面只给提示，不调用）。
+  pickDirectory?(input: { initialDir?: string; title?: string }): Promise<{ cancelled: boolean; path?: string }>
+  openDirectory?(target: string): Promise<{ opened: boolean; path: string }>
 }

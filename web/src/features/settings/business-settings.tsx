@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Copy, FolderCog, ShieldCheck, Terminal } from 'lucide-react'
+import { Copy, ExternalLink, FolderCog, FolderOpen, ShieldCheck, Terminal } from 'lucide-react'
 import { Button, Input, Modal, Status } from '../../components/primitives/ui'
 import { InlineError, useToast } from '../../components/overlays/feedback-controls'
 import { useStore } from '../../app/bootstrap/scope'
@@ -101,6 +101,46 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
     toast(copied ? 'success' : 'error', copied ? '已复制 MCP 配置' : '复制失败，请手动选中复制')
   }
 
+  // 系统文件夹弹窗与资源管理器只有本机守护进程能提供；演示模式只给一句提示，不造假。
+  const nativeHint = '演示模式：连接本机守护进程后可使用系统文件夹弹窗与资源管理器'
+  async function pickDir(target: 'appsDir' | 'desktopDir') {
+    if (trace.mode !== 'local' || !repository?.pickDirectory) {
+      toast('info', nativeHint)
+      return
+    }
+    try {
+      const result = await repository.pickDirectory({
+        initialDir: target === 'appsDir' ? draftDir : config?.desktopDir,
+        title: target === 'appsDir' ? '选择托管软件目录' : '选择快捷方式目录',
+      })
+      if (result.cancelled || !result.path) return
+      if (target === 'appsDir') {
+        setDraftDir(result.path)
+        return
+      }
+      setSavingDir(true)
+      const updated = await repository.updateConfig({ desktopDir: result.path })
+      setConfig(updated.config)
+      toast('success', '已更新快捷方式目录')
+    } catch (error) {
+      toast('error', failureText(error))
+    } finally {
+      setSavingDir(false)
+    }
+  }
+  async function openDir(target: string) {
+    if (target === '') return
+    if (trace.mode !== 'local' || !repository?.openDirectory) {
+      toast('info', nativeHint)
+      return
+    }
+    try {
+      await repository.openDirectory(target)
+    } catch (error) {
+      toast('error', failureText(error))
+    }
+  }
+
   const daemonState =
     trace.mode === 'local' && trace.health
       ? `本机守护进程 pid ${trace.health.pid} · Node ${trace.health.node} · 已运行 ${Math.max(1, Math.round(trace.health.uptimeSec / 60))} 分钟`
@@ -167,15 +207,15 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
       )}
 
       {tab === 'storage' && (
-        <section className="card businessCard" aria-label="托管软件目录">
+        <section className="card businessCard" aria-label="目录与存储">
           <div className="cardHeading">
             <h2>
               <FolderCog size={18} />
-              托管软件目录
+              目录与存储
             </h2>
           </div>
           <label className="dirField" htmlFor="appsDir">
-            appsDir
+            托管软件目录
           </label>
           <div className="dirRow">
             <Input
@@ -184,6 +224,20 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
               disabled={!writable || !config}
               onChange={(event) => setDraftDir(event.target.value)}
             />
+            <Button
+              icon={<FolderOpen size={16} />}
+              disabled={!writable || !config}
+              onClick={() => void pickDir('appsDir')}
+            >
+              选择目录…
+            </Button>
+            <Button
+              icon={<ExternalLink size={16} />}
+              disabled={!config}
+              onClick={() => void openDir(config?.appsDir ?? '')}
+            >
+              打开
+            </Button>
             <Button
               type="primary"
               loading={savingDir}
@@ -194,24 +248,38 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
             </Button>
           </div>
           {config && (
-            <div className="configFacts">
-              <div>
-                <span>数据根目录</span>
-                <strong>{config.root}</strong>
-              </div>
-              <div>
-                <span>备份目录</span>
-                <strong>{config.backupsDir}</strong>
-              </div>
-              <div>
+            <ul className="dirList">
+              <li>
                 <span>快捷方式目录</span>
                 <strong>{config.desktopDir}</strong>
-              </div>
-              <div>
+                <Button
+                  size="small"
+                  icon={<FolderOpen size={14} />}
+                  disabled={!writable}
+                  onClick={() => void pickDir('desktopDir')}
+                >
+                  选择目录…
+                </Button>
+              </li>
+              <li>
+                <span>数据根目录</span>
+                <strong>{config.root}</strong>
+                <Button size="small" icon={<ExternalLink size={14} />} onClick={() => void openDir(config.root)}>
+                  打开目录
+                </Button>
+              </li>
+              <li>
+                <span>备份目录</span>
+                <strong>{config.backupsDir}</strong>
+                <Button size="small" icon={<ExternalLink size={14} />} onClick={() => void openDir(config.backupsDir)}>
+                  打开目录
+                </Button>
+              </li>
+              <li>
                 <span>久未使用阈值</span>
                 <strong>{config.idleDays} 天</strong>
-              </div>
-            </div>
+              </li>
+            </ul>
           )}
           <p className="ruleList">目录内已有应用时，保存后可选择一并迁移</p>
         </section>

@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
@@ -341,6 +342,116 @@ route('PUT', '/api/config', logged('config.update', async ({ body, actor }) => {
     sampler = monitor.startSampler(ctx)
   }
   return { config: configPayload(), migrated, previousAppsDir: previous.appsDir }
+}))
+
+// ---- Native folder picker and Explorer ----
+// Both routes are loopback only (the host check above already rejects anything that is not
+// 127.0.0.1/localhost) and open-dir is restricted to the directories AgentTrace manages.
+const PICK_SCRIPT = [
+  'Add-Type -AssemblyName System.Windows.Forms',
+  '$dialog = New-Object System.Windows.Forms.FolderBrowserDialog',
+  '$dialog.Description = $env:AGENTTRACE_PICK_TITLE',
+  '$dialog.ShowNewFolderButton = $true',
+  '$start = $env:AGENTTRACE_PICK_INITIAL',
+  'if ($start -and (Test-Path -LiteralPath $start -PathType Container)) { $dialog.SelectedPath = $start }',
+  'if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($dialog.SelectedPath) }',
+].join('\n')
+
+let picking = false
+
+function pickDirectory({ initialDir, title }) {
+  if (picking) throw new AppError('PICK_BUSY', '已有文件夹选择框打开', 409)
+  picking = true
+  return new Promise((resolve, reject) => {
+    // The title and the start folder travel through the environment, never through the command line.
+    const child = spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', PICK_SCRIPT], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, AGENTTRACE_PICK_TITLE: title, AGENTTRACE_PICK_INITIAL: initialDir },
+    })
+    let out = ''
+    let err = ''
+    let settled = false
+    const finish = (fn, value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      picking = false
+      fn(value)
+    }
+    const timer = setTimeout(() => {
+      child.kill()
+      finish(reject, new AppError('PICK_TIMEOUT', '文件夹选择框超时未响应', 408))
+    }, 5 * 60 * 1000)
+    timer.unref?.()
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
+    child.stdout.on('data', (chunk) => {
+      out += chunk
+    })
+    child.stderr.on('data', (chunk) => {
+      err += chunk
+    })
+    child.on('error', (error) => finish(reject, new AppError('PICK_FAILED', `无法启动文件夹选择框：${error.message}`, 500)))
+    child.on('close', (code) => {
+      const picked = out.trim()
+      if (code !== 0) {
+        finish(
+          reject,
+          new AppError('PICK_FAILED', `文件夹选择框异常退出（${code}）${err.trim() ? `：${err.trim().slice(0, 200)}` : ''}`, 500),
+        )
+        return
+      }
+      if (picked === '') {
+        finish(resolve, { cancelled: true })
+        return
+      }
+      let real = path.normalize(picked)
+      try {
+        real = fs.realpathSync.native(real)
+      } catch {
+        /* 目录刚被改名时退回规范化路径 */
+      }
+      finish(resolve, { cancelled: false, path: real })
+    })
+  })
+}
+
+function openableRoots() {
+  const current = ctx.config
+  const bases = [current.root, current.appsDir, current.backupsDir, current.desktopDir]
+  for (const app of ctx.registry.list()) bases.push(ctx.registry.cageDir(app.id))
+  return [...new Set(bases.map((item) => path.normalize(item)))]
+}
+
+function resolveOpenTarget(raw) {
+  const value = nonEmptyString(raw)
+  if (!value) throw new AppError('INVALID_PATH', '缺少要打开的目录路径', 400)
+  const target = path.isAbsolute(value) ? path.normalize(value) : path.resolve(ctx.config.root, value)
+  if (!openableRoots().some((base) => isInside(base, target))) {
+    throw new AppError('PATH_NOT_ALLOWED', '只能打开 AgentTrace 管理的目录（数据根目录、托管目录、备份目录、快捷方式目录与各应用笼子）', 403)
+  }
+  if (!fs.existsSync(target) || !fs.statSync(target).isDirectory()) {
+    throw new AppError('DIR_NOT_FOUND', '目录不存在或已被移动', 404)
+  }
+  return target
+}
+
+route('POST', '/api/fs/pick-dir', logged('fs.pick', async ({ body }) => {
+  const payload = body && typeof body === 'object' && !Array.isArray(body) ? body : {}
+  const field = (value, name) => {
+    if (value === undefined || value === null || value === '') return ''
+    if (typeof value !== 'string') throw new AppError('INVALID_PICK_REQUEST', `${name} 必须是字符串`, 400)
+    return value.trim()
+  }
+  return pickDirectory({ initialDir: field(payload.initialDir, 'initialDir'), title: field(payload.title, 'title') || '选择目录' })
+}))
+
+route('POST', '/api/fs/open-dir', logged('fs.open', async ({ body }) => {
+  const target = resolveOpenTarget(body?.path)
+  const child = spawn('explorer.exe', [target], { detached: true, stdio: 'ignore' })
+  child.on('error', () => {})
+  child.unref()
+  return { opened: true, path: target }
 }))
 
 // The installer slot is wired: the deterministic install engine owns /api/install/*.

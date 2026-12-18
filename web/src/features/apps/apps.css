@@ -180,6 +180,24 @@
   .isolationList span {
     color: var(--muted);
   }
+  .cageRow {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--soft);
+  }
+  .cageRow span {
+    flex: none;
+    color: var(--muted);
+    font: var(--font-text-meta);
+  }
+  .cageRow strong {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   .pathChips {
     display: flex;
     flex-wrap: wrap;

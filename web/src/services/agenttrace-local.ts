@@ -74,6 +74,10 @@ export function createLocalRepository(baseUrl = DEFAULT_API_BASE): AgentTraceRep
     mcpConfig: () => call<McpConfig>('/api/mcp/config'),
     config: () => call<DaemonConfig>('/api/config'),
     updateConfig: (patch: ConfigPatch) => call<ConfigUpdateResult>('/api/config', { method: 'PUT', body: patch }),
+    pickDirectory: (input) =>
+      call<{ cancelled: boolean; path?: string }>('/api/fs/pick-dir', { method: 'POST', body: input }),
+    openDirectory: (target) =>
+      call<{ opened: boolean; path: string }>('/api/fs/open-dir', { method: 'POST', body: { path: target } }),
     subscribe(listener) {
       const source = new EventSource(baseUrl + '/api/events')
       const handlers = EVENT_TYPES.map((type) => {

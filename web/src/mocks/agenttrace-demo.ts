@@ -134,6 +134,7 @@ export function createDemoRepository(): AgentTraceRepository {
     const idle = daysIdle(app)
     return {
       id: app.id,
+      cage: DEMO_APPS_DIR + '\\' + app.id,
       name: app.name,
       type: app.type,
       version: app.version,

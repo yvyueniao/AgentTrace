@@ -159,6 +159,7 @@ export function describeApp(ctx, scan, app) {
   const info = inspectApp(ctx, scan, app)
   return {
     ...info,
+    cage: ctx.registry.cageDir(app.id),
     description: app.description ?? '',
     envKeyNames: app.envKeyNames ?? [],
     dataPaths: app.dataPaths ?? [],

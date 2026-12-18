@@ -399,6 +399,16 @@ async function run() {
   record('四个扩展槽全部接通', slots.slots.every((slot) => slot.ready === true), JSON.stringify(slots.slots))
   const missing = await api('GET', '/api/does-not-exist')
   record('未知接口返回 404 而不是假数据', missing.status === 404 && missing.error?.code === 'NOT_FOUND', `${missing.status} ${missing.error?.code}`)
+
+  // ---- native folder picker and explorer: rejection paths only, so no dialog and no window pops up ----
+  const openNoPath = await api('POST', '/api/fs/open-dir', {})
+  record('POST /api/fs/open-dir 缺少路径返回 400', openNoPath.status === 400 && openNoPath.error?.code === 'INVALID_PATH', `${openNoPath.status} ${openNoPath.error?.code}`)
+  const openOutside = await api('POST', '/api/fs/open-dir', { path: path.join(os.homedir(), '..') })
+  record('POST /api/fs/open-dir 拒绝白名单外的系统路径', openOutside.status === 403 && openOutside.error?.code === 'PATH_NOT_ALLOWED', `${openOutside.status} ${openOutside.error?.code}`)
+  const openMissing = await api('POST', '/api/fs/open-dir', { path: path.join(root, 'no-such-dir') })
+  record('POST /api/fs/open-dir 目录不存在返回 404', openMissing.status === 404 && openMissing.error?.code === 'DIR_NOT_FOUND', `${openMissing.status} ${openMissing.error?.code}`)
+  const pickBad = await api('POST', '/api/fs/pick-dir', { initialDir: 123 })
+  record('POST /api/fs/pick-dir 拒绝非法参数', pickBad.status === 400 && pickBad.error?.code === 'INVALID_PICK_REQUEST', `${pickBad.status} ${pickBad.error?.code}`)
 }
 
 async function cleanup() {
