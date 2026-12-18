@@ -1,0 +1,170 @@
+:where([data-astra-ui]) {
+  .atPop {
+    position: fixed;
+    z-index: 1300;
+    width: 17rem;
+    max-width: calc(100vw - 2 * var(--space-2));
+    padding: var(--space-3);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-card);
+    background: var(--paper-raised);
+    box-shadow: var(--shadow-popover);
+    font: var(--font-text-meta);
+    color: var(--ink-2);
+    animation: var(--motion-fast) var(--ease-out);
+  }
+  .atPop--top {
+    animation-name: astraPopUp;
+  }
+  .atPop--bottom {
+    animation-name: astraPopDown;
+  }
+  .atPop--wide {
+    width: 18rem;
+  }
+  .atPopBody {
+    display: grid;
+    gap: var(--space-1);
+  }
+  .atPopBody strong {
+    font: var(--text-control-weight) var(--text-meta-size) / var(--text-meta-line) var(--font-family);
+    color: var(--ink-1);
+  }
+  .atPopBody p,
+  .atPopBody li {
+    font-size: var(--text-tiny);
+    line-height: var(--leading-reading);
+    overflow-wrap: anywhere;
+  }
+  .atPopBody ul,
+  .atPopBody ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: var(--space-1);
+  }
+  .atPopBody li::before {
+    content: '·';
+    margin-inline-end: var(--space-2);
+    color: var(--ink-3);
+  }
+  .atPopAction {
+    margin-top: var(--space-2);
+  }
+  .atPopFacts {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
+    font-size: var(--text-tiny);
+  }
+  .atPopFacts dt {
+    color: var(--ink-3);
+  }
+  .atPopFacts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .atMono {
+    font-family: ui-monospace, Consolas, monospace;
+  }
+  .atAnchor {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+  }
+  .atHint {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--hint);
+    height: var(--hint);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-pill);
+    color: var(--ink-3);
+    font: var(--title-card-weight) var(--text-micro) / 1 var(--font-family);
+    cursor: help;
+    transition:
+      color var(--motion-base) var(--ease-out),
+      background-color var(--motion-base) var(--ease-out),
+      border-color var(--motion-base) var(--ease-out);
+  }
+  .atHint:hover,
+  .atHint[aria-expanded='true'] {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--link);
+  }
+  .atHover {
+    display: inline-flex;
+    align-items: center;
+    cursor: help;
+    border-radius: var(--radius-sm);
+  }
+  .atHover:focus-visible,
+  .atHint:focus-visible,
+  .atLink:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+  .atLink {
+    font: var(--font-text-meta);
+    color: var(--link);
+    cursor: pointer;
+  }
+  .atLink:hover {
+    text-decoration: underline;
+  }
+  .occupancyList {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0;
+    font-size: var(--text-tiny);
+  }
+  .occupancyList > div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+  .occupancyList dd {
+    display: flex;
+    gap: var(--space-2);
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .occupancyList em {
+    margin-inline-start: var(--space-2);
+    color: var(--ink-3);
+    font-style: normal;
+  }
+  .atRowError {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--status-error);
+    font: var(--font-text-meta);
+  }
+}
+
+@keyframes astraPopUp {
+  from {
+    opacity: 0;
+    translate: 0 var(--space-1);
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes astraPopDown {
+  from {
+    opacity: 0;
+    translate: 0 calc(var(--space-1) * -1);
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}

@@ -1,24 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import dayjs from 'dayjs'
 import { ShieldAlert } from 'lucide-react'
-import { Button, Card, Checkbox, Segmented, Select, Status, type Tone } from '../../components/primitives/ui'
+import { Card, Checkbox, Segmented } from '../../components/primitives/ui'
 import { EmptyState, InlineError, useToast } from '../../components/overlays/feedback-controls'
+import { Pill, PillSelect, PillStatus } from '../../components/patterns/kit'
 import { PageActions } from '../../layouts/actions'
 import { useStore } from '../../app/bootstrap/scope'
 import { agentTraceScope, useTrace } from '../../app/bootstrap/agenttrace'
 import { failureText } from '../../services/agenttrace-api'
+import { actionLabel, plainText } from '../plain'
 import { actorLabel, approvalFacts, approvalKindLabel, countdown } from '../approvals/describe'
 import type { AppSummary, Approval, LogCategory, LogStatus, SystemLogEntry } from '../../domain/agenttrace'
 import './logs.css'
 
 const CATEGORY_LABEL: Record<LogCategory, string> = {
   system: '系统操作',
-  mcp: 'MCP 调用',
-  escalation: '越权审批',
+  mcp: 'AI 调用',
+  escalation: '越界审批',
 }
-const STATUS_VIEW: Record<LogStatus, { tone: Tone; label: string }> = {
+const STATUS_VIEW: Record<LogStatus, { tone: 'success' | 'danger' | 'warning' | 'info'; label: string }> = {
   ok: { tone: 'success', label: '成功' },
-  denied: { tone: 'error', label: '已拦截' },
+  denied: { tone: 'danger', label: '已拦截' },
   failed: { tone: 'warning', label: '失败' },
   pending: { tone: 'info', label: '待审批' },
 }
@@ -40,14 +42,14 @@ function ApprovalCard({
   return (
     <article className="approvalCard">
       <header>
-        <Status tone="warning">{approvalKindLabel(approval.kind)}</Status>
+        <PillStatus tone="warning">{approvalKindLabel(approval.kind)}</PillStatus>
         <strong>{approval.title}</strong>
         <span className="countdown" role="timer">
           倒计时 {countdown(approval.expiresAt, now)}
         </span>
       </header>
       <p className="approvalSource">
-        申请来源：{actorLabel(approval.actor)} · 目标应用：{approval.appId ?? '（没有指定应用）'}
+        申请来源：{actorLabel(approval.actor)} · 对应软件：{approval.appId ?? '（没有指定软件）'}
       </p>
       <div className="approvalFacts">
         {facts.map((fact) => (
@@ -58,32 +60,36 @@ function ApprovalCard({
         ))}
       </div>
       <footer>
-        <Button type="primary" loading={busy} disabled={!decidable} onClick={() => onDecide('approve')}>
+        <Pill kind="soft" loading={busy} disabled={!decidable} onClick={() => onDecide('approve')}>
           仅同意本次
-        </Button>
-        <Button danger loading={busy} disabled={!decidable} onClick={() => onDecide('reject')}>
+        </Pill>
+        <Pill kind="danger" loading={busy} disabled={!decidable} onClick={() => onDecide('reject')}>
           拒绝
-        </Button>
+        </Pill>
       </footer>
     </article>
   )
 }
 
-function LogEntry({ entry }: { entry: SystemLogEntry }) {
+// 表面只留人话：动作给人话名称，操作原码只出现在展开的明细里。
+function LogEntry({ entry, appName }: { entry: SystemLogEntry; appName: string }) {
   const status = STATUS_VIEW[entry.status] ?? STATUS_VIEW.ok
+  const autoSummary = entry.summary === `${entry.action}：${entry.appId}`
   return (
     <details className="logEntry">
       <summary>
         <time dateTime={entry.at}>{dayjs(entry.at).format('MM-DD HH:mm:ss')}</time>
-        <Status tone={status.tone}>{status.label}</Status>
-        <span className="entryCategory">{CATEGORY_LABEL[entry.category] ?? entry.category}</span>
-        <strong>{entry.action}</strong>
-        {entry.appId && <span className="entryApp">{entry.appId}</span>}
-        <span className="entrySummary">{entry.summary}</span>
+        <PillStatus tone={status.tone}>{status.label}</PillStatus>
+        <span className="entryCategory">{CATEGORY_LABEL[entry.category] ?? '其他'}</span>
+        <strong>{actionLabel(entry.action)}</strong>
+        {appName && <span className="entryApp">{appName}</span>}
+        {!autoSummary && <span className="entrySummary">{plainText(entry.summary)}</span>}
       </summary>
       <div className="entryDetail">
         <p>
-          执行者：{actorLabel(entry.actor)} · 耗时：{entry.durationMs === null ? '未记录' : entry.durationMs + ' 毫秒'}
+          操作者：{actorLabel(entry.actor)} · 耗时：{entry.durationMs === null ? '未记录' : entry.durationMs + ' 毫秒'}{' '}
+          · 操作原码：
+          <code className="atMono">{entry.action}</code>
         </p>
         <pre>{entry.detail ? JSON.stringify(entry.detail, null, 2) : '（这条记录没有入参摘要）'}</pre>
       </div>
@@ -171,7 +177,7 @@ export function LogsPage() {
     try {
       await store.simulate()
     } catch (error) {
-      toast('error', failureText(error, '模拟失败'))
+      toast('error', plainText(failureText(error, '模拟没有成功')))
     } finally {
       setSimulating(false)
     }
@@ -182,13 +188,12 @@ export function LogsPage() {
       {holder}
       <PageActions>
         {repository?.simulateEscalation && (
-          <Button icon={<ShieldAlert size={16} />} loading={simulating} onClick={() => void simulate()}>
+          <Pill kind="outline" icon={<ShieldAlert size={13} />} loading={simulating} onClick={() => void simulate()}>
             模拟越界审批
-          </Button>
+          </Pill>
         )}
       </PageActions>
       <Card className="logsCard">
-        <p className="logsIntro">平台与 AI 的操作账本（不含单个软件自身的运行日志）</p>
         <section className="approvalsArea" aria-label="待你审批">
           <h2>待你审批</h2>
           {approvals.length === 0 ? (
@@ -212,6 +217,10 @@ export function LogsPage() {
         </section>
       </Card>
       <Card className="logsCard">
+        <div className="cardHeading">
+          <h2>操作记录</h2>
+          <p className="total">共 {visible.length} 条</p>
+        </div>
         <div className="filters">
           <Segmented
             value={category}
@@ -219,34 +228,34 @@ export function LogsPage() {
             options={[
               { value: '', label: '全部' },
               { value: 'system', label: '系统操作' },
-              { value: 'mcp', label: 'MCP 调用' },
-              { value: 'escalation', label: '越权审批' },
+              { value: 'mcp', label: 'AI 调用' },
+              { value: 'escalation', label: '越界审批' },
             ]}
           />
-          <Select
-            aria-label="按应用筛选"
+          <PillSelect
+            ariaLabel="按软件筛选"
             value={appId}
             onChange={setAppId}
-            options={[{ value: '', label: '全部应用' }, ...apps.map((app) => ({ value: app.id, label: app.name }))]}
+            options={[{ value: '', label: '全部软件' }, ...apps.map((app) => ({ value: app.id, label: app.name }))]}
           />
           <Checkbox checked={onlyBlocked} onChange={(event) => setOnlyBlocked(event.target.checked)}>
             只看拦截或失败
           </Checkbox>
-          <span className="total">共 {visible.length} 条</span>
         </div>
-        {phase === 'failed' && <InlineError>{message}</InlineError>}
-        {!repository || (phase === 'loading' && entries.length === 0) ? (
-          <p role="status">正在读取系统日志…</p>
+        {phase === 'failed' ? (
+          <InlineError>{plainText(message)}</InlineError>
+        ) : !repository || (phase === 'loading' && entries.length === 0) ? (
+          <p role="status">正在读取操作记录…</p>
         ) : visible.length === 0 ? (
           <EmptyState
             kind={entries.length ? 'filtered' : 'empty'}
             title={entries.length ? '没有符合条件的记录' : '暂无记录'}
-            description={entries.length ? '放宽筛选条件再看看。' : '操作与 AI 调用会记在这里。'}
+            description={entries.length ? '放宽筛选条件再看看。' : '你和 AI 的每一步操作都会记在这里。'}
           />
         ) : (
           <div className="logTimeline">
             {visible.map((entry) => (
-              <LogEntry key={entry.id} entry={entry} />
+              <LogEntry key={entry.id} entry={entry} appName={apps.find((app) => app.id === entry.appId)?.name ?? ''} />
             ))}
           </div>
         )}

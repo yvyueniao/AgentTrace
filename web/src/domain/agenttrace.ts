@@ -258,6 +258,11 @@ export type DaemonConfig = {
 }
 export type ConfigPatch = { appsDir?: string; desktopDir?: string; migrate?: boolean }
 export type ConfigUpdateResult = { config: DaemonConfig; migrated: string[]; previousAppsDir: string }
+// 目录只能用白名单 key 指代，接口不接收任意路径字符串。
+export type DirKey = 'appsDir' | 'desktopDir' | 'root' | 'backupsDir' | 'skill'
+export type OpenDirTarget = { key: DirKey } | { key: 'app'; appId: string }
+export type PickDirResult = { ok: true; path: string } | { ok: false; message: string }
+export type LauncherShortcut = { file: string; exists: boolean }
 export type Health = {
   service: string
   version: string
@@ -302,7 +307,9 @@ export interface AgentTraceRepository {
   subscribe(listener: (event: AgentTraceEvent) => void): () => void
   // 仅演示仓库提供：模拟外部 AI 发起一条待审批请求。
   simulateEscalation?(): Promise<void>
-  // 仅本机仓库提供：系统文件夹选择框与资源管理器（演示模式下页面只给提示，不调用）。
-  pickDirectory?(input: { initialDir?: string; title?: string }): Promise<{ cancelled: boolean; path?: string }>
-  openDirectory?(target: string): Promise<{ opened: boolean; path: string }>
+  // 仅本机仓库提供：系统文件夹选择框、资源管理器与桌面启动快捷方式（演示模式不提供）。
+  pickDirectory?(key: 'appsDir' | 'desktopDir'): Promise<PickDirResult>
+  openDirectory?(target: OpenDirTarget): Promise<{ opened: boolean; path: string }>
+  launcherShortcut?(): Promise<LauncherShortcut>
+  createLauncherShortcut?(): Promise<{ file: string }>
 }

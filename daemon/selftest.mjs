@@ -400,15 +400,44 @@ async function run() {
   const missing = await api('GET', '/api/does-not-exist')
   record('未知接口返回 404 而不是假数据', missing.status === 404 && missing.error?.code === 'NOT_FOUND', `${missing.status} ${missing.error?.code}`)
 
-  // ---- native folder picker and explorer: rejection paths only, so no dialog and no window pops up ----
-  const openNoPath = await api('POST', '/api/fs/open-dir', {})
-  record('POST /api/fs/open-dir 缺少路径返回 400', openNoPath.status === 400 && openNoPath.error?.code === 'INVALID_PATH', `${openNoPath.status} ${openNoPath.error?.code}`)
-  const openOutside = await api('POST', '/api/fs/open-dir', { path: path.join(os.homedir(), '..') })
-  record('POST /api/fs/open-dir 拒绝白名单外的系统路径', openOutside.status === 403 && openOutside.error?.code === 'PATH_NOT_ALLOWED', `${openOutside.status} ${openOutside.error?.code}`)
-  const openMissing = await api('POST', '/api/fs/open-dir', { path: path.join(root, 'no-such-dir') })
-  record('POST /api/fs/open-dir 目录不存在返回 404', openMissing.status === 404 && openMissing.error?.code === 'DIR_NOT_FOUND', `${openMissing.status} ${openMissing.error?.code}`)
-  const pickBad = await api('POST', '/api/fs/pick-dir', { initialDir: 123 })
-  record('POST /api/fs/pick-dir 拒绝非法参数', pickBad.status === 400 && pickBad.error?.code === 'INVALID_PICK_REQUEST', `${pickBad.status} ${pickBad.error?.code}`)
+  // ---- folder picker, file manager and launcher shortcut: rejection paths only, so no dialog and no window pops up ----
+  const openNoKey = await api('POST', '/api/fs/open-dir', {})
+  record('POST /api/fs/open-dir 缺少目录 key 返回 400', openNoKey.status === 400 && openNoKey.error?.code === 'INVALID_DIR_KEY', `${openNoKey.status} ${openNoKey.error?.code}`)
+  const openPath = await api('POST', '/api/fs/open-dir', { path: path.join(os.homedir(), '..') })
+  record('POST /api/fs/open-dir 不再接收任意路径字符串', openPath.status === 400 && openPath.error?.code === 'INVALID_DIR_KEY', `${openPath.status} ${openPath.error?.code}`)
+  const openOutside = await api('POST', '/api/fs/open-dir', { key: 'C:\\Windows' })
+  record('POST /api/fs/open-dir 拒绝白名单外的目录 key', openOutside.status === 400 && openOutside.error?.code === 'INVALID_DIR_KEY', `${openOutside.status} ${openOutside.error?.code}`)
+  const openMissingApp = await api('POST', '/api/fs/open-dir', { key: 'app', appId: 'no-such-app' })
+  record('POST /api/fs/open-dir 未知软件返回 404', openMissingApp.status === 404 && openMissingApp.error?.code === 'APP_NOT_FOUND', `${openMissingApp.status} ${openMissingApp.error?.code}`)
+  const pickBad = await api('POST', '/api/fs/pick-dir', { key: 'root' })
+  record('POST /api/fs/pick-dir 拒绝白名单外的目录 key', pickBad.status === 400 && pickBad.error?.code === 'INVALID_PICK_REQUEST', `${pickBad.status} ${pickBad.error?.code}`)
+  const pickPath = await api('POST', '/api/fs/pick-dir', { initialDir: root })
+  record('POST /api/fs/pick-dir 不再接收路径参数', pickPath.status === 400 && pickPath.error?.code === 'INVALID_PICK_REQUEST', `${pickPath.status} ${pickPath.error?.code}`)
+  const launcherBefore = await must('GET', '/api/desktop/shortcut')
+  record('GET /api/desktop/shortcut 如实报告是否已生成', launcherBefore.exists === false && launcherBefore.file.endsWith('AgentTrace.lnk'), launcherBefore.file)
+  const launcherCreate = await api('POST', '/api/desktop/shortcut')
+  record('POST /api/desktop/shortcut 非 Windows 上返回明确提示而不是崩溃', process.platform === 'win32' ? launcherCreate.ok : launcherCreate.status === 501 && launcherCreate.error?.code === 'SHORTCUT_WINDOWS_ONLY', `${launcherCreate.status} ${launcherCreate.error?.code ?? ''}`)
+
+  // ---- launch helpers: real loopback socket, no browser ----
+  const { isLoopbackUrl, waitForUrl } = await import('./core/launch.mjs')
+  record('只允许打开本机回环地址', isLoopbackUrl('http://127.0.0.1:4399/#/apps') && !isLoopbackUrl('http://192.168.1.8/') && !isLoopbackUrl('https://example.com/') && !isLoopbackUrl('http://127.0.0.1.evil.com/'), '')
+  const latePort = await freePort()
+  const late = net.createServer()
+  let lateAnswered = false
+  setTimeout(() => late.listen(latePort, '127.0.0.1'), 700)
+  const ready = await waitForUrl(`http://127.0.0.1:${latePort}/`, { intervalMs: 100, timeoutMs: 5000 })
+  lateAnswered = ready
+  record('端口就绪后轮询才返回成功', lateAnswered === true, `port=${latePort}`)
+  await new Promise((resolve) => late.close(resolve))
+  const never = await waitForUrl(`http://127.0.0.1:${await freePort()}/`, { intervalMs: 100, timeoutMs: 600 })
+  record('端口迟迟未就绪时按时超时', never === false, '')
+  let refused = false
+  try {
+    await waitForUrl('http://example.com/', { timeoutMs: 100 })
+  } catch {
+    refused = true
+  }
+  record('非回环地址在等待前就被拒绝', refused, '')
 }
 
 async function cleanup() {

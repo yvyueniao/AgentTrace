@@ -24,7 +24,7 @@ export function approvalFacts(approval: Approval): { label: string; value: strin
     facts.push({ label: '我的数据', value: request.keepData ? '先备份再卸载' : '不备份直接卸载' })
   }
   if (request.deleteExternalPaths?.length) {
-    facts.push({ label: '笼子外路径', value: request.deleteExternalPaths.join('、') })
+    facts.push({ label: '管理范围之外的路径', value: request.deleteExternalPaths.join('、') })
   }
   return facts
 }

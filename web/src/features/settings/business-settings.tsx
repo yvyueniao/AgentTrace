@@ -1,23 +1,124 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Copy, ExternalLink, FolderCog, FolderOpen, ShieldCheck, Terminal } from 'lucide-react'
-import { Button, Input, Modal, Status } from '../../components/primitives/ui'
+import { Copy, FileCode2, FolderCog, FolderOpen, ShieldCheck, Terminal } from 'lucide-react'
+import { Status } from '../../components/primitives/ui'
+import { ErrorDetail, Hint, HoverCard, RowError } from '../../components/overlays/hint'
 import { InlineError, useToast } from '../../components/overlays/feedback-controls'
+import { Flash, Pill, PillStatus, useFlash } from '../../components/patterns/kit'
 import { useStore } from '../../app/bootstrap/scope'
-import { agentTraceScope, useTrace } from '../../app/bootstrap/agenttrace'
+import { agentTrace, agentTraceScope, useTrace } from '../../app/bootstrap/agenttrace'
 import { copyText } from '../../lib/clipboard'
 import { ApiError, failureText } from '../../services/agenttrace-api'
-import type { DaemonConfig, McpConfig, Policy, PolicyMode } from '../../domain/agenttrace'
+import { createLocalRepository } from '../../services/agenttrace-local'
+import { daemonStateText, plainText } from '../plain'
+import { DEMO_OPEN_HINT, DEMO_PICK_HINT, dirOpener } from '../open-dir'
+import type { ConfigPatch, DaemonConfig, DirKey, McpConfig, Policy, PolicyMode } from '../../domain/agenttrace'
 
 export type SettingsTab = 'appearance' | 'ai' | 'storage' | 'mcp'
 
 const POLICY_MODES: { id: PolicyMode; title: string; plain: string; recommended?: boolean }[] = [
   { id: 'deny', title: '拒绝', plain: '一律拦截，只保留标准流程' },
   { id: 'ask', title: '每次询问', plain: '先推给你审批，同意才执行', recommended: true },
-  { id: 'allow', title: '笼内自主', plain: '笼子内可直接执行，红线照常生效' },
+  { id: 'allow', title: '范围内自主', plain: '在软件自己的文件夹里可直接执行，红线照常生效' },
 ]
-const GUARDS = ['笼内锁定', '禁提权与系统修改', '卸载必审批']
+const GUARDS = ['只动软件自己的文件夹', '不提权、不改系统', '卸载必审批']
+const DIR_HINTS = [
+  '托管软件目录：你装进来的网页工具、小脚本都放在这里，换电脑时整个搬走就能继续用。',
+  '快捷方式目录：桌面快捷方式生成的地方。',
+  '数据根目录与备份目录只读，不能更换。',
+]
+const MCP_STEPS = ['打开 TRAE，进「设置 → MCP」', '把下面这段配置粘进去并保存', '回到这里，点「检查连接」']
 
-// 业务设置：越界权限策略、托管目录、接入外部 AI 的 MCP 配置，按设置页的二级导航只渲染当前分区。
+type PickKey = 'appsDir' | 'desktopDir'
+type CheckState = 'idle' | 'checking' | 'connected' | 'disconnected'
+
+function DirRow({
+  title,
+  path,
+  pickKey,
+  demo,
+  busy,
+  updated,
+  error,
+  moving,
+  onOpen,
+  onPick,
+  onMove,
+  onCancelMove,
+}: {
+  title: string
+  path: string
+  pickKey?: PickKey
+  demo: boolean
+  busy: boolean
+  updated: number
+  error: unknown
+  moving: { path: string; count: number } | null
+  onOpen: () => void
+  onPick?: () => void
+  onMove: () => void
+  onCancelMove: () => void
+}) {
+  const [toast, holder] = useToast()
+  return (
+    <div className="atRow dirRow">
+      {holder}
+      <div className="atRowText">
+        <span className="atRowTitle isCompact">{title}</span>
+        <HoverCard
+          label={'查看' + title + '的完整路径'}
+          content={
+            <div className="atPopBody">
+              <strong>完整路径</strong>
+              <p className="atMono">{path || '暂未设置'}</p>
+              {path && (
+                <div className="atPopAction">
+                  <button
+                    type="button"
+                    className="atLink"
+                    onClick={() =>
+                      void copyText(path).then((ok) =>
+                        toast(ok ? 'success' : 'error', ok ? '路径已复制' : '复制没有成功'),
+                      )
+                    }
+                  >
+                    复制
+                  </button>
+                </div>
+              )}
+            </div>
+          }
+        >
+          <span className="atRowPath">{path || '暂未设置'}</span>
+        </HoverCard>
+        {error !== null && <RowError error={error} />}
+        {moving && (
+          <span className="dirConfirm" role="alertdialog" aria-label="确认是否一并迁移">
+            <span>这个目录里已有 {moving.count} 个软件，要一起搬过去吗？</span>
+            <Pill kind="soft" onClick={onMove}>
+              一起搬过去
+            </Pill>
+            <Pill kind="ghost" onClick={onCancelMove}>
+              先不换
+            </Pill>
+          </span>
+        )}
+      </div>
+      <div className="atRowActions">
+        <Flash token={updated}>已更新</Flash>
+        <Pill kind="outline" icon={<FolderOpen size={13} />} inactive={demo} onClick={onOpen}>
+          打开
+        </Pill>
+        {pickKey && (
+          <Pill kind="soft" inactive={demo} loading={busy} onClick={onPick}>
+            选择目录
+          </Pill>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// 业务设置：AI 越界权限、目录与存储、接入外部 AI 的配置，按设置页的二级导航只渲染当前分区。
 export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearance'> }) {
   const { store, can } = useStore(agentTraceScope)
   const trace = useTrace(store)
@@ -25,35 +126,47 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
   const [policy, setPolicy] = useState<Policy | null>(null)
   const [config, setConfig] = useState<DaemonConfig | null>(null)
   const [mcp, setMcp] = useState<McpConfig | null>(null)
-  const [draftDir, setDraftDir] = useState('')
+  const [launcher, setLauncher] = useState<{ file: string; exists: boolean } | null>(null)
   const [phase, setPhase] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [message, setMessage] = useState('')
   const [savingPolicy, setSavingPolicy] = useState(false)
-  const [savingDir, setSavingDir] = useState(false)
-  const [migrate, setMigrate] = useState<string[] | null>(null)
+  const [busyDir, setBusyDir] = useState<DirKey | ''>('')
+  const [dirErrors, setDirErrors] = useState<Partial<Record<DirKey, unknown>>>({})
+  const [appCount, setAppCount] = useState(0)
+  const [moving, setMoving] = useState<{ path: string; count: number } | null>(null)
+  const [appsFlash, bumpApps] = useFlash()
+  const [deskFlash, bumpDesk] = useFlash()
+  const [copied, bumpCopied] = useFlash()
+  const [launcherFlash, bumpLauncher] = useFlash()
+  const [showConfig, setShowConfig] = useState(false)
+  const [check, setCheck] = useState<CheckState>('idle')
+  const [checkError, setCheckError] = useState<unknown>(null)
   const [toast, holder] = useToast()
   const writable = can('settings.write')
+  const demo = trace.mode !== 'local'
+  const openDir = dirOpener(repository, (kind, text) => toast(kind, text))
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
       if (!repository) return
       try {
-        const [nextPolicy, nextConfig, nextMcp] = await Promise.all([
+        const [nextPolicy, nextConfig, nextMcp, rows] = await Promise.all([
           repository.policy(),
           repository.config(),
           repository.mcpConfig(),
+          repository.listApps({}, signal),
         ])
         if (signal?.aborted) return
         setPolicy(nextPolicy)
         setConfig(nextConfig)
         setMcp(nextMcp)
-        setDraftDir(nextConfig.appsDir)
+        setAppCount(rows.length)
         setPhase('ready')
         setMessage('')
       } catch (error) {
         if (signal?.aborted) return
         setPhase('failed')
-        setMessage(failureText(error, '读取业务设置失败'))
+        setMessage(failureText(error, '读取设置失败'))
       }
     },
     [repository],
@@ -61,8 +174,15 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
   useEffect(() => {
     const controller = new AbortController()
     void load(controller.signal)
+    if (trace.mode === 'local') {
+      repository?.launcherShortcut?.().then(setLauncher, () => setLauncher(null))
+    } else {
+      setLauncher(null)
+    }
+    setCheck('idle')
+    setCheckError(null)
     return () => controller.abort()
-  }, [load])
+  }, [load, repository, trace.mode])
 
   async function savePolicy(mode: PolicyMode) {
     if (!repository || mode === policy?.mode) return
@@ -71,87 +191,114 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
       setPolicy(await repository.updatePolicy({ mode }))
       toast('success', '已更新 AI 越界执行权限')
     } catch (error) {
-      toast('error', failureText(error))
+      toast('error', plainText(failureText(error)))
     } finally {
       setSavingPolicy(false)
     }
   }
-  async function saveDir(withMigrate: boolean) {
-    if (!repository || !config) return
-    setSavingDir(true)
+
+  async function applyDir(patch: ConfigPatch, key: DirKey) {
+    if (!repository) return null
+    setBusyDir(key)
+    setDirErrors((current) => ({ ...current, [key]: undefined }))
     try {
-      const result = await repository.updateConfig({ appsDir: draftDir.trim(), migrate: withMigrate })
+      const result = await repository.updateConfig(patch)
       setConfig(result.config)
-      setDraftDir(result.config.appsDir)
-      setMigrate(null)
-      toast('success', result.migrated.length ? `已迁移 ${result.migrated.length} 个应用` : '已更新托管目录')
+      return result
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'APPS_DIR_NOT_EMPTY') {
-        setMigrate((error.details as { apps?: string[] } | undefined)?.apps ?? [])
-      } else {
-        toast('error', failureText(error))
-      }
+      setDirErrors((current) => ({ ...current, [key]: error }))
+      return null
     } finally {
-      setSavingDir(false)
+      setBusyDir('')
     }
   }
+
+  // 选完目录立即生效，没有「保存」按钮；演示模式只给一句温和提示。
+  async function pickDir(key: PickKey) {
+    if (!repository?.pickDirectory) {
+      toast('info', DEMO_PICK_HINT)
+      return
+    }
+    setBusyDir(key)
+    setDirErrors((current) => ({ ...current, [key]: undefined }))
+    let path = ''
+    try {
+      const result = await repository.pickDirectory(key)
+      if (!result.ok) return
+      path = result.path
+    } catch (error) {
+      setDirErrors((current) => ({ ...current, [key]: error }))
+      return
+    } finally {
+      setBusyDir('')
+    }
+    if (key === 'appsDir' && appCount > 0) {
+      setMoving({ path, count: appCount })
+      return
+    }
+    await applyDir({ [key]: path }, key)
+    if (key === 'appsDir') bumpApps()
+    else bumpDesk()
+  }
+  async function moveTogether() {
+    if (!moving) return
+    const result = await applyDir({ appsDir: moving.path, migrate: true }, 'appsDir')
+    setMoving(null)
+    if (result) {
+      bumpApps()
+      toast('success', `已更换目录，并搬过去 ${result.migrated.length} 个软件`)
+    }
+  }
+
   async function copyMcp() {
     if (!mcp) return
-    const copied = await copyText(JSON.stringify(mcp.config, null, 2))
-    toast(copied ? 'success' : 'error', copied ? '已复制 MCP 配置' : '复制失败，请手动选中复制')
+    const ok = await copyText(JSON.stringify(mcp.config, null, 2))
+    if (ok) bumpCopied()
+    else toast('error', '复制没有成功，请展开配置手动选中复制')
   }
 
-  // 系统文件夹弹窗与资源管理器只有本机守护进程能提供；演示模式只给一句提示，不造假。
-  const nativeHint = '演示模式：连接本机守护进程后可使用系统文件夹弹窗与资源管理器'
-  async function pickDir(target: 'appsDir' | 'desktopDir') {
-    if (trace.mode !== 'local' || !repository?.pickDirectory) {
-      toast('info', nativeHint)
+  // 「检查连接」真实访问后台服务的运行情况接口，不伪造已连接。
+  async function checkConnection() {
+    setCheck('checking')
+    setCheckError(null)
+    try {
+      await createLocalRepository().health()
+      if (trace.mode !== 'local') await agentTrace.select('local')
+      setCheck('connected')
+    } catch (error) {
+      setCheckError(error)
+      setCheck('disconnected')
+    }
+  }
+  async function createLauncher() {
+    if (!repository?.createLauncherShortcut) {
+      toast('info', '演示模式不能在你的桌面生成快捷方式，装到你自己电脑上就能用了')
       return
     }
     try {
-      const result = await repository.pickDirectory({
-        initialDir: target === 'appsDir' ? draftDir : config?.desktopDir,
-        title: target === 'appsDir' ? '选择托管软件目录' : '选择快捷方式目录',
-      })
-      if (result.cancelled || !result.path) return
-      if (target === 'appsDir') {
-        setDraftDir(result.path)
-        return
-      }
-      setSavingDir(true)
-      const updated = await repository.updateConfig({ desktopDir: result.path })
-      setConfig(updated.config)
-      toast('success', '已更新快捷方式目录')
+      await repository.createLauncherShortcut()
+      setLauncher((current) => (current ? { ...current, exists: true } : current))
+      bumpLauncher()
     } catch (error) {
-      toast('error', failureText(error))
-    } finally {
-      setSavingDir(false)
-    }
-  }
-  async function openDir(target: string) {
-    if (target === '') return
-    if (trace.mode !== 'local' || !repository?.openDirectory) {
-      toast('info', nativeHint)
-      return
-    }
-    try {
-      await repository.openDirectory(target)
-    } catch (error) {
-      toast('error', failureText(error))
+      toast('error', plainText(failureText(error)))
     }
   }
 
-  const daemonState =
-    trace.mode === 'local' && trace.health
-      ? `本机守护进程 pid ${trace.health.pid} · Node ${trace.health.node} · 已运行 ${Math.max(1, Math.round(trace.health.uptimeSec / 60))} 分钟`
-      : trace.mode === 'demo'
-        ? '未连接本机守护进程，配置仅作示例'
-        : '正在检测本机守护进程…'
+  const checkPill =
+    check === 'checking' ? (
+      <PillStatus tone="accent">检查中…</PillStatus>
+    ) : check === 'connected' ? (
+      <PillStatus tone="success">已连接</PillStatus>
+    ) : check === 'disconnected' ? (
+      <PillStatus tone="neutral">未连接</PillStatus>
+    ) : (
+      <PillStatus tone={demo ? 'warning' : 'neutral'}>{demo ? '演示模式' : '未检查'}</PillStatus>
+    )
 
   return (
     <>
       {holder}
-      {phase === 'failed' && <InlineError>{message}</InlineError>}
+      {phase === 'failed' && <InlineError>{plainText(message)}</InlineError>}
       {tab === 'ai' && (
         <section className="card businessCard" aria-label="AI 越界执行权限">
           <div className="cardHeading">
@@ -166,7 +313,13 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
             )}
           </div>
           <fieldset className="policyField">
-            <legend>AI 申请越界执行时</legend>
+            <legend className="legendWithHint">
+              AI 申请越界执行时
+              <Hint
+                title="越界执行是什么"
+                points={['越界指动到软件自己文件夹之外的地方。', '三种模式只影响 AI，你自己点按钮不受限制。']}
+              />
+            </legend>
             <div className="policyChoices">
               {POLICY_MODES.map((item) => (
                 <label key={item.id}>
@@ -197,10 +350,10 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
               <summary>查看拦截规则</summary>
               <ul>
                 {policy.hardRedLines.map((rule) => (
-                  <li key={rule.id}>{rule.title}</li>
+                  <li key={rule.id}>{plainText(rule.title)}</li>
                 ))}
               </ul>
-              <p>审批超时 {Math.round(policy.approvalTimeoutMs / 1000)} 秒后自动拒绝</p>
+              <p>审批超过 {Math.round(policy.approvalTimeoutMs / 1000)} 秒没有处理，会自动拒绝</p>
             </details>
           )}
         </section>
@@ -213,119 +366,155 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
               <FolderCog size={18} />
               目录与存储
             </h2>
+            <Hint title="这几个目录分别放什么" points={DIR_HINTS} />
           </div>
-          <label className="dirField" htmlFor="appsDir">
-            托管软件目录
-          </label>
-          <div className="dirRow">
-            <Input
-              id="appsDir"
-              value={draftDir}
-              disabled={!writable || !config}
-              onChange={(event) => setDraftDir(event.target.value)}
+          <div className="dirList">
+            <DirRow
+              title="托管软件目录"
+              path={config?.appsDir ?? ''}
+              pickKey="appsDir"
+              demo={demo}
+              busy={busyDir === 'appsDir'}
+              updated={appsFlash}
+              error={dirErrors.appsDir ?? null}
+              moving={moving}
+              onOpen={() => void openDir({ key: 'appsDir' })}
+              onPick={() => void pickDir('appsDir')}
+              onMove={() => void moveTogether()}
+              onCancelMove={() => setMoving(null)}
             />
-            <Button
-              icon={<FolderOpen size={16} />}
-              disabled={!writable || !config}
-              onClick={() => void pickDir('appsDir')}
-            >
-              选择目录…
-            </Button>
-            <Button
-              icon={<ExternalLink size={16} />}
-              disabled={!config}
-              onClick={() => void openDir(config?.appsDir ?? '')}
-            >
-              打开
-            </Button>
-            <Button
-              type="primary"
-              loading={savingDir}
-              disabled={!writable || !config || draftDir.trim() === '' || draftDir.trim() === config.appsDir}
-              onClick={() => void saveDir(false)}
-            >
-              保存
-            </Button>
+            <DirRow
+              title="快捷方式目录"
+              path={config?.desktopDir ?? ''}
+              pickKey="desktopDir"
+              demo={demo}
+              busy={busyDir === 'desktopDir'}
+              updated={deskFlash}
+              error={dirErrors.desktopDir ?? null}
+              moving={null}
+              onOpen={() => void openDir({ key: 'desktopDir' })}
+              onPick={() => void pickDir('desktopDir')}
+              onMove={() => {}}
+              onCancelMove={() => {}}
+            />
+            <DirRow
+              title="数据根目录"
+              path={config?.root ?? ''}
+              demo={demo}
+              busy={false}
+              updated={0}
+              error={null}
+              moving={null}
+              onOpen={() => void openDir({ key: 'root' })}
+              onMove={() => {}}
+              onCancelMove={() => {}}
+            />
+            <DirRow
+              title="备份目录"
+              path={config?.backupsDir ?? ''}
+              demo={demo}
+              busy={false}
+              updated={0}
+              error={null}
+              moving={null}
+              onOpen={() => void openDir({ key: 'backupsDir' })}
+              onMove={() => {}}
+              onCancelMove={() => {}}
+            />
           </div>
-          {config && (
-            <ul className="dirList">
-              <li>
-                <span>快捷方式目录</span>
-                <strong>{config.desktopDir}</strong>
-                <Button
-                  size="small"
-                  icon={<FolderOpen size={14} />}
-                  disabled={!writable}
-                  onClick={() => void pickDir('desktopDir')}
-                >
-                  选择目录…
-                </Button>
-              </li>
-              <li>
-                <span>数据根目录</span>
-                <strong>{config.root}</strong>
-                <Button size="small" icon={<ExternalLink size={14} />} onClick={() => void openDir(config.root)}>
-                  打开目录
-                </Button>
-              </li>
-              <li>
-                <span>备份目录</span>
-                <strong>{config.backupsDir}</strong>
-                <Button size="small" icon={<ExternalLink size={14} />} onClick={() => void openDir(config.backupsDir)}>
-                  打开目录
-                </Button>
-              </li>
-              <li>
-                <span>久未使用阈值</span>
-                <strong>{config.idleDays} 天</strong>
-              </li>
-            </ul>
-          )}
-          <p className="ruleList">目录内已有应用时，保存后可选择一并迁移</p>
+          {config && <p className="ruleList">软件超过 {config.idleDays} 天没有使用，会被标为「久未使用」。</p>}
         </section>
       )}
 
       {tab === 'mcp' && (
         <section className="card businessCard" aria-label="MCP 接入">
           <div className="cardHeading">
-            <h2>
-              <Terminal size={18} />
-              MCP 接入
-            </h2>
-            <Status tone={trace.mode === 'local' ? 'success' : 'warning'}>
-              {trace.mode === 'local' ? '已连通' : trace.mode === 'demo' ? '演示模式' : '检测中'}
-            </Status>
+            <div className="titleWithHint">
+              <h2>
+                <Terminal size={18} />把 AgentTrace 接到 TRAE 里，AI 就能帮你管这些软件
+              </h2>
+              <Hint
+                title="怎么配置（3 步）"
+                points={MCP_STEPS}
+                action={(close) => (
+                  <button
+                    type="button"
+                    className="atLink"
+                    onClick={() => {
+                      close()
+                      if (demo) toast('info', DEMO_OPEN_HINT)
+                      else void openDir({ key: 'skill' })
+                    }}
+                  >
+                    一键打开技能安装位置
+                  </button>
+                )}
+              />
+            </div>
+            <div className="mcpStatus">
+              {checkPill}
+              {checkError !== null && (
+                <ErrorDetail
+                  text="没有连上本机后台服务，请确认 AgentTrace 已经启动"
+                  code={(checkError as ApiError).code}
+                />
+              )}
+              <Pill kind="outline" loading={check === 'checking'} onClick={() => void checkConnection()}>
+                检查连接
+              </Pill>
+            </div>
           </div>
           <p className="ruleList" role="status">
-            {daemonState}
+            {demo
+              ? '当前为演示模式。点「检查连接」会真的去连你电脑上的 AgentTrace 后台服务'
+              : '复制下面的接入配置，粘到 TRAE 的设置里就好 · ' + daemonStateText(trace.health)}
           </p>
-          <pre className="mcpJson">{mcp ? JSON.stringify(mcp.config, null, 2) : '正在读取 MCP 配置…'}</pre>
-          <div className="mcpActions">
-            <Button type="primary" icon={<Copy size={16} />} disabled={!mcp} onClick={() => void copyMcp()}>
-              一键复制
-            </Button>
+          <div className="atRow">
+            <div className="atRowText">
+              <span className="atRowTitle isCompact">
+                <FileCode2 size={14} />
+                接入配置
+              </span>
+            </div>
+            <div className="atRowActions">
+              <Flash token={copied}>已复制</Flash>
+              <Pill kind="outline" onClick={() => setShowConfig((current) => !current)}>
+                {showConfig ? '收起配置' : '查看配置'}
+              </Pill>
+              <Pill kind="soft" icon={<Copy size={13} />} disabled={!mcp} onClick={() => void copyMcp()}>
+                复制
+              </Pill>
+            </div>
+          </div>
+          {showConfig && (
+            <pre className="mcpJson">{mcp ? JSON.stringify(mcp.config, null, 2) : '正在读取接入配置…'}</pre>
+          )}
+          <div className="atRow">
+            <div className="atRowText">
+              <span className="atRowTitle isCompact">桌面快捷方式</span>
+              <span className="atRowNote">双击就能打开，启动好会用浏览器自动打开首页</span>
+            </div>
+            <div className="atRowActions">
+              <Flash token={launcherFlash} ms={1800}>
+                桌面已生成
+              </Flash>
+              <Pill
+                kind="outline"
+                inactive={demo}
+                onClick={() => {
+                  if (demo) toast('info', DEMO_OPEN_HINT)
+                  else void openDir({ key: 'desktopDir' })
+                }}
+              >
+                打开所在文件夹
+              </Pill>
+              <Pill kind="soft" inactive={demo} onClick={() => void createLauncher()}>
+                {launcher?.exists ? '重新生成' : '生成到桌面'}
+              </Pill>
+            </div>
           </div>
         </section>
       )}
-
-      <Modal
-        open={!!migrate}
-        centered
-        interaction="confirm"
-        title="目录内已有应用"
-        okText="一并迁移"
-        cancelText="取消"
-        okButtonProps={{ loading: savingDir }}
-        onOk={() => void saveDir(true)}
-        onCancel={() => setMigrate(null)}
-      >
-        <div className="migrateBody" data-astra-page="/settings">
-          <p>
-            已有 {migrate?.length ?? 0} 个应用：{migrate?.join('、')}
-          </p>
-          <p>只改目录会留在原地；迁移需先停止全部应用</p>
-        </div>
-      </Modal>
     </>
   )
 }

@@ -41,4 +41,57 @@
     --status-error: #fda4af;
     --status-error-bg: #881337;
   }
+  /* AgentTrace 语义层：全部由上面的 astra token 派生，深浅两套自动跟随，不引入新色值。 */
+  --ink-1: var(--color-text);
+  --ink-2: var(--color-text-secondary);
+  --ink-3: var(--color-text-tertiary);
+  --paper: var(--color-surface);
+  --paper-sunken: var(--color-surface-subtle);
+  --paper-raised: var(--color-surface-elevated);
+  --line-subtle: var(--color-divider);
+  --line-strong: var(--color-border-control);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-line: color-mix(in srgb, var(--accent) 30%, transparent);
+  --tone-neutral-soft: color-mix(in srgb, var(--status-neutral) 14%, transparent);
+  --tone-info-soft: color-mix(in srgb, var(--status-info) 14%, transparent);
+  --tone-success-soft: color-mix(in srgb, var(--status-success) 14%, transparent);
+  --tone-warning-soft: color-mix(in srgb, var(--status-warning) 14%, transparent);
+  --tone-danger-soft: color-mix(in srgb, var(--status-error) 14%, transparent);
+  /* 四类软件形态的图标语义色：网页工具 / 静态网页 / 小脚本 / 便携软件。 */
+  --type-web: var(--accent);
+  --type-web-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --type-static: var(--status-success);
+  --type-static-soft: color-mix(in srgb, var(--status-success) 14%, transparent);
+  --type-script: var(--status-warning);
+  --type-script-soft: color-mix(in srgb, var(--status-warning) 16%, transparent);
+  --type-portable: var(--tile-purple);
+  --type-portable-soft: color-mix(in srgb, var(--tile-purple) 14%, transparent);
+  --shadow-control: 0 1px 2px var(--shadow-card-ink);
+  --shadow-hover: 0 6px 18px var(--shadow-card-ink);
+  --shadow-popover: 0 12px 32px var(--shadow-popup-ink), 0 1px 2px var(--shadow-card-ink);
+  --radius-control: var(--radius-md);
+  --radius-card: var(--radius-lg);
+  --radius-icon: var(--radius-sm);
+  --control-compact: 2.125rem;
+  --control-inline: 1.875rem;
+  --tile: 2rem;
+  --tile-small: 1.375rem;
+  --bar-thin: 0.25rem;
+  --dot: 0.375rem;
+  --hint: 0.9375rem;
+  --icon-xs: 0.8125rem;
+  --pad-pill: 0.875rem;
+  --text-tiny: 0.6875rem;
+  --text-micro: 0.625rem;
+  --leading-reading: calc(var(--text-meta-line) / var(--text-meta-size));
+  --motion-fast: 130ms;
+  --motion-base: 180ms;
+  --motion-slow: 240ms;
+  --ease-out: cubic-bezier(0.2, 0.6, 0.2, 1);
+  &[data-dark='true'] {
+    /* 深色下黑色阴影几乎不可见，层级改由更实的描边与底色表达。 */
+    --shadow-control: 0 1px 2px var(--shadow-card-ink);
+    --shadow-hover: 0 6px 18px var(--shadow-popup-ink);
+    --shadow-popover: 0 12px 32px var(--shadow-popup-ink);
+  }
 }

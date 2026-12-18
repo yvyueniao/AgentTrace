@@ -58,7 +58,7 @@ export function Shell({
             </button>
           )}
           <h1>{page.title}</h1>
-          <span className="badge">{app.badge}</span>
+          {app.badge && <span className="badge">{app.badge}</span>}
           {headerExtra}
           <div className="pageActions" ref={setActions} />
         </header>

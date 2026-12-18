@@ -1,6 +1,7 @@
 import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react'
 import { useOutletContext, useSearchParams } from 'react-router'
-import { Button, Modal, Select, Switch } from '../../components/primitives/ui'
+import { Button, Modal, Switch } from '../../components/primitives/ui'
+import { PillSelect } from '../../components/patterns/kit'
 import { pageSizes } from '../../components/patterns/list-query'
 import { Activity, Check, FolderKanban, Layers3, RotateCcw, Users } from 'lucide-react'
 import { navigationTheme as tokens } from '../../theme/navigation.generated'
@@ -285,15 +286,17 @@ export function SettingsPage() {
                         : '从工作台首页进入时生效，已有链接直接打开对应页面。'}
                     </p>
                   </div>
-                  <Select
+                  <PillSelect
                     id="startup"
-                    aria-label="启动时打开"
+                    ariaLabel="启动时打开"
                     aria-describedby="startupHint"
                     value={p.startup}
                     onChange={(startup) => change({ startup })}
                     options={[
                       { value: 'default', label: '系统默认首页' },
                       { value: 'last', label: '上次访问的页面' },
+                    ]}
+                    groups={[
                       {
                         label: '指定页面',
                         options: state.startPages.map((page) => ({ value: page.path, label: page.title })),
@@ -306,13 +309,13 @@ export function SettingsPage() {
                     <label htmlFor="pageSize">默认分页条数</label>
                     <p id="pageSizeHint">在列表中临时调整条数，不会改变此设置。</p>
                   </div>
-                  <Select
+                  <PillSelect
                     id="pageSize"
-                    aria-label="默认分页条数"
+                    ariaLabel="默认分页条数"
                     aria-describedby="pageSizeHint"
-                    value={p.pageSize}
-                    onChange={(pageSize) => change({ pageSize })}
-                    options={pageSizes.map((value) => ({ value, label: value + ' 条/页' }))}
+                    value={String(p.pageSize)}
+                    onChange={(pageSize) => change({ pageSize: Number(pageSize) })}
+                    options={pageSizes.map((value) => ({ value: String(value), label: value + ' 条/页' }))}
                   />
                 </div>
               </Group>

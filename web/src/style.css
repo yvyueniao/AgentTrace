@@ -900,7 +900,7 @@
   }
 }
 
-/* Cross-page notices: mode switch, pending approval reminder and the public demo hint. */
+/* Cross-page notices: mode switch and the pending approval reminder. */
 :where([data-astra-page]) {
   .modeControl {
     display: flex;
@@ -913,27 +913,19 @@
     color: var(--status-error);
     font: var(--font-text-meta);
   }
-  .approvalBanner,
-  .demoHint {
+  .approvalBanner {
     display: flex;
     align-items: center;
     gap: var(--space-3);
     flex-wrap: wrap;
     margin-bottom: var(--unit);
     padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--line);
+    border: 1px solid var(--status-warning);
     border-radius: var(--radius-md);
-    background: var(--card-bg);
-  }
-  .approvalBanner {
-    border-color: var(--status-warning);
     background: color-mix(in srgb, var(--status-warning-bg) 50%, var(--color-surface));
   }
   .approvalBanner > svg {
     color: var(--status-warning);
-  }
-  .demoHint > svg {
-    color: var(--link);
   }
   .bannerText {
     display: flex;
@@ -947,15 +939,5 @@
   }
   .approvalBanner .link {
     margin-left: auto;
-  }
-  .demoHint span {
-    flex: 1 1 auto;
-    min-width: 0;
-    color: var(--muted);
-  }
-  .demoHint em {
-    margin-inline-start: var(--space-2);
-    font-style: normal;
-    color: var(--status-error);
   }
 }

@@ -1,7 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError, createApiClient } from '../src/services/agenttrace-api.ts'
 import { createDemoRepository } from '../src/mocks/agenttrace-demo.ts'
-import { aiPrompt, formatBytes, metricSamples } from '../src/features/apps/format.ts'
+import {
+  diskSegments,
+  splitSize,
+  statusView,
+  typeLabel,
+  aiPrompt,
+  formatBytes,
+  metricSamples,
+} from '../src/features/apps/format.ts'
+import {
+  actionLabel,
+  checkupTitle,
+  daemonStateText,
+  plainText,
+  relativeTime,
+  runResultText,
+} from '../src/features/plain.ts'
 
 const json = (payload, status = 200) => ({
   ok: status >= 200 && status < 300,
@@ -132,5 +148,51 @@ describe('plain-language helpers', () => {
     expect(formatBytes(0)).toBe('0 B')
     expect(formatBytes(1024 * 1024 * 1.5)).toBe('1.5 MB')
     expect(formatBytes(1024 * 1024 * 612)).toBe('612 MB')
+  })
+
+  it('names the four software forms without jargon', () => {
+    expect(typeLabel('web_service')).toBe('网页工具')
+    expect(typeLabel('portable_exe')).toBe('便携软件')
+    expect(statusView({ status: 'stopped', mode: null }).label).toBe('已停止')
+  })
+
+  it('splits disk usage into the same three segments everywhere', () => {
+    const segments = diskSegments({ programBytes: 30, dataBytes: 10, logBytes: 0 })
+    expect(segments.map((segment) => segment.key)).toEqual(['program', 'data', 'logs'])
+    expect(splitSize('128 MB')).toEqual({ value: '128', unit: 'MB' })
+  })
+
+  it('turns error codes and variable names into plain Chinese on the surface', () => {
+    expect(plainText('listen EADDRINUSE: address already in use')).toBe(
+      'listen 端口被别的软件占用了: address already in use',
+    )
+    expect(plainText('应用 demo 已在运行（pid 4321）')).toBe('软件 demo 已在运行（运行编号 4321）')
+    expect(plainText('新的 appsDir 不能嵌套')).toBe('新的 软件存放目录 不能嵌套')
+    expect(plainText(undefined)).toBe('')
+  })
+
+  it('gives checkup findings, ledger actions and run results plain wording', () => {
+    expect(checkupTitle('孤儿进程')).toBe('有后台程序没关干净')
+    expect(checkupTitle('没见过的标题')).toBe('没见过的标题')
+    expect(actionLabel('app.start')).toBe('启动')
+    expect(actionLabel('control_app')).toBe('启停软件')
+    expect(actionLabel('never_seen')).toBe('其他操作')
+    expect(runResultText('报表', { exitCode: 0, error: null, timedOut: false })).toBe('「报表」运行完成')
+    expect(runResultText('报表', { exitCode: 3, error: null, timedOut: false })).toBe(
+      '「报表」运行结束了，但没有正常完成',
+    )
+    expect(runResultText('报表', { exitCode: null, error: 'spawn ENOENT', timedOut: false })).toContain(
+      '找不到这个程序',
+    )
+  })
+
+  it('says when the last check happened and reports the background service honestly', () => {
+    const now = Date.parse('2026-12-18T10:00:00Z')
+    expect(relativeTime(new Date(now - 30000).toISOString(), now)).toBe('刚刚检查过')
+    expect(relativeTime(new Date(now - 5 * 60000).toISOString(), now)).toBe('5 分钟前检查')
+    expect(relativeTime(new Date(now - 3 * 3600000).toISOString(), now)).toBe('3 小时前检查')
+    expect(relativeTime(null, now)).toBe('还没有检查过')
+    expect(daemonStateText(null)).toBe('还没连上后台服务')
+    expect(daemonStateText({ pid: 1, node: 'v22', uptimeSec: 120 })).toBe('后台服务已运行 2 分钟')
   })
 })

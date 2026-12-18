@@ -1,41 +1,103 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
-import dayjs from 'dayjs'
-import { Copy, FileText, RefreshCw, Square, Trash2 } from 'lucide-react'
-import { Button, Card, Status, type Tone } from '../../components/primitives/ui'
-import { EmptyState, InlineError, useToast } from '../../components/overlays/feedback-controls'
-import { PageActions } from '../../layouts/actions'
+import { Copy, FileText, MoreHorizontal, ShieldAlert } from 'lucide-react'
+import { Dropdown } from '../../components/primitives/ui'
+import { RowError } from '../../components/overlays/hint'
+import { InlineError, useToast } from '../../components/overlays/feedback-controls'
+import { Pill, PillStatus } from '../../components/patterns/kit'
 import { useStore } from '../../app/bootstrap/scope'
 import { agentTraceScope, useTrace } from '../../app/bootstrap/agenttrace'
 import { copyText } from '../../lib/clipboard'
 import { failureText } from '../../services/agenttrace-api'
+import { checkupTitle, plainText, relativeTime } from '../plain'
 import { aiPrompt } from '../apps/format'
-import type { CheckupCategory, CheckupItem, CheckupResult, Severity } from '../../domain/agenttrace'
+import { TypeIcon } from '../apps/type-icon'
+import type { AppSummary, AppType, CheckupItem, CheckupResult, Severity } from '../../domain/agenttrace'
 import './checkup.css'
 
-const GROUPS: { category: CheckupCategory; title: string }[] = [
-  { category: 'runaway', title: '异常与偷跑' },
-  { category: 'port', title: '端口冲突' },
-  { category: 'disk', title: '日志或磁盘暴涨' },
-  { category: 'idle', title: '久未使用' },
-]
 const SEVERITY_ORDER: Record<Severity, number> = { high: 0, medium: 1, low: 2 }
-const SEVERITY_VIEW: Record<Severity, { tone: Tone; label: string }> = {
-  high: { tone: 'error', label: '严重' },
-  medium: { tone: 'warning', label: '需要关注' },
-  low: { tone: 'info', label: '提醒' },
+
+type RowProps = {
+  item: CheckupItem
+  busy: boolean
+  done: boolean
+  writable: boolean
+  error: unknown
+  onStop: () => void
+  onLogs: () => void
+  onCopy: () => void
+  onUninstall: () => void
 }
 
-// 「一键体检」：按严重程度用白话分组，每条都给出能直接点的下一步。
+// 每行只突出 1 个最核心的动作，其余收进「···」；动作全部是后端真实支持的。
+function CheckRow({ item, busy, done, writable, error, onStop, onLogs, onCopy, onUninstall }: RowProps) {
+  const canStop = item.actions.includes('stop')
+  const canUninstall = item.actions.includes('uninstall')
+  return (
+    <li
+      className="checkRow"
+      data-severity={item.severity}
+      data-busy={busy || undefined}
+      data-done={done || undefined}
+      aria-busy={busy || undefined}
+    >
+      <span className="sevDot" aria-hidden="true" />
+      <div className="checkText">
+        <strong>{checkupTitle(item.title)}</strong>
+        <span className="checkImpact">{plainText(item.detail)}</span>
+        {item.hint && <span className="checkImpact">{plainText(item.hint)}</span>}
+        {error !== null && <RowError error={error} />}
+      </div>
+      <div className="checkActions">
+        {canStop ? (
+          <Pill kind="danger" disabled={!writable || busy} loading={busy} onClick={onStop}>
+            停止
+          </Pill>
+        ) : (
+          <Pill kind="outline" onClick={onLogs}>
+            查看日志
+          </Pill>
+        )}
+        <Dropdown
+          trigger={['click']}
+          menu={{
+            items: [
+              { key: 'copy', icon: <Copy size={14} />, label: '复制 AI 排障指令' },
+              ...(canStop ? [{ key: 'logs', icon: <FileText size={14} />, label: '查看日志' }] : []),
+              ...(canUninstall
+                ? [{ key: 'uninstall', icon: <ShieldAlert size={14} />, label: '打开安全卸载', danger: true }]
+                : []),
+            ],
+            onClick: ({ key }) => {
+              if (key === 'copy') onCopy()
+              if (key === 'logs') onLogs()
+              if (key === 'uninstall') onUninstall()
+            },
+          }}
+        >
+          <button type="button" className="rowMore" aria-label={'「' + item.name + '」这一条的更多操作'}>
+            <MoreHorizontal size={16} />
+          </button>
+        </Dropdown>
+      </div>
+    </li>
+  )
+}
+
+// 「一键体检」：按软件分组，一行一个问题，每行只给一个现在最该点的按钮。
 export function CheckupPage() {
   const { store, can } = useStore(agentTraceScope)
   const trace = useTrace(store)
   const repository = trace.repository
   const navigate = useNavigate()
   const [result, setResult] = useState<CheckupResult | null>(null)
+  const [apps, setApps] = useState<AppSummary[]>([])
   const [phase, setPhase] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [message, setMessage] = useState('')
-  const [busyId, setBusyId] = useState('')
+  const [busyKey, setBusyKey] = useState('')
+  const [doneKey, setDoneKey] = useState('')
+  const [rowErrors, setRowErrors] = useState<Record<string, unknown>>({})
+  const [now, setNow] = useState(() => Date.now())
   const [toast, holder] = useToast()
   const writable = can('apps.write')
 
@@ -44,11 +106,13 @@ export function CheckupPage() {
       if (!repository) return
       setPhase('loading')
       try {
-        const next = await repository.checkup()
+        const [next, rows] = await Promise.all([repository.checkup(), repository.listApps({}, signal)])
         if (signal?.aborted) return
         setResult(next)
+        setApps(rows)
         setPhase('ready')
         setMessage('')
+        setNow(Date.now())
       } catch (error) {
         if (signal?.aborted) return
         setPhase('failed')
@@ -60,35 +124,52 @@ export function CheckupPage() {
   useEffect(() => {
     // 切换本机/演示模式时仓库会换：先清掉上一份结果，并丢弃仍在路上的旧响应。
     setResult(null)
+    setDoneKey('')
     const controller = new AbortController()
     void run(controller.signal)
     return () => controller.abort()
   }, [run])
+  useEffect(() => {
+    if (!result) return
+    const timer = setInterval(() => setNow(Date.now()), 30000)
+    return () => clearInterval(timer)
+  }, [result])
 
   const groups = useMemo(() => {
     if (!result) return []
-    return GROUPS.map((group) => ({
-      ...group,
-      items: result.items
-        .filter((item) => item.category === group.category)
-        .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]),
-    }))
-      .filter((group) => group.items.length > 0)
-      .sort((a, b) => SEVERITY_ORDER[a.items[0].severity] - SEVERITY_ORDER[b.items[0].severity])
-  }, [result])
+    const types = new Map(apps.map((app) => [app.id, app.type]))
+    const order = [...result.items].sort(
+      (a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || a.name.localeCompare(b.name, 'zh-CN'),
+    )
+    const byApp = new Map<string, { name: string; type: AppType | undefined; items: CheckupItem[] }>()
+    for (const item of order) {
+      const group = byApp.get(item.appId) ?? { name: item.name, type: types.get(item.appId), items: [] }
+      group.items.push(item)
+      byApp.set(item.appId, group)
+    }
+    return [...byApp.entries()]
+  }, [result, apps])
 
   async function stop(item: CheckupItem) {
     if (!repository) return
-    setBusyId(item.appId)
+    const key = item.appId + item.title
+    setBusyKey(key)
+    setRowErrors((current) => ({ ...current, [key]: undefined }))
     try {
       await repository.stopApp(item.appId)
       toast('success', `已停止「${item.name}」`)
+      // 整行淡出后再重新体检，仍然存在的问题会重新出现。
+      setDoneKey(key)
+      await new Promise((resolve) => {
+        setTimeout(resolve, 200)
+      })
     } catch (error) {
-      toast('error', failureText(error))
+      setRowErrors((current) => ({ ...current, [key]: error }))
     } finally {
-      setBusyId('')
+      setBusyKey('')
     }
     await run()
+    setDoneKey('')
   }
   async function copyPrompt(item: CheckupItem) {
     const copied = await copyText(aiPrompt({ id: item.appId, name: item.name }))
@@ -98,91 +179,61 @@ export function CheckupPage() {
     navigate('/apps?app=' + encodeURIComponent(appId) + (uninstall ? '&uninstall=1' : ''))
   }
 
+  const keyOf = (item: CheckupItem) => item.appId + item.title
   return (
     <div className="checkupPage stack">
       {holder}
-      <PageActions>
-        <Button icon={<RefreshCw size={16} />} loading={phase === 'loading'} onClick={() => void run()}>
-          重新体检
-        </Button>
-      </PageActions>
-      <Card className="checkupCard">
-        {result && (
-          <p className="total checkupSummary">
-            共检查 {result.checked} 个软件，发现 {result.items.length} 个问题 ·{' '}
-            {dayjs(result.generatedAt).format('YYYY-MM-DD HH:mm:ss')}
+      {result && (
+        <div className="pageHead">
+          <p className="pageSub" role="status">
+            {result.items.length ? `发现 ${result.items.length} 个问题 · ` : ''}
+            {relativeTime(result.generatedAt, now)}
           </p>
-        )}
-        {phase === 'failed' && <InlineError>{message}</InlineError>}
-        {!repository || (phase === 'loading' && !result) ? (
-          <p role="status">正在检查本机软件…</p>
-        ) : groups.length === 0 ? (
-          <EmptyState
-            title="一切正常"
-            description="没有发现问题。"
-            action={
-              <Button onClick={() => void run()} icon={<RefreshCw size={16} />}>
-                再查一次
-              </Button>
-            }
-          />
-        ) : (
-          <div className="checkupGroups">
-            {groups.map((group) => (
-              <section key={group.category} className="checkupGroup" aria-label={group.title}>
-                <header>
-                  <h3>{group.title}</h3>
-                  <span className="groupCount">{group.items.length} 项</span>
-                </header>
-                <ul className="checkupItems">
-                  {group.items.map((item) => {
-                    const severity = SEVERITY_VIEW[item.severity]
-                    return (
-                      <li key={item.appId + item.title}>
-                        <div className="itemHead">
-                          <Status tone={severity.tone}>{severity.label}</Status>
-                          <strong>{item.name}</strong>
-                          <span className="itemTitle">{item.title}</span>
-                        </div>
-                        <p className="itemDetail">{item.detail}</p>
-                        {item.hint && <p className="itemHint">{item.hint}</p>}
-                        <div className="itemActions">
-                          {item.actions.includes('stop') && (
-                            <Button
-                              danger
-                              icon={<Square size={15} />}
-                              disabled={!writable || busyId === item.appId}
-                              loading={busyId === item.appId}
-                              onClick={() => void stop(item)}
-                            >
-                              停止
-                            </Button>
-                          )}
-                          <Button icon={<FileText size={15} />} onClick={() => openApp(item.appId)}>
-                            日志
-                          </Button>
-                          <Button icon={<Copy size={15} />} onClick={() => void copyPrompt(item)}>
-                            AI 排障
-                          </Button>
-                          {!item.hint && (
-                            <Button
-                              icon={<Trash2 size={15} />}
-                              disabled={!writable}
-                              onClick={() => openApp(item.appId, true)}
-                            >
-                              卸载
-                            </Button>
-                          )}
-                        </div>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </section>
-            ))}
-          </div>
-        )}
-      </Card>
+          <Pill kind="outline" loading={phase === 'loading'} onClick={() => void run()}>
+            重新检查
+          </Pill>
+        </div>
+      )}
+      {phase === 'failed' ? (
+        <InlineError>{plainText(message)}</InlineError>
+      ) : !repository || (phase === 'loading' && !result) ? (
+        <p role="status">正在检查本机软件…</p>
+      ) : groups.length === 0 ? (
+        <div className="checkupAllClear">
+          <span>都正常，没有要处理的事</span>
+          <Pill kind="outline" onClick={() => void run()}>
+            重新检查
+          </Pill>
+        </div>
+      ) : (
+        <div className="checkupGroups">
+          {groups.map(([appId, group]) => (
+            <section key={appId} className="checkupGroup" aria-label={group.name + ' 的问题'}>
+              <header className="groupHead">
+                <TypeIcon type={group.type} small />
+                <h3>{group.name}</h3>
+                <PillStatus tone="warning">{group.items.length} 个问题</PillStatus>
+              </header>
+              <ul className="checkupItems">
+                {group.items.map((item) => (
+                  <CheckRow
+                    key={item.appId + item.title}
+                    item={item}
+                    busy={busyKey === keyOf(item)}
+                    done={doneKey === keyOf(item)}
+                    writable={writable}
+                    error={rowErrors[keyOf(item)] ?? null}
+                    onStop={() => void stop(item)}
+                    onLogs={() => openApp(item.appId)}
+                    onCopy={() => void copyPrompt(item)}
+                    onUninstall={() => openApp(item.appId, true)}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

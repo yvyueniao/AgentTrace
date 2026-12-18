@@ -17,10 +17,26 @@ export function formatMemory(memMB: number | null) {
 }
 
 const TYPE_LABELS: Record<AppType, string> = {
-  web_service: 'Web 工具',
+  web_service: '网页工具',
   static_web: '静态网页',
   script: '小脚本',
   portable_exe: '便携软件',
+}
+
+export type DiskSegment = { key: 'program' | 'data' | 'logs'; label: string; bytes: number }
+
+// 磁盘占用的三段：卡片比例条、悬浮明细卡与详情抽屉共用同一份口径。
+export function diskSegments(disk: { programBytes: number; dataBytes: number; logBytes: number }): DiskSegment[] {
+  return [
+    { key: 'program', label: '程序与依赖', bytes: disk.programBytes },
+    { key: 'data', label: '我的数据', bytes: disk.dataBytes },
+    { key: 'logs', label: '日志', bytes: disk.logBytes },
+  ]
+}
+
+export function splitSize(text: string): { value: string; unit: string } {
+  const index = text.lastIndexOf(' ')
+  return index < 0 ? { value: text, unit: '' } : { value: text.slice(0, index), unit: text.slice(index + 1) }
 }
 
 export function typeLabel(type: AppType) {
@@ -28,11 +44,13 @@ export function typeLabel(type: AppType) {
 }
 
 export function statusView(app: { status: AppStatus; mode: RunMode | null }): { tone: Tone; label: string } {
-  if (app.status === 'error') return { tone: 'error', label: '异常' }
+  if (app.status === 'error') return { tone: 'error', label: '出错了' }
   if (app.status === 'running') {
-    return app.mode === 'external' ? { tone: 'info', label: '运行中·外部启动' } : { tone: 'success', label: '运行中' }
+    return app.mode === 'external'
+      ? { tone: 'info', label: '运行中 · 自己启动的' }
+      : { tone: 'success', label: '运行中' }
   }
-  return { tone: 'neutral', label: '已关闭' }
+  return { tone: 'neutral', label: '已停止' }
 }
 
 export function idleLabel(days: number, lastUsedAt: string | null) {

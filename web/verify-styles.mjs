@@ -40,7 +40,10 @@ for (const file of readdirSync(root, { recursive: true })) {
   sheet.walkDecls((decl) => {
     if (
       /^border(?:-[\w-]+)?-radius$/.test(decl.prop) &&
-      !decl.value.split(/\s+/).every((v) => /^(?:0|50%|inherit|var\(--radius-(?:sm|md|lg|pill)\))$/.test(v))
+      // radius-control / card / icon are theme-layer aliases of the design radii (see theme/surfaces.css).
+      !decl.value
+        .split(/\s+/)
+        .every((v) => /^(?:0|50%|inherit|var\(--radius-(?:sm|md|lg|pill|control|card|icon)\))$/.test(v))
     )
       report(decl, 'Use a design radius token for ' + decl.prop)
     if (

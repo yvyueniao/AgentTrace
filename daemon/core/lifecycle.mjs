@@ -9,7 +9,7 @@ import { psQuote, runPowerShell } from './powershell.mjs'
 import { descendants, killTrees, matchCageProcesses, scanSystem } from './sysprobe.mjs'
 
 const DAEMON_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
-const CLI_PATH = path.join(DAEMON_DIR, 'cli.mjs')
+export const CLI_PATH = path.join(DAEMON_DIR, 'cli.mjs')
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -118,6 +118,15 @@ function serveStatic(root, index, req, res) {
     return
   }
   fs.createReadStream(target).pipe(res)
+}
+
+// A single-page front end serves its index for any path that is not a real file.
+export function serveSite(root, index, req, res) {
+  const pathname = new URL(req.url, 'http://127.0.0.1').pathname
+  const target = path.resolve(root, `.${pathname.replace(/\\/g, '/')}`)
+  if (isInside(root, target) && statSafe(target)?.isFile()) return serveStatic(root, index, req, res)
+  req.url = '/' + index
+  return serveStatic(root, index, req, res)
 }
 
 async function startStatic(ctx, app, source) {
@@ -336,14 +345,10 @@ export function shortcutFile(config, app) {
   return path.join(config.desktopDir, `AgentTrace - ${safeName(app.name)}.lnk`)
 }
 
-// The shortcut launches the CLI, which makes sure the daemon is up and then asks it to start the app,
-// so logs and status are still owned by the daemon.
-export async function createShortcut(ctx, id) {
-  const app = ctx.registry.get(id)
-  const file = shortcutFile(ctx.config, app)
+// Windows .lnk writer shared by app shortcuts and the AgentTrace launcher.
+// Every value travels through a single-quoted PowerShell literal, never through the command line.
+export async function writeShortcut(file, { args, icon, description }) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  const icon = app.type === 'portable_exe' ? path.resolve(ctx.registry.cageDir(id), app.launch.command) : process.execPath
-  const args = `"${CLI_PATH}" start "${app.id}" --root "${ctx.config.root}" --port ${ctx.config.port}`
   const script = [
     '$ws = New-Object -ComObject WScript.Shell',
     `$s = $ws.CreateShortcut('${psQuote(file)}')`,
@@ -351,11 +356,25 @@ export async function createShortcut(ctx, id) {
     `$s.Arguments = '${psQuote(args)}'`,
     `$s.WorkingDirectory = '${psQuote(DAEMON_DIR)}'`,
     `$s.IconLocation = '${psQuote(icon)}'`,
-    `$s.Description = '${psQuote(`由 AgentTrace 托管启动：${app.name}`)}'`,
+    `$s.Description = '${psQuote(description)}'`,
     '$s.Save()',
   ].join('\n')
-  await runPowerShell(script, { timeoutMs: 20000 })
+  try {
+    await runPowerShell(script, { timeoutMs: 20000 })
+  } catch (error) {
+    throw new AppError('SHORTCUT_WINDOWS_ONLY', `生成桌面快捷方式需要 Windows：${error.message}`, 501)
+  }
   if (!fs.existsSync(file)) throw new AppError('SHORTCUT_FAILED', '桌面快捷方式生成失败', 500)
+}
+
+// The shortcut launches the CLI, which makes sure the daemon is up and then asks it to start the app,
+// so logs and status are still owned by the daemon.
+export async function createShortcut(ctx, id) {
+  const app = ctx.registry.get(id)
+  const file = shortcutFile(ctx.config, app)
+  const icon = app.type === 'portable_exe' ? path.resolve(ctx.registry.cageDir(id), app.launch.command) : process.execPath
+  const args = `"${CLI_PATH}" start "${app.id}" --root "${ctx.config.root}" --port ${ctx.config.port}`
+  await writeShortcut(file, { args, icon, description: `由 AgentTrace 托管启动：${app.name}` })
   return { id, file, target: process.execPath, args }
 }
 

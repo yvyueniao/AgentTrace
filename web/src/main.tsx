@@ -12,7 +12,7 @@ import { pages } from './app/page-map'
 import { PageBoundary, WorkspaceFailure } from './app/router/errors'
 import { readConfig } from './app/config'
 import { createAccess, type Capability } from './domain/access'
-import { agentTrace, ApprovalBanner, DemoHint, ModeControl, modeBadge } from './app/bootstrap/agenttrace'
+import { agentTrace, ApprovalBanner, ModeControl, modeBadge } from './app/bootstrap/agenttrace'
 
 const config = readConfig({ name: import.meta.env.VITE_APP_NAME, role: import.meta.env.VITE_DEMO_ROLE })
 const can = createAccess(config.role)
@@ -70,7 +70,8 @@ function Workspace() {
   const trace = useSyncExternalStore(agentTrace.subscribe, agentTrace.getSnapshot)
   const view = {
     ...app,
-    badge: modeBadge(trace.mode),
+    // 首页把演示状态收进页头右侧的胶囊，其余页面仍在标题旁标注数据来源。
+    badge: pageId === pages.apps.path ? '' : modeBadge(trace.mode),
     pages: app.pages.map((page) =>
       page.path === pages.logs.path ? { ...page, badge: trace.approvals.length || undefined } : page,
     ),
@@ -83,7 +84,6 @@ function Workspace() {
     <Controls state={state}>
       <Shell app={view} state={state} page={page} headerExtra={<ModeControl />}>
         <ApprovalBanner />
-        <DemoHint />
         <PageBoundary key={page.path} name={page.title}>
           <Outlet context={{ ...context, state }} />
         </PageBoundary>

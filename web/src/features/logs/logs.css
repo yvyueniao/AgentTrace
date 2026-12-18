@@ -1,8 +1,4 @@
 :where([data-astra-page="/logs"]) {
-  .logsIntro {
-    color: var(--muted);
-    margin-bottom: var(--unit);
-  }
   .approvalsArea {
     display: grid;
     gap: var(--space-3);
@@ -72,13 +68,18 @@
   }
   .logTimeline {
     display: grid;
-    gap: var(--space-2);
   }
   .logEntry {
     padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    background: var(--card-bg);
+    border-top: 1px solid var(--line-subtle);
+    border-radius: var(--radius-control);
+    transition: background-color var(--motion-base) var(--ease-out);
+  }
+  .logEntry:first-child {
+    border-top: 0;
+  }
+  .logEntry:hover {
+    background: var(--paper-sunken);
   }
   .logEntry summary {
     display: flex;

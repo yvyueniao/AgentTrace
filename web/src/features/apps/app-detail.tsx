@@ -1,10 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Copy, ExternalLink, Link2, RefreshCw, Trash2, Unlink } from 'lucide-react'
-import { Button, Segmented, Status } from '../../components/primitives/ui'
+import { Copy, FolderOpen, Link2, Trash2, Unlink } from 'lucide-react'
+import { Segmented, Status } from '../../components/primitives/ui'
+import { RowError } from '../../components/overlays/hint'
 import { InlineError, useToast } from '../../components/overlays/feedback-controls'
+import { Pill } from '../../components/patterns/kit'
 import { copyText } from '../../lib/clipboard'
 import { failureText } from '../../services/agenttrace-api'
-import { aiPrompt, formatBytes, formatMemory, idleLabel, metricSamples, statusView, typeLabel } from './format'
+import { plainText, runResultText } from '../plain'
+import { dirOpener } from '../open-dir'
+import {
+  aiPrompt,
+  diskSegments,
+  formatBytes,
+  formatMemory,
+  idleLabel,
+  metricSamples,
+  statusView,
+  typeLabel,
+} from './format'
 import { TrendChart } from './trend-chart'
 import { UninstallWizard } from './uninstall-wizard'
 import type { Axis } from '../../components/charts/chart-model'
@@ -19,10 +32,9 @@ const DISK_SERIES = [
   { id: 'write', name: '写入速率', color: 3 },
 ]
 
-// 应用详情抽屉：档案与操作、三档隔离、磁盘三段、运行趋势、运行日志，最后是安全卸载向导。
+// 软件详情抽屉：名称与形态、状态与内存、占用明细、所在目录、快捷方式、运行记录，最后是安全卸载向导。
 export function AppDetail({
   appId,
-  cage,
   repository,
   writable,
   autoUninstall,
@@ -30,7 +42,6 @@ export function AppDetail({
   onChanged,
 }: {
   appId: string
-  cage: string
   repository: AgentTraceRepository
   writable: boolean
   autoUninstall: boolean
@@ -41,10 +52,13 @@ export function AppDetail({
   const [logs, setLogs] = useState<AppLogs | null>(null)
   const [phase, setPhase] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [rowError, setRowError] = useState<unknown>(null)
   const [span, setSpan] = useState<60 | 1440>(60)
   const [uninstallOpen, setUninstallOpen] = useState(autoUninstall)
   const [removed, setRemoved] = useState(false)
   const [toast, holder] = useToast()
+  const openDir = dirOpener(repository, (kind, text) => toast(kind, text))
 
   const load = useCallback(
     async (fresh: boolean, signal?: AbortSignal) => {
@@ -87,6 +101,8 @@ export function AppDetail({
   )
 
   async function act(action: 'start' | 'stop' | 'run' | 'shortcut' | 'unlink') {
+    setBusy(true)
+    setRowError(null)
     try {
       if (action === 'start') {
         await repository.startApp(appId)
@@ -97,18 +113,20 @@ export function AppDetail({
       } else if (action === 'run') {
         const result = await repository.runOnce(appId)
         toast(
-          result.exitCode === 0 ? 'success' : 'warning',
-          result.exitCode === 0 ? '运行完成，退出码 0' : `运行结束，退出码 ${result.exitCode ?? '未知'}`,
+          result.exitCode === 0 && !result.timedOut ? 'success' : 'warning',
+          runResultText(detail?.name ?? '软件', result),
         )
       } else if (action === 'shortcut') {
         await repository.createShortcut(appId)
-        toast('success', '已生成桌面快捷方式')
+        toast('success', '桌面快捷方式已生成')
       } else {
         const result = await repository.removeShortcut(appId)
-        toast('info', result.removed ? '已移除桌面快捷方式' : '桌面没有快捷方式')
+        toast('info', result.removed ? '桌面上的快捷方式已移除' : '桌面上本来就没有它的快捷方式')
       }
     } catch (error) {
-      toast('error', failureText(error))
+      setRowError(error)
+    } finally {
+      setBusy(false)
     }
     await load(true)
     onChanged()
@@ -117,65 +135,48 @@ export function AppDetail({
   async function copyPrompt() {
     if (!detail) return
     const copied = await copyText(aiPrompt({ id: detail.id, name: detail.name }))
-    toast(copied ? 'success' : 'error', copied ? '已复制排障指令' : '复制失败，请手动选中复制')
-  }
-
-  // 资源管理器只有本机守护进程能打开；演示模式只给一句提示，不造假。
-  async function openDir(target: string) {
-    if (repository.mode !== 'local' || !repository.openDirectory) {
-      toast('info', '演示模式：连接本机守护进程后可打开资源管理器')
-      return
-    }
-    try {
-      await repository.openDirectory(target)
-    } catch (error) {
-      toast('error', failureText(error))
-    }
+    toast(copied ? 'success' : 'error', copied ? '已复制 AI 排障指令' : '复制没有成功，请手动选中复制')
   }
 
   if (!detail) {
     return (
       <div className="appDetail">
         {holder}
-        {phase === 'failed' ? <InlineError>{message}</InlineError> : <p role="status">正在读取应用详情…</p>}
+        {phase === 'failed' ? <InlineError>{plainText(message)}</InlineError> : <p role="status">正在读取软件详情…</p>}
       </div>
     )
   }
   const view = statusView(detail)
   const total = Math.max(1, detail.disk.totalBytes)
-  const segments = [
-    { key: 'program', label: '程序与依赖', bytes: detail.disk.programBytes },
-    { key: 'data', label: '我的数据与产出', bytes: detail.disk.dataBytes },
-    { key: 'logs', label: '日志', bytes: detail.disk.logBytes },
-  ]
+  const segments = diskSegments(detail.disk)
   const diskLabel =
-    `磁盘总占用 ${formatBytes(detail.disk.totalBytes)}：` +
+    `占用空间 ${formatBytes(detail.disk.totalBytes)}：` +
     segments.map((s) => `${s.label} ${formatBytes(s.bytes)}`).join('，')
   const lines = logs?.lines ?? []
   const prominent =
     detail.status === 'error' || lines.length >= 200 || detail.disk.logBytes > 2 * MB || Boolean(logs?.rotatedExists)
   const primary =
     detail.type === 'script' && detail.status !== 'running' ? (
-      <Button type="primary" disabled={!writable} onClick={() => act('run')}>
+      <Pill kind="soft" disabled={!writable || busy} loading={busy} onClick={() => act('run')}>
         运行一次
-      </Button>
+      </Pill>
     ) : detail.status === 'running' ? (
-      <Button danger disabled={!writable} onClick={() => act('stop')}>
+      <Pill kind="danger" disabled={!writable || busy} loading={busy} onClick={() => act('stop')}>
         停止
-      </Button>
+      </Pill>
     ) : (
-      <Button type="primary" disabled={!writable} onClick={() => act('start')}>
+      <Pill kind="soft" disabled={!writable || busy} loading={busy} onClick={() => act('start')}>
         启动
-      </Button>
+      </Pill>
     )
 
   return (
     <div className="appDetail">
       {holder}
-      {phase === 'failed' && <InlineError>{message}</InlineError>}
+      {phase === 'failed' && <InlineError>{plainText(message)}</InlineError>}
       <section className="detailSection">
-        <h3>档案与操作</h3>
-        <p className="detailDesc">{detail.description || '暂无说明'}</p>
+        <h3>基本信息</h3>
+        {detail.description && <p className="detailDesc">{plainText(detail.description)}</p>}
         <div className="detailFacts">
           <div>
             <span>形态</span>
@@ -185,7 +186,7 @@ export function AppDetail({
             <span>运行状态</span>
             <strong>
               <Status tone={view.tone}>{view.label}</Status>
-              {detail.note ? ` ${detail.note}` : ''}
+              {detail.note ? ` ${plainText(detail.note)}` : ''}
             </strong>
           </div>
           <div>
@@ -199,21 +200,23 @@ export function AppDetail({
               {detail.idle && <Status tone="warning">久未使用</Status>}
             </strong>
           </div>
-          <div className="wide">
-            <span>笼子路径</span>
-            <strong className="mono">{cage}</strong>
-          </div>
+          {detail.version && (
+            <div>
+              <span>版本</span>
+              <strong>{detail.version}</strong>
+            </div>
+          )}
           {detail.errorReason && (
             <div className="wide">
-              <span>异常原因</span>
-              <strong className="reason">{detail.errorReason}</strong>
+              <span>出了什么问题</span>
+              <strong className="reason">{plainText(detail.errorReason)}</strong>
             </div>
           )}
           {detail.processes.length > 0 && (
             <div className="wide">
-              <span>相关进程</span>
+              <span>正在运行的相关程序</span>
               <strong>
-                {detail.processes.map((item) => `${item.name}（pid ${item.pid}，${item.memMB} MB）`).join('、')}
+                {detail.processes.map((item) => `${item.name}（运行编号 ${item.pid}，${item.memMB} MB）`).join('、')}
               </strong>
             </div>
           )}
@@ -222,29 +225,35 @@ export function AppDetail({
           {primary}
           {detail.url && (
             <a className="link" href={detail.url} target="_blank" rel="noreferrer">
-              打开链接
+              打开网页
             </a>
           )}
-          <Button icon={<Link2 size={15} />} disabled={!writable} onClick={() => act('shortcut')}>
+          <Pill kind="outline" icon={<Link2 size={13} />} disabled={!writable || busy} onClick={() => act('shortcut')}>
             生成快捷方式
-          </Button>
-          <Button icon={<Unlink size={15} />} disabled={!writable} onClick={() => act('unlink')}>
+          </Pill>
+          <Pill kind="ghost" icon={<Unlink size={13} />} disabled={!writable || busy} onClick={() => act('unlink')}>
             移除快捷方式
-          </Button>
-          <Button danger icon={<Trash2 size={15} />} disabled={!writable} onClick={() => setUninstallOpen(true)}>
+          </Pill>
+          <Pill
+            kind="danger"
+            icon={<Trash2 size={13} />}
+            disabled={!writable || busy}
+            onClick={() => setUninstallOpen(true)}
+          >
             安全卸载
-          </Button>
+          </Pill>
         </div>
+        {rowError !== null && <RowError error={rowError} />}
       </section>
 
       <section className="detailSection">
-        <h3>三档隔离</h3>
+        <h3>文件放在哪里</h3>
         <div className="cageRow">
-          <span>笼子目录</span>
+          <span>所在文件夹</span>
           <strong className="mono">{detail.cage}</strong>
-          <Button size="small" icon={<ExternalLink size={14} />} onClick={() => void openDir(detail.cage)}>
-            打开目录
-          </Button>
+          <Pill kind="outline" icon={<FolderOpen size={13} />} onClick={() => void openDir({ key: 'app', appId })}>
+            打开
+          </Pill>
         </div>
         <ul className="isolationList">
           <li>
@@ -274,16 +283,18 @@ export function AppDetail({
             ))}
             {detail.externalPaths.map((path) => (
               <li key={'external-' + path} className="mono outside">
-                笼子外 · {path}
+                管理范围之外 · {path}
               </li>
             ))}
           </ul>
         )}
-        {detail.envKeyNames.length > 0 && <p className="paths">.env 变量名：{detail.envKeyNames.join('、')}</p>}
+        {detail.envKeyNames.length > 0 && (
+          <p className="paths">用到的环境变量（只显示名称）：{detail.envKeyNames.join('、')}</p>
+        )}
       </section>
 
       <section className="detailSection">
-        <h3>磁盘占用</h3>
+        <h3>占用明细</h3>
         <div className="diskBar large" role="img" aria-label={diskLabel}>
           {segments.map(
             (segment) =>
@@ -302,7 +313,7 @@ export function AppDetail({
               <i className={segment.key} />
               <span>{segment.label}</span>
               <strong>{formatBytes(segment.bytes)}</strong>
-              <em>{((segment.bytes / total) * 100).toFixed(1)}%</em>
+              <em>{((segment.bytes / total) * 100).toFixed(0)}%</em>
             </li>
           ))}
         </ul>
@@ -310,7 +321,7 @@ export function AppDetail({
 
       <section className="detailSection">
         <div className="sectionHead">
-          <h3>运行趋势</h3>
+          <h3>最近的运行情况</h3>
           <Segmented
             value={span}
             onChange={(value) => setSpan(value as 60 | 1440)}
@@ -324,23 +335,23 @@ export function AppDetail({
           <TrendChart title="内存占用（MB）" axis={MEMORY_AXIS} series={MEMORY_SERIES} samples={memorySamples} />
           <TrendChart title="磁盘读写速率（MB/min）" axis={DISK_AXIS} series={DISK_SERIES} samples={diskSamples} />
         </div>
-        <p className="networkNote">对外连接 {detail.network.establishedExternal} · Windows 非管理员不提供单进程网速</p>
+        <p className="networkNote">对外连接 {detail.network.establishedExternal} 个</p>
       </section>
 
       <section className="detailSection">
         <div className="sectionHead">
           <h3>运行日志</h3>
           <div className="tools">
-            <Button icon={<RefreshCw size={15} />} onClick={() => load(false)}>
+            <Pill kind="outline" onClick={() => load(false)}>
               刷新
-            </Button>
-            <Button type={prominent ? 'primary' : 'default'} icon={<Copy size={15} />} onClick={copyPrompt}>
-              复制排障指令
-            </Button>
+            </Pill>
+            <Pill kind={prominent ? 'soft' : 'outline'} icon={<Copy size={13} />} onClick={copyPrompt}>
+              复制 AI 排障指令
+            </Pill>
           </div>
         </div>
         <pre className="logView" tabIndex={0} aria-label={detail.name + ' 的运行日志'}>
-          {lines.length ? lines.join('\n') : '暂无日志'}
+          {lines.length ? lines.join('\n') : '还没有日志'}
         </pre>
         {logs?.rotatedExists && <p className="paths">另有 {logs.archives.length} 个历史日志文件</p>}
       </section>
@@ -349,7 +360,7 @@ export function AppDetail({
         <UninstallWizard
           open
           app={detail}
-          cage={cage}
+          cage={detail.cage}
           repository={repository}
           onClose={() => {
             setUninstallOpen(false)

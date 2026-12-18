@@ -7,6 +7,8 @@ import { AppError } from './core/errors.mjs'
 import { registerInstallerRoutes } from './core/installer.mjs'
 import { isInside, readJson, writeJsonAtomic } from './core/fsx.mjs'
 import { ensureLayout, loadConfig, MANIFEST_FILE, SERVICE_NAME, SERVICE_VERSION } from './core/paths.mjs'
+import { fileManager } from './core/launch.mjs'
+import { CLI_PATH, serveSite, writeShortcut } from './core/lifecycle.mjs'
 import { LogManager, logFiles, tailFile } from './core/logs.mjs'
 import * as lifecycle from './core/lifecycle.mjs'
 import * as monitor from './core/monitor.mjs'
@@ -344,9 +346,35 @@ route('PUT', '/api/config', logged('config.update', async ({ body, actor }) => {
   return { config: configPayload(), migrated, previousAppsDir: previous.appsDir }
 }))
 
-// ---- Native folder picker and Explorer ----
-// Both routes are loopback only (the host check above already rejects anything that is not
-// 127.0.0.1/localhost) and open-dir is restricted to the directories AgentTrace manages.
+// ---- Native folder picker, file manager and desktop shortcuts ----
+// Both routes are loopback only (the host check below already rejects anything that is not
+// 127.0.0.1/localhost) and accept a key from a fixed whitelist, never a path string.
+const PICK_KEYS = new Set(['appsDir', 'desktopDir'])
+const OPEN_KEYS = new Set(['appsDir', 'desktopDir', 'root', 'backupsDir', 'skill'])
+const PICK_TITLES = { appsDir: '选择托管软件目录', desktopDir: '选择快捷方式目录' }
+const SKILL_DIR = path.join(path.dirname(DAEMON_DIR), 'skill')
+const WEB_DIST = path.join(path.dirname(DAEMON_DIR), 'web', 'dist')
+const LAUNCHER_FILE = 'AgentTrace.lnk'
+
+function bodyObject(body, message) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AppError('INVALID_DIR_KEY', message, 400)
+  return body
+}
+
+function directoryFor(body) {
+  const payload = bodyObject(body, '请说明要打开哪个目录')
+  if (payload.key === 'app') {
+    const id = nonEmptyString(payload.appId)
+    if (!id) throw new AppError('INVALID_DIR_KEY', '缺少软件编号', 400)
+    const app = ctx.registry.get(id)
+    return path.normalize(ctx.registry.cageDir(app.id))
+  }
+  if (typeof payload.key !== 'string' || !OPEN_KEYS.has(payload.key)) {
+    throw new AppError('INVALID_DIR_KEY', '只能打开设置里选过的目录', 400)
+  }
+  return path.normalize(payload.key === 'skill' ? SKILL_DIR : ctx.config[payload.key])
+}
+
 const PICK_SCRIPT = [
   'Add-Type -AssemblyName System.Windows.Forms',
   '$dialog = New-Object System.Windows.Forms.FolderBrowserDialog',
@@ -360,7 +388,8 @@ const PICK_SCRIPT = [
 let picking = false
 
 function pickDirectory({ initialDir, title }) {
-  if (picking) throw new AppError('PICK_BUSY', '已有文件夹选择框打开', 409)
+  if (picking) throw new AppError('PICK_BUSY', '文件夹选择框已经开着，先关掉它再试', 409)
+  if (process.platform !== 'win32') throw new AppError('PICK_WINDOWS_ONLY', '文件夹选择框只在 Windows 上可用', 501)
   picking = true
   return new Promise((resolve, reject) => {
     // The title and the start folder travel through the environment, never through the command line.
@@ -380,7 +409,7 @@ function pickDirectory({ initialDir, title }) {
     }
     const timer = setTimeout(() => {
       child.kill()
-      finish(reject, new AppError('PICK_TIMEOUT', '文件夹选择框超时未响应', 408))
+      finish(reject, new AppError('PICK_TIMEOUT', '文件夹选择框太久没有回应，已自动关闭', 408))
     }, 5 * 60 * 1000)
     timer.unref?.()
     child.stdout.setEncoding('utf8')
@@ -391,18 +420,23 @@ function pickDirectory({ initialDir, title }) {
     child.stderr.on('data', (chunk) => {
       err += chunk
     })
-    child.on('error', (error) => finish(reject, new AppError('PICK_FAILED', `无法启动文件夹选择框：${error.message}`, 500)))
+    child.on('error', () =>
+      finish(reject, new AppError('PICK_FAILED', '这台电脑打不开文件夹选择框，可以重启后再试', 500)),
+    )
     child.on('close', (code) => {
       const picked = out.trim()
       if (code !== 0) {
         finish(
           reject,
-          new AppError('PICK_FAILED', `文件夹选择框异常退出（${code}）${err.trim() ? `：${err.trim().slice(0, 200)}` : ''}`, 500),
+          new AppError('PICK_FAILED', '文件夹选择框没有正常打开，可以重启后再试', 500, {
+            exitCode: code,
+            stderr: err.trim().slice(0, 200),
+          }),
         )
         return
       }
       if (picked === '') {
-        finish(resolve, { cancelled: true })
+        finish(resolve, { ok: false, message: '已取消选择' })
         return
       }
       let real = path.normalize(picked)
@@ -411,47 +445,44 @@ function pickDirectory({ initialDir, title }) {
       } catch {
         /* 目录刚被改名时退回规范化路径 */
       }
-      finish(resolve, { cancelled: false, path: real })
+      finish(resolve, { ok: true, path: real })
     })
   })
 }
 
-function openableRoots() {
-  const current = ctx.config
-  const bases = [current.root, current.appsDir, current.backupsDir, current.desktopDir]
-  for (const app of ctx.registry.list()) bases.push(ctx.registry.cageDir(app.id))
-  return [...new Set(bases.map((item) => path.normalize(item)))]
-}
-
-function resolveOpenTarget(raw) {
-  const value = nonEmptyString(raw)
-  if (!value) throw new AppError('INVALID_PATH', '缺少要打开的目录路径', 400)
-  const target = path.isAbsolute(value) ? path.normalize(value) : path.resolve(ctx.config.root, value)
-  if (!openableRoots().some((base) => isInside(base, target))) {
-    throw new AppError('PATH_NOT_ALLOWED', '只能打开 AgentTrace 管理的目录（数据根目录、托管目录、备份目录、快捷方式目录与各应用笼子）', 403)
-  }
-  if (!fs.existsSync(target) || !fs.statSync(target).isDirectory()) {
-    throw new AppError('DIR_NOT_FOUND', '目录不存在或已被移动', 404)
-  }
-  return target
-}
-
 route('POST', '/api/fs/pick-dir', logged('fs.pick', async ({ body }) => {
-  const payload = body && typeof body === 'object' && !Array.isArray(body) ? body : {}
-  const field = (value, name) => {
-    if (value === undefined || value === null || value === '') return ''
-    if (typeof value !== 'string') throw new AppError('INVALID_PICK_REQUEST', `${name} 必须是字符串`, 400)
-    return value.trim()
+  const payload = bodyObject(body, '请说明要选择哪个目录')
+  if (typeof payload.key !== 'string' || !PICK_KEYS.has(payload.key)) {
+    throw new AppError('INVALID_PICK_REQUEST', '只能更换托管软件目录或快捷方式目录', 400)
   }
-  return pickDirectory({ initialDir: field(payload.initialDir, 'initialDir'), title: field(payload.title, 'title') || '选择目录' })
+  const current = path.normalize(ctx.config[payload.key])
+  return pickDirectory({ initialDir: current, title: PICK_TITLES[payload.key] })
 }))
 
 route('POST', '/api/fs/open-dir', logged('fs.open', async ({ body }) => {
-  const target = resolveOpenTarget(body?.path)
-  const child = spawn('explorer.exe', [target], { detached: true, stdio: 'ignore' })
-  child.on('error', () => {})
-  child.unref()
+  const target = directoryFor(body)
+  if (!fs.existsSync(target) || !fs.statSync(target).isDirectory()) {
+    throw new AppError('DIR_NOT_FOUND', '这个文件夹现在不存在，可能被移动或改名了', 404)
+  }
+  const result = await fileManager(target)
+  if (!result.ok) throw new AppError('OPEN_FAILED', result.message, 500)
   return { opened: true, path: target }
+}))
+
+route('GET', '/api/desktop/shortcut', () => ({
+  file: path.join(ctx.config.desktopDir, LAUNCHER_FILE),
+  exists: fs.existsSync(path.join(ctx.config.desktopDir, LAUNCHER_FILE)),
+}))
+
+// The launcher shortcut opens the management console: it starts the background service and then the home page.
+route('POST', '/api/desktop/shortcut', logged('desktop.shortcut.create', async () => {
+  const args = `"${CLI_PATH}" launch --root "${ctx.config.root}" --port ${ctx.config.port}`
+  await writeShortcut(path.join(ctx.config.desktopDir, LAUNCHER_FILE), {
+    args,
+    icon: process.execPath,
+    description: '打开 AgentTrace 管理界面',
+  })
+  return { file: path.join(ctx.config.desktopDir, LAUNCHER_FILE), args }
 }))
 
 // The installer slot is wired: the deterministic install engine owns /api/install/*.
@@ -495,6 +526,18 @@ route('GET', '/api/mcp/config', () => ({
   note: '把 config 里的 JSON 粘进 TRAE 的 MCP 配置即可；主服务未启动时工具会返回中文提示。',
 }))
 route('GET', '/api/events', ({ req, res }) => events.attach(req, res), { raw: true })
+
+// The built management console is served from the loopback daemon when web/dist exists.
+// It is registered last so that it never shadows an API route.
+if (fs.existsSync(path.join(WEB_DIST, 'index.html'))) {
+  route('ALL', '*', ({ req, res, url }) => {
+    if (url.pathname.startsWith('/api/')) {
+      send(res, 404, { ok: false, error: { code: 'NOT_FOUND', message: '接口不存在' } })
+      return
+    }
+    return serveSite(WEB_DIST, 'index.html', req, res)
+  }, { raw: true })
+}
 
 function isLoopbackHost(host) {
   if (!host) return false

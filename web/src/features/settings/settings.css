@@ -191,8 +191,8 @@
   .foldChoice p {
     margin-top: var(--space-1);
   }
-  .generalChoice .ant-select {
-    flex: 0 0 13em;
+  .generalChoice .atSelect {
+    flex: 0 0 auto;
   }
   .lines {
     height: var(--space-10);
@@ -325,9 +325,8 @@
       align-items: stretch;
       gap: var(--space-2);
     }
-    .generalChoice .ant-select {
-      flex: none;
-      width: 100%;
+    .generalChoice .atSelect {
+      max-width: 100%;
     }
     .skins,
     .accents {
@@ -368,11 +367,22 @@
   .businessCard {
     display: grid;
     gap: var(--space-4);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-control);
   }
   .businessCard h2 {
     display: flex;
     align-items: center;
     gap: var(--space-2);
+    font: var(--font-title-card);
+  }
+  .titleWithHint,
+  .legendWithHint,
+  .mcpStatus {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
   }
   .policyField {
     display: grid;
@@ -380,10 +390,9 @@
     border: none;
     min-width: 0;
   }
-  .policyField legend,
-  .dirField {
+  .policyField legend {
     font-weight: var(--title-card-weight);
-    color: var(--muted);
+    color: var(--ink-2);
   }
   .policyChoices {
     display: grid;
@@ -396,9 +405,9 @@
     gap: var(--space-2);
     align-content: start;
     padding: var(--space-4);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    background: var(--color-surface);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-control);
+    background: var(--paper);
     cursor: pointer;
   }
   .policyChoices label:hover {
@@ -469,52 +478,36 @@
     font: var(--font-text-meta);
   }
   .ruleList {
-    color: var(--muted);
+    color: var(--ink-3);
     font: var(--font-text-meta);
     overflow-wrap: anywhere;
   }
-  .dirRow {
+  .dirList {
+    display: grid;
+  }
+  .dirRow .atRowPath {
+    max-width: 100%;
+  }
+  .dirConfirm {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     flex-wrap: wrap;
-  }
-  .dirRow .ant-input {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-  .dirList {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: var(--space-2);
-  }
-  .dirList li {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
     padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-  }
-  .dirList span {
-    flex: none;
-    color: var(--muted);
+    border-radius: var(--radius-control);
+    background: var(--tone-warning-soft);
+    color: var(--status-warning);
     font: var(--font-text-meta);
   }
-  .dirList strong {
-    flex: 1 1 auto;
-    min-width: 0;
-    font: var(--font-text-control);
-    overflow-wrap: anywhere;
+  .mcpStatus {
+    margin-left: auto;
   }
   .mcpJson {
     margin: 0;
     padding: var(--space-3);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    background: var(--soft);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-control);
+    background: var(--paper-sunken);
     overflow: auto;
     font-family: ui-monospace, Consolas, monospace;
     font-size: var(--text-meta-size);
@@ -522,24 +515,9 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  .mcpActions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    flex-wrap: wrap;
-  }
-  .migrateBody {
-    display: grid;
-    gap: var(--space-2);
-  }
   @container (width < 900px) {
     .policyChoices {
       grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  @container (width < 560px) {
-    .dirList li {
-      flex-wrap: wrap;
     }
   }
 }

@@ -1,49 +1,191 @@
 :where([data-astra-page="/apps"]) {
   .appGrid {
     display: grid;
-    gap: var(--unit);
+    gap: var(--space-4);
     grid-template-columns: minmax(0, 1fr);
+  }
+  .appCard,
+  .appGrid .ant-skeleton {
+    min-width: 0;
+    padding: var(--space-4);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-card);
+    background: var(--card-bg);
+    box-shadow: var(--shadow-control);
   }
   .appCard {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    min-width: 0;
-    padding: var(--unit);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    background: var(--card-bg);
+    cursor: pointer;
+    transition:
+      box-shadow var(--motion-base) var(--ease-out),
+      border-color var(--motion-base) var(--ease-out),
+      translate var(--motion-base) var(--ease-out);
+  }
+  .appCard:hover {
+    translate: 0 calc(var(--space-1) * -1);
+    border-color: var(--line-strong);
+    box-shadow: var(--shadow-hover);
   }
   .appHead {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    flex-wrap: wrap;
+    min-width: 0;
   }
   .appName {
-    font: var(--font-title-card);
-    color: var(--color-text);
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     text-align: left;
+    font: var(--font-text-control);
+    color: var(--ink-1);
   }
   .appName:hover {
     color: var(--link);
   }
   .typeTag {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--space-6);
+    flex: none;
     padding: 0 var(--space-2);
     border-radius: var(--radius-pill);
-    background: var(--soft);
-    color: var(--muted);
+    background: var(--paper-sunken);
+    color: var(--ink-3);
+    font: var(--text-meta-weight) var(--text-tiny) / var(--space-6) var(--font-family);
+  }
+  .appState {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+    white-space: nowrap;
+  }
+  .stateDot {
+    flex: none;
+    width: var(--dot);
+    height: var(--dot);
+    border-radius: var(--radius-pill);
+    background: var(--status-neutral);
+  }
+  .stateDot[data-tone='success'] {
+    background: var(--status-success);
+  }
+  .stateDot[data-tone='info'] {
+    background: var(--status-info);
+  }
+  .stateDot[data-tone='error'] {
+    background: var(--status-error);
+  }
+  .stateText {
+    color: var(--ink-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .stateMeta {
+    flex: none;
+  }
+  .stateMeta + .stateMeta::before,
+  .stateMeta + .idleTag::before {
+    content: '·';
+    margin-inline-end: var(--space-2);
+  }
+  .idleTag {
+    flex: none;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--tone-warning-soft);
+    color: var(--status-warning);
+    font: var(--text-meta-weight) var(--text-tiny) / var(--space-6) var(--font-family);
+  }
+  .appMetric {
+    display: flex;
+    margin-top: auto;
+  }
+  .appMetric .atAnchor {
+    flex: 1;
+    min-width: 0;
+  }
+  .appMetric .atHover {
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+  .metricText {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-1);
+    white-space: nowrap;
+  }
+  .metricText strong {
+    font: var(--font-title-card);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-1);
+  }
+  .metricText span {
+    color: var(--ink-3);
     font: var(--font-text-meta);
   }
-  .appHead .status {
-    margin-left: auto;
+  .diskBar {
+    display: flex;
+    flex: 0 1 7.5rem;
+    height: var(--bar-thin);
+    border-radius: var(--radius-pill);
+    background: var(--paper-sunken);
+    overflow: hidden;
   }
-  .reason {
-    color: var(--status-error);
-    font: var(--font-text-meta);
+  .diskBar.large {
+    flex: none;
+    height: var(--space-2);
+  }
+  .diskBar i {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+  }
+  /* 三段占用用同一色相的透明差表达，不引入第二种颜色。 */
+  .diskBar .program {
+    opacity: 0.55;
+  }
+  .diskBar .data {
+    opacity: 0.32;
+  }
+  .diskBar .logs {
+    opacity: 0.16;
+  }
+  .appActions,
+  .detailActions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .appDetail {
+    container-type: inline-size;
+    display: grid;
+    gap: var(--unit);
+  }
+  .detailSection {
+    display: grid;
+    gap: var(--space-3);
+    padding-bottom: var(--unit);
+    border-bottom: 1px solid var(--line-subtle);
+  }
+  .detailSection:last-of-type {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+  .detailSection h3 {
+    font: var(--text-control-weight) var(--text-body-size) / var(--text-body-line) var(--font-family);
+    color: var(--ink-1);
+  }
+  .detailDesc {
+    color: var(--ink-2);
   }
   .facts,
   .detailFacts {
@@ -59,7 +201,7 @@
   }
   .facts span,
   .detailFacts span {
-    color: var(--muted);
+    color: var(--ink-3);
     font: var(--font-text-meta);
   }
   .facts strong,
@@ -70,68 +212,18 @@
     flex-wrap: wrap;
     font: var(--font-text-control);
     font-variant-numeric: tabular-nums;
+    color: var(--ink-1);
     overflow-wrap: anywhere;
   }
-  .diskBar {
-    display: flex;
-    height: var(--space-2);
-    border-radius: var(--radius-pill);
-    background: var(--soft);
-    overflow: hidden;
+  .reason {
+    color: var(--status-error);
+    font: var(--font-text-meta);
   }
-  .diskBar.large {
-    height: var(--space-3);
-  }
-  .diskBar i {
-    display: block;
-    height: 100%;
-  }
-  .diskBar .program,
-  .diskList .program {
-    background: var(--tile-blue);
-  }
-  .diskBar .data,
-  .diskList .data {
-    background: var(--tile-teal);
-  }
-  .diskBar .logs,
-  .diskList .logs {
-    background: var(--tile-orange);
-  }
-  .diskNote,
   .paths,
   .networkNote,
   .trendNote {
-    color: var(--muted);
+    color: var(--ink-3);
     font: var(--font-text-meta);
-  }
-  .appActions,
-  .detailActions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    flex-wrap: wrap;
-  }
-  .appActions {
-    margin-top: auto;
-  }
-  .appDetail {
-    container-type: inline-size;
-    display: grid;
-    gap: var(--unit);
-  }
-  .detailSection {
-    display: grid;
-    gap: var(--space-3);
-    padding-bottom: var(--unit);
-    border-bottom: 1px solid var(--line);
-  }
-  .detailSection:last-of-type {
-    border-bottom: 0;
-    padding-bottom: 0;
-  }
-  .detailSection h3 {
-    font: var(--font-title-card);
   }
   .detailFacts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -154,15 +246,14 @@
   .diskList,
   .wizardSteps {
     display: grid;
-    gap: var(--space-3);
   }
   .isolationList li,
   .wizardSteps li {
     display: grid;
     gap: var(--space-1);
     padding: var(--space-3);
-    border-radius: var(--radius-md);
-    background: var(--soft);
+    border-radius: var(--radius-control);
+    background: var(--paper-sunken);
   }
   .isolationList li {
     display: flex;
@@ -170,32 +261,37 @@
     justify-content: space-between;
     gap: var(--space-3);
     padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--line-subtle);
+  }
+  .isolationList li:last-child {
+    border-bottom: 0;
   }
   .isolationList strong,
   .wizardSteps strong {
     font: var(--font-text-control);
-    color: var(--color-text);
+    color: var(--ink-1);
   }
   .wizardSteps p,
   .isolationList span {
-    color: var(--muted);
+    color: var(--ink-2);
   }
   .cageRow {
     display: flex;
     align-items: center;
     gap: var(--space-3);
     padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-md);
-    background: var(--soft);
+    border-radius: var(--radius-control);
+    background: var(--paper-sunken);
   }
   .cageRow span {
     flex: none;
-    color: var(--muted);
+    color: var(--ink-3);
     font: var(--font-text-meta);
   }
   .cageRow strong {
     flex: 1 1 auto;
     min-width: 0;
+    font-weight: var(--text-body-weight);
     overflow-wrap: anywhere;
   }
   .pathChips {
@@ -209,14 +305,17 @@
     min-height: var(--space-6);
     padding: 0 var(--space-2);
     border-radius: var(--radius-pill);
-    background: var(--soft);
-    color: var(--muted);
+    background: var(--paper-sunken);
+    color: var(--ink-2);
     font-size: var(--text-meta-size);
     overflow-wrap: anywhere;
   }
   .pathChips li.outside {
-    border: 1px dashed var(--line);
+    border: 1px dashed var(--line-strong);
     background: transparent;
+  }
+  .diskList {
+    gap: var(--space-2);
   }
   .diskList li {
     display: grid;
@@ -228,15 +327,26 @@
     width: var(--space-3);
     height: var(--space-3);
     border-radius: var(--radius-sm);
+    background: var(--accent);
+  }
+  .diskList i.program {
+    opacity: 0.55;
+  }
+  .diskList i.data {
+    opacity: 0.32;
+  }
+  .diskList i.logs {
+    opacity: 0.16;
   }
   .diskList strong {
     font: var(--font-text-control);
     font-variant-numeric: tabular-nums;
+    color: var(--ink-1);
   }
   .diskList em {
     font: var(--font-text-meta);
     font-style: normal;
-    color: var(--muted);
+    color: var(--ink-3);
     font-variant-numeric: tabular-nums;
   }
   .trendGrid {
@@ -258,7 +368,7 @@
     align-items: center;
     gap: var(--space-4);
     flex-wrap: wrap;
-    color: var(--muted);
+    color: var(--ink-2);
     font: var(--font-text-meta);
   }
   .trendLegend span {
@@ -274,14 +384,14 @@
     background: currentColor;
   }
   .trendLegend strong {
-    color: var(--color-text);
+    color: var(--ink-1);
   }
   .logView {
     margin: 0;
     padding: var(--space-3);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    background: var(--soft);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-control);
+    background: var(--paper-sunken);
     max-height: 50dvh;
     overflow: auto;
     font-family: ui-monospace, Consolas, monospace;
@@ -294,15 +404,18 @@
     display: grid;
     gap: var(--unit);
   }
+  .wizardSteps {
+    gap: var(--space-2);
+  }
   .wizardSteps.done li {
-    background: color-mix(in srgb, var(--status-success-bg) 55%, var(--color-surface));
+    background: var(--tone-success-soft);
   }
   .externalPaths {
     display: grid;
     gap: var(--space-2);
     padding: var(--space-3);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-control);
   }
   .externalPaths legend {
     padding-inline: var(--space-2);

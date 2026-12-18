@@ -16,7 +16,7 @@ function ReceiptView({ receipt }: { receipt: UninstallReceipt }) {
         <strong>停掉进程</strong>
         <p>
           {stop?.stoppedPids?.length
-            ? `已停止 ${stop.stoppedPids.length} 个进程（pid ${stop.stoppedPids.join('、')}），剩余 ${stop.remaining?.length ?? 0} 个`
+            ? `已停止 ${stop.stoppedPids.length} 个进程（运行编号 ${stop.stoppedPids.join('、')}），还剩 ${stop.remaining?.length ?? 0} 个`
             : '没有进程需要停止'}
         </p>
       </li>
@@ -25,20 +25,20 @@ function ReceiptView({ receipt }: { receipt: UninstallReceipt }) {
         <p>
           {backup?.skipped
             ? '已跳过备份'
-            : `已备份到 ${backup?.target ?? 'backups/'}（${formatBytes(backup?.totalBytes ?? 0)}）`}
-          {backup?.failures?.length ? `，${backup.failures.length} 项失败请核对` : ''}
+            : `已备份到 ${backup?.target ?? '备份目录'}（${formatBytes(backup?.totalBytes ?? 0)}）`}
+          {backup?.failures?.length ? `，有 ${backup.failures.length} 项没有备份成功，请核对` : ''}
         </p>
       </li>
       <li>
         <strong>移入回收站</strong>
         <p>
-          {recycle?.recycled ? '笼子已移入回收站，可还原' : '移入回收站失败，请手动处理'}
-          {shortcut?.removed ? '；快捷方式已移除' : '；无快捷方式'}
+          {recycle?.recycled ? '软件文件夹已移入回收站，需要时可以还原' : '没能移入回收站，请手动处理'}
+          {shortcut?.removed ? '；快捷方式已移除' : '；桌面上没有它的快捷方式'}
         </p>
       </li>
       {receipt.externalPaths.length > 0 && (
         <li>
-          <strong>笼子外路径</strong>
+          <strong>管理范围之外的路径</strong>
           <p>
             {receipt.externalPaths
               .map(
@@ -121,24 +121,24 @@ export function UninstallWizard({
                 <strong>停掉进程</strong>
                 <p>
                   {app.processes.length
-                    ? `${app.processes.map((item) => `${item.name}（pid ${item.pid}）`).join('、')} 会被停止`
+                    ? `${app.processes.map((item) => `${item.name}（运行编号 ${item.pid}）`).join('、')} 会被停止`
                     : '没有进程在运行'}
                 </p>
               </li>
               <li>
                 <strong>备份数据</strong>
                 <Checkbox checked={keepData} onChange={(event) => setKeepData(event.target.checked)}>
-                  先备份我的数据与产出到 backups/
+                  先把我的数据与产出备份到备份目录
                 </Checkbox>
               </li>
               <li>
                 <strong>移入回收站</strong>
-                <p>{cage} 移入回收站，可还原；快捷方式一并移除</p>
+                <p>软件文件夹 {cage} 会移入回收站，需要时可以还原；桌面快捷方式一并移除</p>
               </li>
             </ol>
             {app.externalPaths.length > 0 && (
               <fieldset className="externalPaths">
-                <legend>笼子外路径（默认不动）</legend>
+                <legend>管理范围之外的路径（默认不动）</legend>
                 {app.externalPaths.map((path) => {
                   const info = app.disk.externalPaths.find((item) => item.path === path)
                   return (

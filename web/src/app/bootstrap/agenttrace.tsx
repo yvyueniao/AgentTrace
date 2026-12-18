@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
-import { Info, ShieldAlert, X } from 'lucide-react'
+import { ShieldAlert, X } from 'lucide-react'
 import { Button, Status } from '../../components/primitives/ui'
 import { createLocalRepository, probeLocal } from '../../services/agenttrace-local'
 import { createDemoRepository } from '../../mocks/agenttrace-demo'
@@ -124,7 +124,7 @@ function createStore(): AgentTraceStore {
       initializing ??= (async () => {
         const connected = await connect('local', '')
         if (!connected) {
-          await connect('demo', '未检测到本机守护进程（127.0.0.1:4399），已自动进入公网演示模式，数据均为虚构示例')
+          await connect('demo', '没有检测到本机的 AgentTrace 后台服务，已进入公网演示模式，数据均为虚拟沙盒示例')
         }
       })()
       return initializing
@@ -132,7 +132,7 @@ function createStore(): AgentTraceStore {
     async select(mode) {
       const connected = await connect(mode, mode === 'demo' ? '已手动切换到公网演示模式，数据均为虚构示例' : '')
       if (!connected) {
-        await connect('demo', '本机守护进程未响应（127.0.0.1:4399），仍为公网演示模式')
+        await connect('demo', '本机的 AgentTrace 后台服务没有回应，仍为公网演示模式')
       }
       return connected
     },
@@ -177,8 +177,8 @@ export function useTrace(store: AgentTraceStore = agentTrace) {
 
 export function modeBadge(mode: ConnectionMode) {
   if (mode === 'local') return '本机真实模式'
-  if (mode === 'demo') return '公网演示模式'
-  return '正在连接本机守护进程…'
+  if (mode === 'demo') return '公网演示 · 虚拟沙盒数据'
+  return '正在连接本机后台服务…'
 }
 
 export function ModeControl() {
@@ -191,7 +191,7 @@ export function ModeControl() {
     setMessage('')
     try {
       const connected = await agentTrace.select(target)
-      setMessage(connected ? '' : '本机守护进程未响应，仍为演示模式')
+      setMessage(connected ? '' : '本机后台服务没有回应，仍为演示模式')
     } finally {
       setBusy(false)
     }
@@ -226,37 +226,6 @@ export function ApprovalBanner() {
       </Link>
       <Button type="text" size="small" aria-label="关闭审批提示" onClick={agentTrace.dismissNotice}>
         <X size={15} />
-      </Button>
-    </div>
-  )
-}
-
-// 公网演示提示栏：让评委不装后端也能体验完整亮点。
-export function DemoHint() {
-  const { mode, repository } = useTrace()
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState('')
-  if (mode !== 'demo' || !repository?.simulateEscalation) return null
-  async function simulate() {
-    setBusy(true)
-    setFailed('')
-    try {
-      await agentTrace.simulate()
-    } catch (error) {
-      setFailed(error instanceof Error ? error.message : '模拟失败')
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <div className="demoHint" role="status">
-      <Info size={16} aria-hidden />
-      <span>
-        公网演示模式 · 虚构示例数据
-        {failed && <em role="alert">{failed}</em>}
-      </span>
-      <Button size="small" loading={busy} onClick={simulate}>
-        模拟越界审批
       </Button>
     </div>
   )
