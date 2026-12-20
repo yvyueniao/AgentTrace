@@ -260,7 +260,7 @@
     min-height: var(--space-6);
     padding: 0 var(--space-3);
     border-radius: var(--radius-pill);
-    font: var(--text-control-weight) var(--text-meta-size) / 1 var(--font-family);
+    font: var(--font-badge);
     color: var(--state-idle);
     background: var(--state-idle-soft);
   }

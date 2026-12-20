@@ -50,10 +50,7 @@ function read(pages: StartPages): Preferences {
       density: densities.includes(saved.density) ? saved.density : initial.density,
       strength: clampPercent(saved.strength, initial.strength),
       cardStrength: clampPercent(saved.cardStrength, initial.cardStrength),
-      skin:
-        saved.skin === 'custom'
-          ? 'custom'
-          : (tokens.skins.find((s) => s.id === saved.skin)?.id ?? initial.skin),
+      skin: saved.skin === 'custom' ? 'custom' : (tokens.skins.find((s) => s.id === saved.skin)?.id ?? initial.skin),
       accent: tokens.accents.find((s) => s.id === saved.accent)?.id ?? initial.accent,
       folded: saved.folded === true,
       reduceMotion: saved.reduceMotion === true,

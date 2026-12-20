@@ -3,6 +3,37 @@ import postcss from 'postcss'
 
 const root = new URL('./src/', import.meta.url)
 const problems = []
+const definedVars = new Set([
+  '--accent',
+  '--skin',
+  '--skin-tone',
+  '--strength',
+  '--sidebar-weight',
+  '--header-weight',
+  '--card-weight',
+  '--wallpaper-card-opacity',
+])
+const navTs = readFileSync(new URL('theme/navigation.generated.ts', root), 'utf8')
+const navColorsBlock = navTs.match(/"colors":\s*\{([\s\S]*?)\n\s*\}/)
+if (navColorsBlock) {
+  for (const m of navColorsBlock[1].matchAll(/"([a-zA-Z0-9_.]+)"\s*:/g)) {
+    definedVars.add('--' + m[1].replaceAll('.', '-'))
+  }
+}
+for (const file of readdirSync(root, { recursive: true })) {
+  const path = file.replaceAll('\\', '/')
+  if (path.endsWith('.css')) {
+    const sheet = postcss.parse(readFileSync(new URL(path, root), 'utf8'), { from: path })
+    sheet.walkDecls((decl) => {
+      if (decl.prop.startsWith('--')) definedVars.add(decl.prop)
+    })
+  } else if (path.endsWith('.ts') || path.endsWith('.tsx')) {
+    const txt = readFileSync(new URL(path, root), 'utf8')
+    for (const m of txt.matchAll(/['"`](--[a-zA-Z0-9_-]+)['"`]/g)) {
+      definedVars.add(m[1])
+    }
+  }
+}
 const pages = new Map([
   ['features/apps/apps.css', '/apps'],
   ['features/checkup/checkup.css', '/checkup'],
@@ -58,6 +89,9 @@ for (const file of readdirSync(root, { recursive: true })) {
       )
     )
       report(decl, 'Use theme variables for ' + decl.prop)
+    for (const m of decl.value.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)/g)) {
+      if (!definedVars.has(m[1])) report(decl, 'Undefined CSS variable ' + m[1])
+    }
     if (!decl.important) return
     const rule = decl.parent
     if (rule.selector?.includes('data-reduce-motion') || rule.parent.params === '(prefers-reduced-motion: reduce)')

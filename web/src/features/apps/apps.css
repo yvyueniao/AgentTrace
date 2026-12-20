@@ -203,7 +203,7 @@
     padding: 0 var(--space-2);
     border-radius: var(--radius-pill);
     border: 1px solid transparent;
-    font: var(--text-control-weight) var(--text-meta-size) / 1 var(--font-family);
+    font: var(--font-badge);
     color: var(--status-neutral);
     background: var(--tone-neutral-soft);
     white-space: nowrap;

@@ -6,7 +6,8 @@ export const REAL_SKILL_MD =
     ? __AGENTTRACE_SKILL_MD__
     : '（当前测试环境未注入 SKILL.md，完整原文位于仓库 skill/agenttrace-install/SKILL.md）'
 
-export const DEMO_AI_PROMPT = '帮我把这个本地论文批量改名小脚本装进 AgentTrace，方便以后一键启动，卸载时别删我的论文数据。'
+export const DEMO_AI_PROMPT =
+  '帮我把这个本地论文批量改名小脚本装进 AgentTrace，方便以后一键启动，卸载时别删我的论文数据。'
 
 export const DEMO_RECON_STEPS = [
   {
@@ -69,8 +70,20 @@ export const DEMO_MCP_PAYLOAD = {
 }
 
 export const INSTALL_PIPELINE_STAGES = [
-  { step: '1 · scaffold', title: '准备标准笼子（5 个子目录）', desc: '仅在用户点击确认后创建 app / env / data / outputs / logs。' },
+  {
+    step: '1 · scaffold',
+    title: '准备标准笼子（5 个子目录）',
+    desc: '仅在用户点击确认后创建 app / env / data / outputs / logs。',
+  },
   { step: '2 · installDeps', title: '笼内安装依赖', desc: '在隔离目录运行 npm / pip 安装依赖，失败立即自动回滚。' },
-  { step: '3 · finalize', title: '真机验收与写入台账', desc: '试跑验收并写入 agenttrace.app.json 说明书与桌面快捷方式。' },
-  { step: '403 · 人机边界', title: 'MCP 越权硬拦截', desc: '确认安装、修改草稿、上传图标、打开文件夹选择器一律拒绝 AI 代劳（403）。' },
+  {
+    step: '3 · finalize',
+    title: '真机验收与写入台账',
+    desc: '试跑验收并写入 agenttrace.app.json 说明书与桌面快捷方式。',
+  },
+  {
+    step: '403 · 人机边界',
+    title: 'MCP 越权硬拦截',
+    desc: '确认安装、修改草稿、上传图标、打开文件夹选择器一律拒绝 AI 代劳（403）。',
+  },
 ] as const

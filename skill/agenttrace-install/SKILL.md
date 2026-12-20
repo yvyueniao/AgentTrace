@@ -29,7 +29,7 @@ description: 把用户本地的轻量小工具（web 服务 / 静态网页 / 脚
    - `via: 'env'` 时给出 `wiring.envKey`（如 `PAPER_DATA_DIR`）；
    - `via: 'arg'` 时给出 `wiring.arg`（字符串或字符串数组，值必须含 `${DATA}`，例如 `--data-dir ${DATA}`）；
    - 软件把数据写死在 `./data`、不读环境变量或参数时，必须如实写 `supported: false, via: 'none'`，并在 `evidence` 里写清依据（例如「软件把数据写死在 ./data，未读取环境变量或参数」），不要为了好看硬说支持。
-4. **预填信息**：准备 `plan.id`（小写字母、数字与 `. _ -`）、`plan.name`、`plan.description`、`icon`（14 个内置图标之一 + 底座 `blue / teal / orange / purple`，可空）、是否需要桌面快捷方式 `shortcut`、要登记的环境变量键名 `envKeyNames`、可调参数 `params`、数据/输出/外部路径清单。
+4. **预填信息**：准备 `plan.id`（小写字母、数字与 `. _ -`）、`plan.name`、`plan.description`、`icon`（28 个内置图标之一 + 8 套底座 `blue / teal / orange / purple / emerald / rose / indigo / slate`，可空）、是否需要桌面快捷方式 `shortcut`、要登记的环境变量键名 `envKeyNames`、可调参数 `params`、数据/输出/外部路径清单。
 
 ### ② 提草稿
 

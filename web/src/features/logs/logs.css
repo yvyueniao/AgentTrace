@@ -34,7 +34,7 @@
     border-radius: var(--radius-pill);
     background: var(--ai-tone-soft);
     color: var(--ai-tone);
-    font: var(--text-control-weight) var(--text-meta-size) / 1 var(--font-family);
+    font: var(--font-badge);
   }
   .viewSegItem {
     display: inline-flex;
@@ -128,7 +128,7 @@
     background: var(--ai-tone-soft);
     border: 1px solid var(--ai-tone-line);
     color: var(--ai-tone);
-    font: var(--text-control-weight) var(--text-meta-size) / 1 var(--font-family);
+    font: var(--font-badge);
   }
   .approvalSource {
     display: flex;
@@ -154,7 +154,7 @@
     border-radius: var(--radius-pill);
     background: var(--tone-warning-soft);
     color: var(--status-warning);
-    font: var(--text-control-weight) var(--text-meta-size) / 1 var(--font-family);
+    font: var(--font-badge);
     font-variant-numeric: tabular-nums;
   }
   .approvalFacts {
@@ -239,7 +239,7 @@
     min-height: var(--space-6);
     padding: 0 var(--space-2);
     border-radius: var(--radius-pill);
-    font: var(--text-control-weight) var(--text-meta-size) / 1 var(--font-family);
+    font: var(--font-badge);
     background: color-mix(in srgb, var(--paper-sunken) 80%, var(--card-bg));
     color: var(--ink-2);
     white-space: nowrap;

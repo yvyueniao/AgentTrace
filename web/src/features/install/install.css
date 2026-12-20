@@ -9,7 +9,7 @@
     display: grid;
     gap: var(--space-4);
     padding: var(--space-6);
-    border: 1px solid var(--card-border);
+    border: 1px solid var(--card-ring);
     border-radius: var(--radius-card);
     background: var(--card-bg);
     box-shadow: var(--shadow-card);
@@ -64,7 +64,7 @@
     color: var(--ink-3);
     font: var(--font-text-meta);
     cursor: pointer;
-    transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+    transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
   }
   .installStepBtn:disabled {
     opacity: 0.55;
@@ -105,19 +105,19 @@
   }
   .installSecurityHero[data-tone='success'] {
     border-color: color-mix(in srgb, var(--status-success) 30%, transparent);
-    background: linear-gradient(135deg, var(--tone-success-soft), var(--paper));
+    background: linear-gradient(135deg, var(--tone-success-soft), color-mix(in srgb, var(--paper) 68%, var(--card-bg)));
   }
   .installSecurityHero[data-tone='warning'] {
     border-color: color-mix(in srgb, var(--status-warning) 35%, transparent);
-    background: linear-gradient(135deg, var(--tone-warning-soft), var(--paper));
+    background: linear-gradient(135deg, var(--tone-warning-soft), color-mix(in srgb, var(--paper) 68%, var(--card-bg)));
   }
   .installSecurityHero[data-tone='error'] {
     border-color: color-mix(in srgb, var(--status-error) 35%, transparent);
-    background: linear-gradient(135deg, var(--tone-error-soft), var(--paper));
+    background: linear-gradient(135deg, var(--tone-danger-soft), color-mix(in srgb, var(--paper) 68%, var(--card-bg)));
   }
   .installSecurityHero[data-tone='info'] {
     border-color: var(--accent-line);
-    background: linear-gradient(135deg, var(--accent-soft), var(--paper));
+    background: linear-gradient(135deg, var(--accent-soft), color-mix(in srgb, var(--paper) 68%, var(--card-bg)));
   }
   .installSecurityHero[data-tone='info'] .installHeroIcon {
     color: var(--accent);
@@ -137,11 +137,11 @@
     padding: var(--space-3) var(--space-4);
     border-radius: var(--radius-card);
     border: 1px solid var(--line-subtle);
-    background: var(--paper);
+    background: color-mix(in srgb, var(--paper) 68%, var(--card-bg));
   }
   .installBubble[data-role='ai'] {
     border-color: var(--ai-tone-line);
-    background: color-mix(in srgb, var(--ai-tone-soft) 65%, var(--paper));
+    background: color-mix(in srgb, var(--ai-tone-soft) 65%, color-mix(in srgb, var(--paper) 68%, var(--card-bg)));
   }
   .installBubbleAvatar {
     display: inline-grid;
@@ -181,7 +181,7 @@
     padding: var(--space-3);
     border-radius: var(--radius-control);
     border: 1px solid var(--line-subtle);
-    background: var(--paper);
+    background: color-mix(in srgb, var(--paper) 68%, var(--card-bg));
   }
   .installReconIdx {
     display: inline-grid;
@@ -213,12 +213,12 @@
     display: inline-grid;
     place-items: center;
     flex-shrink: 0;
-    width: var(--tile-medium);
-    height: var(--tile-medium);
+    width: var(--tile-lg);
+    height: var(--tile-lg);
     border-radius: var(--radius-control);
     background: var(--paper);
     color: var(--ink-1);
-    box-shadow: var(--shadow-soft);
+    box-shadow: var(--shadow-control);
   }
   .installSecurityHero[data-tone='success'] .installHeroIcon {
     color: var(--status-success);
@@ -283,16 +283,16 @@
   .installCheckCard {
     border: 1px solid var(--line-subtle);
     border-radius: var(--radius-control);
-    background: var(--paper);
-    transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+    background: color-mix(in srgb, var(--paper) 68%, var(--card-bg));
+    transition: border-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
   }
   .installCheckCard[data-tone='warning'] {
     border-color: color-mix(in srgb, var(--status-warning) 35%, transparent);
-    background: color-mix(in srgb, var(--tone-warning-soft) 55%, var(--paper));
+    background: color-mix(in srgb, var(--tone-warning-soft) 55%, color-mix(in srgb, var(--paper) 68%, var(--card-bg)));
   }
   .installCheckCard[data-tone='error'] {
     border-color: color-mix(in srgb, var(--status-error) 35%, transparent);
-    background: color-mix(in srgb, var(--tone-error-soft) 55%, var(--paper));
+    background: color-mix(in srgb, var(--tone-danger-soft) 55%, color-mix(in srgb, var(--paper) 68%, var(--card-bg)));
   }
   .installCheckHead {
     display: flex;
@@ -304,8 +304,8 @@
     display: inline-grid;
     place-items: center;
     flex-shrink: 0;
-    width: var(--tile-medium);
-    height: var(--tile-medium);
+    width: var(--tile);
+    height: var(--tile);
     border-radius: var(--radius-control);
     background: var(--paper-sunken);
     color: var(--ink-2);
@@ -382,7 +382,7 @@
     gap: var(--space-3);
     padding: var(--space-4);
     border-radius: var(--radius-card);
-    border: 1px solid var(--card-border);
+    border: 1px solid var(--card-ring);
     background: var(--float-bg);
     box-shadow: var(--shadow-popover);
   }
@@ -429,7 +429,7 @@
     gap: var(--space-1);
     padding: var(--space-3);
     border-radius: var(--radius-control);
-    background: var(--paper);
+    background: color-mix(in srgb, var(--paper) 68%, var(--card-bg));
     border: 1px solid var(--line-subtle);
     font: var(--font-text-meta);
     color: var(--ink-2);
@@ -454,7 +454,11 @@
     padding: var(--space-4);
     border-radius: var(--radius-card);
     border: 1px solid var(--line-subtle);
-    background: linear-gradient(135deg, color-mix(in srgb, var(--accent-soft) 55%, var(--paper)), var(--paper));
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--accent-soft) 55%, color-mix(in srgb, var(--paper) 68%, var(--card-bg))),
+      color-mix(in srgb, var(--paper) 68%, var(--card-bg))
+    );
   }
   .installIconPickerWrap {
     position: relative;
@@ -471,7 +475,7 @@
     background: transparent;
     cursor: pointer;
     border-radius: var(--radius-card);
-    transition: transform var(--duration-fast) var(--ease-standard);
+    transition: transform var(--motion-fast) var(--ease-out);
   }
   .installIconTrigger:hover {
     transform: scale(1.04);
@@ -488,7 +492,7 @@
     background: var(--accent);
     border: 2px solid var(--paper);
     color: var(--color-onAccent);
-    box-shadow: var(--shadow-soft);
+    box-shadow: var(--shadow-control);
   }
   .installIconHint {
     color: var(--accent);
@@ -503,7 +507,7 @@
     max-width: calc(100vw - var(--space-8));
     padding: var(--space-3);
     border-radius: var(--radius-card);
-    border: 1px solid var(--card-border);
+    border: 1px solid var(--card-ring);
     background: var(--float-bg);
     box-shadow: var(--shadow-popover);
     display: grid;
@@ -534,7 +538,7 @@
   .installPopoverTabs button[data-active='true'] {
     background: var(--paper);
     color: var(--ink-1);
-    box-shadow: var(--shadow-soft);
+    box-shadow: var(--shadow-control);
   }
   .installPopoverBody {
     display: grid;
@@ -551,7 +555,7 @@
     height: var(--tile-small);
     border-radius: var(--radius-pill);
     border: 2px solid var(--paper);
-    box-shadow: var(--shadow-soft);
+    box-shadow: var(--shadow-control);
     cursor: pointer;
   }
   .installBaseDot[data-base='blue'] {
@@ -635,7 +639,7 @@
     border-radius: var(--radius-control);
     background: var(--paper);
     color: var(--ink-1);
-    transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+    transition: border-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
   }
   .installEditableTitle {
     font: var(--font-title-card);
@@ -679,7 +683,7 @@
     padding: var(--space-3);
     border: 1px solid var(--line-subtle);
     border-radius: var(--radius-control);
-    background: var(--paper);
+    background: color-mix(in srgb, var(--paper) 68%, var(--card-bg));
   }
   .installLocationCard[data-readonly='true'],
   .installLocationCard[data-muted='true'] {
@@ -783,7 +787,7 @@
     padding: var(--space-3);
     border: 1px solid var(--line-subtle);
     border-radius: var(--radius-control);
-    background: var(--paper);
+    background: color-mix(in srgb, var(--paper) 68%, var(--card-bg));
   }
   .installDepsTitle {
     display: flex;
@@ -935,7 +939,7 @@
   }
   .installNotice[data-tone='error'] {
     border-color: color-mix(in srgb, var(--status-error) 35%, transparent);
-    background: var(--tone-error-soft);
+    background: var(--tone-danger-soft);
   }
   .installNotice p,
   .installNotice ul {

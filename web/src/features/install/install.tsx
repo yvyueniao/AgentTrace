@@ -621,7 +621,9 @@ export function InstallPage() {
               </div>
               <div className="installHeroText">
                 <strong>
-                  {theaterStage === 'prompt' ? '第 1 幕 · 一句话告诉 AI 要装什么' : '第 2 幕 · AI 按装机技能侦察并提交草稿'}
+                  {theaterStage === 'prompt'
+                    ? '第 1 幕 · 一句话告诉 AI 要装什么'
+                    : '第 2 幕 · AI 按装机技能侦察并提交草稿'}
                 </strong>
                 <span className="installNote">
                   演示剧本 · 对应本机真实 MCP 协议与 SKILL.md（不可自由输入，点按钮逐步观看）

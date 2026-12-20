@@ -335,9 +335,7 @@ export function AppsPage() {
   const [message, setMessage] = useState('')
   const [filter, setFilter] = useState<AppsFilter>('all')
   const [sort, setSort] = useState<'disk' | null>(null)
-  const [view, setView] = useState<'cards' | 'office'>(() =>
-    params.get('view') === 'office' ? 'office' : 'cards',
-  )
+  const [view, setView] = useState<'cards' | 'office'>(() => (params.get('view') === 'office' ? 'office' : 'cards'))
   const [officeError, setOfficeError] = useState('')
   const [busyId, setBusyId] = useState('')
   const [toast, holder] = useToast()

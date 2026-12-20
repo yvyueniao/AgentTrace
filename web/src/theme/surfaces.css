@@ -180,6 +180,7 @@
   --text-tiny: 0.6875rem;
   --text-micro: 0.625rem;
   --leading-reading: calc(var(--text-meta-line) / var(--text-meta-size));
+  --font-badge: var(--text-control-weight) var(--text-meta-size) / 1 var(--font-family);
   --motion-fast: 130ms;
   --motion-base: 180ms;
   --motion-slow: 240ms;

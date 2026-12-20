@@ -215,7 +215,11 @@ export function SettingsPage() {
                   />
                   {(p.skin === 'custom' || customWallpaper || wallpaperError) && (
                     <div className="wallpaperBar">
-                      <Button size="small" icon={<ImagePlus size={14} />} onClick={() => wallpaperInput.current?.click()}>
+                      <Button
+                        size="small"
+                        icon={<ImagePlus size={14} />}
+                        onClick={() => wallpaperInput.current?.click()}
+                      >
                         {customWallpaper ? '更换壁纸' : '选择图片'}
                       </Button>
                       {customWallpaper && (
@@ -231,7 +235,8 @@ export function SettingsPage() {
                         </Button>
                       )}
                       <span className="wallpaperNote">
-                        {wallpaperError || '仅保存在本机浏览器，已自动开启磨砂护栏保证文字清晰（PNG/JPG/WebP，5 MB 内）'}
+                        {wallpaperError ||
+                          '仅保存在本机浏览器，已自动开启磨砂护栏保证文字清晰（PNG/JPG/WebP，5 MB 内）'}
                       </span>
                     </div>
                   )}

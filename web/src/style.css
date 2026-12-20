@@ -48,9 +48,23 @@
     --header-bg: color-mix(in srgb, var(--color-surface) 80%, transparent);
     --card-bg: color-mix(in srgb, var(--color-surface) var(--wallpaper-card-opacity, 86%), transparent);
   }
-  &:root[data-wallpaper='true'] .ant-card,
-  &:root[data-wallpaper='true'] aside,
-  &:root[data-wallpaper='true'] header {
+  &:root[data-wallpaper='true'] :is(
+    .ant-card,
+    aside,
+    header,
+    .installWizard,
+    .heroMetric,
+    .issueCard,
+    .metricCard,
+    .approvalClearBar,
+    .approvalCard,
+    .logsFilterCard,
+    .timelineCard,
+    .logsTableCard,
+    .logsPagerCard,
+    .businessCard,
+    .dirCard
+  ) {
     backdrop-filter: blur(14px);
   }
   &:root {
@@ -67,11 +81,31 @@
     --link: color-mix(in srgb, var(--accent) 84%, var(--color-text));
   }
   @media (prefers-contrast: more), (forced-colors: active) {
-    &:root {
+    &:root,
+    &:root[data-wallpaper='true'] {
       --sidebar-bg: var(--color-surface);
       --header-bg: var(--color-surface);
       --card-bg: var(--color-surface);
       --float-bg: var(--color-surface-elevated);
+    }
+    &:root[data-wallpaper='true'] :is(
+      .ant-card,
+      aside,
+      header,
+      .installWizard,
+      .heroMetric,
+      .issueCard,
+      .metricCard,
+      .approvalClearBar,
+      .approvalCard,
+      .logsFilterCard,
+      .timelineCard,
+      .logsTableCard,
+      .logsPagerCard,
+      .businessCard,
+      .dirCard
+    ) {
+      backdrop-filter: none;
     }
     body:before,
     .liveCanvas:before {

@@ -17,7 +17,7 @@
   }
   .modes label {
     padding: var(--space-2) var(--space-4);
-    color: var(--muted);
+    color: var(--ink-2);
     min-height: var(--control);
     justify-content: center;
   }
@@ -37,7 +37,7 @@
     min-width: 0;
   }
   .fields > * + * {
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--line-subtle);
     padding-top: var(--space-4);
   }
   .settingGroup {
@@ -55,7 +55,7 @@
     font: var(--font-title-card);
   }
   .groupHeading .ant-btn {
-    color: var(--muted);
+    color: var(--ink-2);
     padding-inline: var(--space-2);
   }
   .groupHeading .ant-btn:hover {
@@ -69,7 +69,7 @@
   .strength,
   .foldChoice label {
     font-weight: var(--title-card-weight);
-    color: var(--muted);
+    color: var(--ink-2);
   }
   .options legend {
     margin-bottom: var(--space-2);
@@ -124,8 +124,8 @@
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
   .choices label {
-    border-radius: var(--radius-md);
-    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--line-subtle);
     background: var(--color-surface);
     padding: var(--space-2);
     font: var(--font-text-control);
@@ -150,10 +150,10 @@
     justify-content: flex-end;
     align-items: flex-start;
     padding: var(--space-2);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-icon);
     width: 100%;
     height: var(--space-12);
-    border: 1px solid var(--line);
+    border: 1px solid var(--line-subtle);
   }
   .swatch svg {
     border-radius: 50%;
@@ -188,7 +188,7 @@
     justify-content: center;
   }
   .modes {
-    background: var(--soft);
+    background: var(--paper-sunken);
     padding: var(--space-1);
     gap: var(--space-1);
     width: fit-content;
@@ -202,11 +202,11 @@
   .modes label:has(:checked) {
     background: var(--color-surface);
     color: var(--link);
-    box-shadow: var(--shadow);
+    box-shadow: var(--shadow-control);
     font-weight: var(--title-card-weight);
   }
   .options footer {
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--line-subtle);
     padding-top: var(--space-4);
   }
   .foldChoice {
@@ -228,7 +228,7 @@
   }
   .lines i {
     height: var(--space-1);
-    background: var(--line);
+    background: var(--line-subtle);
     border-radius: var(--radius-pill);
   }
   .lines i:first-child {
@@ -239,10 +239,10 @@
     position: sticky;
     top: var(--unit);
     margin: 0;
-    border: 1px solid var(--line);
-    background: var(--soft);
+    border: 1px solid var(--line-subtle);
+    background: var(--paper-sunken);
     padding: var(--space-4);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-card);
     container-type: inline-size;
   }
   .livePreview figcaption {
@@ -256,22 +256,22 @@
     isolation: isolate;
     position: relative;
     display: flex;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-control);
     background: var(--color-canvas);
     overflow: hidden;
     font: var(--font-text-meta);
-    color: var(--muted);
+    color: var(--ink-2);
   }
   .miniSidebar {
     background: var(--sidebar-bg);
-    border-right: 1px solid var(--line);
+    border-right: 1px solid var(--line-subtle);
     padding: var(--space-3) var(--space-2);
   }
   .miniSidebar > * {
     padding: var(--space-1) var(--space-2);
     gap: var(--space-2);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-icon);
     white-space: nowrap;
   }
   .miniSidebar strong {
@@ -295,8 +295,8 @@
   }
   .miniHeader,
   .miniCard {
-    border-radius: var(--radius-sm);
-    box-shadow: var(--shadow);
+    border-radius: var(--radius-icon);
+    box-shadow: var(--shadow-control);
     padding: var(--space-2) var(--space-2);
   }
   .miniHeader {
@@ -322,12 +322,12 @@
     padding: calc(var(--gap) - var(--space-1)) 0;
   }
   .miniCard div + div {
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--line-subtle);
   }
   .miniCard i,
   .miniCard b {
     display: block;
-    background: var(--line);
+    background: var(--line-subtle);
     width: 42%;
     height: 5px;
     border-radius: var(--radius-pill);
@@ -513,7 +513,7 @@
     border-radius: var(--radius-pill);
     background: var(--accent-soft);
     color: var(--link);
-    font: var(--text-control-weight) var(--text-meta-size) / 1 var(--font-family);
+    font: var(--font-badge);
   }
   .policyDesc {
     color: var(--ink-2);
