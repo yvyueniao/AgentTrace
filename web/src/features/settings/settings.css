@@ -90,7 +90,35 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .skins {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .swatchCustom {
+    align-items: center;
+    justify-content: center;
+    background: var(--paper-sunken);
+    border-style: dashed;
+  }
+  .swatchUploadIcon {
+    background: transparent;
+    color: var(--ink-3);
+    padding: 0;
+  }
+  .hiddenFileInput {
+    display: none;
+  }
+  .wallpaperBar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    margin-top: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-control);
+    background: var(--paper-sunken);
+  }
+  .wallpaperNote {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
   }
   .accents {
     grid-template-columns: repeat(6, minmax(0, 1fr));

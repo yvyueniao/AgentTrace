@@ -435,14 +435,17 @@
   .detailMetricBox {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
-    padding: var(--space-3);
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
     border-radius: var(--radius-control);
-    background: var(--paper-sunken);
-    border: 1px solid var(--line-subtle);
+    background: color-mix(in srgb, var(--paper-sunken) 65%, var(--float-bg));
+    border: 1px solid var(--card-ring);
     min-width: 0;
   }
-  .detailMetricBox span {
+  .detailMetricLabel {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
     color: var(--ink-3);
     font: var(--font-text-meta);
   }
@@ -452,8 +455,41 @@
     gap: var(--space-2);
     flex-wrap: wrap;
     color: var(--ink-1);
-    font: var(--font-text-control);
+    font: var(--font-title-card);
     font-variant-numeric: tabular-nums;
+  }
+  .detailHero {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border-radius: var(--radius-card);
+    border: 1px solid var(--card-ring);
+    background: color-mix(in srgb, var(--paper-sunken) 40%, var(--float-bg));
+  }
+  .detailHero[data-type='web_service'] {
+    background: linear-gradient(135deg, var(--type-web-soft), var(--float-bg) 72%);
+  }
+  .detailHero[data-type='static_web'] {
+    background: linear-gradient(135deg, var(--type-static-soft), var(--float-bg) 72%);
+  }
+  .detailHero[data-type='script'] {
+    background: linear-gradient(135deg, var(--type-script-soft), var(--float-bg) 72%);
+  }
+  .detailHero[data-type='portable_exe'] {
+    background: linear-gradient(135deg, var(--type-portable-soft), var(--float-bg) 72%);
+  }
+  .detailSubFolders summary {
+    cursor: pointer;
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+    padding: var(--space-1) 0;
+  }
+  .detailSubFolders summary:hover {
+    color: var(--link);
+  }
+  .detailSubFolders .isolationList {
+    margin-top: var(--space-2);
   }
   .detailLogs {
     border: 1px solid var(--line-subtle);

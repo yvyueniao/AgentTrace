@@ -12,6 +12,7 @@ import { presets, radii, spaces, type as typography } from './measures.generated
 import './measures.generated.css'
 import { preferenceKey } from '../app/preference-key'
 import { defaultPageSize, resolvePageSize } from '../components/patterns/list-query'
+import { clearWallpaper, loadWallpaper, saveWallpaper } from './wallpaper'
 
 dayjs.locale('zh-cn')
 
@@ -49,7 +50,10 @@ function read(pages: StartPages): Preferences {
       density: densities.includes(saved.density) ? saved.density : initial.density,
       strength: clampPercent(saved.strength, initial.strength),
       cardStrength: clampPercent(saved.cardStrength, initial.cardStrength),
-      skin: tokens.skins.find((s) => s.id === saved.skin)?.id ?? initial.skin,
+      skin:
+        saved.skin === 'custom'
+          ? 'custom'
+          : (tokens.skins.find((s) => s.id === saved.skin)?.id ?? initial.skin),
       accent: tokens.accents.find((s) => s.id === saved.accent)?.id ?? initial.accent,
       folded: saved.folded === true,
       reduceMotion: saved.reduceMotion === true,
@@ -141,7 +145,17 @@ function useRootScale() {
 
 export function usePreferences(startPages: StartPages = [], pageId?: string) {
   const [value, set] = useState(() => read(startPages))
+  const [customWallpaper, setCustomWallpaper] = useState<string | null>(null)
   const [failed, fail] = useState(false)
+  useEffect(() => {
+    let alive = true
+    void loadWallpaper().then((url) => {
+      if (alive && url) setCustomWallpaper(url)
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
   const { startPath, lastFailed } = useStartup(startPages, value.startup, pageId)
   const system = useMedia('(prefers-color-scheme: dark)')
   const touch = useMedia('(pointer: coarse)')
@@ -175,20 +189,26 @@ export function usePreferences(startPages: StartPages = [], pageId?: string) {
     for (const [name, pair] of Object.entries(tokens.colors))
       root.style.setProperty('--' + name.replaceAll('.', '-'), pair[index])
     // Use opaque surfaces so the perceived tint stays even across scrolling content.
-    const [a, b] = tokens.skins.find((s) => s.id === value.skin)!.colors[index]
-    const tint = value.skin === 'default' ? 0 : Math.sqrt(value.strength / 100)
+    const isCustomWallpaper = value.skin === 'custom' && customWallpaper !== null
+    const skinEntry = tokens.skins.find((s) => s.id === value.skin) ?? tokens.skins.find((s) => s.id === initial.skin)!
+    const [a, b] = skinEntry.colors[index]
+    const tint = value.skin === 'default' || isCustomWallpaper ? 0 : Math.sqrt(value.strength / 100)
     const cardRatio = value.skin === 'default' ? 0 : value.cardStrength / 100
+    if (isCustomWallpaper) root.dataset.wallpaper = 'true'
+    else delete root.dataset.wallpaper
+    const safeUrl = isCustomWallpaper ? customWallpaper.replace(/["\\]/g, '\\$&') : ''
     const vars = {
       'skin-tone': 'color-mix(in srgb, ' + a + ' 70%, ' + b + ')',
       'sidebar-weight': tint * (dark ? 74 : 46) + '%',
       'header-weight': tint * (dark ? 60 : 36) + '%',
       'card-weight': cardRatio * (dark ? 56 : 40) + '%',
+      'wallpaper-card-opacity': isCustomWallpaper ? Math.round(76 + (value.cardStrength / 100) * 20) + '%' : '100%',
       accent,
-      skin: background(value.skin, index),
-      strength: String(value.strength / 100),
+      skin: isCustomWallpaper ? `center / cover no-repeat url("${safeUrl}")` : background(skinEntry.id, index),
+      strength: String(isCustomWallpaper ? 0.14 + (value.strength / 100) * 0.68 : value.strength / 100),
     }
     for (const [name, v] of Object.entries(vars)) root.style.setProperty('--' + name, v)
-  }, [value, dark, density, index, accent, reducedMotion, reducedTransparency])
+  }, [value, customWallpaper, dark, density, index, accent, reducedMotion, reducedTransparency])
   useEffect(() => {
     try {
       localStorage.setItem(key, JSON.stringify(value))
@@ -199,6 +219,7 @@ export function usePreferences(startPages: StartPages = [], pageId?: string) {
   }, [value])
   return {
     value,
+    customWallpaper,
     index,
     startPages,
     startPath,
@@ -206,6 +227,16 @@ export function usePreferences(startPages: StartPages = [], pageId?: string) {
     systemMotion,
     systemTransparency,
     change: (patch: Partial<Preferences>) => set((old) => ({ ...old, ...patch })),
+    async setWallpaper(file: File) {
+      const dataUrl = await saveWallpaper(file)
+      setCustomWallpaper(dataUrl)
+      set((old) => ({ ...old, skin: 'custom' }))
+    },
+    async removeWallpaper() {
+      await clearWallpaper()
+      setCustomWallpaper(null)
+      set((old) => (old.skin === 'custom' ? { ...old, skin: initial.skin } : old))
+    },
     themeConfig: {
       algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
       token: {

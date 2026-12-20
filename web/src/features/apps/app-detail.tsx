@@ -3,9 +3,12 @@ import {
   AlertTriangle,
   ChevronDown,
   CircleAlert,
+  Clock,
   Copy,
+  Cpu,
   ExternalLink,
   FolderOpen,
+  HardDrive,
   Link2,
   Play,
   Square,
@@ -178,7 +181,7 @@ export function AppDetail({
       </Pill>
     ) : detail.status === 'running' ? (
       <Pill
-        kind="danger-outline"
+        kind="danger"
         icon={<Square size={12} />}
         disabled={!writable || busy}
         loading={busy}
@@ -204,7 +207,7 @@ export function AppDetail({
       {phase === 'failed' && <InlineError>{plainText(message)}</InlineError>}
 
       <section className="detailSection">
-        <div className="detailHero">
+        <div className="detailHero" data-type={detail.type}>
           <TypeIcon
             type={detail.type}
             name={detail.name}
@@ -282,15 +285,24 @@ export function AppDetail({
 
         <div className="detailMetrics">
           <div className="detailMetricBox">
-            <span>内存占用</span>
+            <span className="detailMetricLabel">
+              <Cpu size={13} aria-hidden="true" />
+              内存占用
+            </span>
             <strong>{formatMemory(detail.memMB)}</strong>
           </div>
           <div className="detailMetricBox">
-            <span>磁盘总占用</span>
+            <span className="detailMetricLabel">
+              <HardDrive size={13} aria-hidden="true" />
+              磁盘总占用
+            </span>
             <strong>{formatBytes(detail.disk.totalBytes)}</strong>
           </div>
           <div className="detailMetricBox">
-            <span>上次使用</span>
+            <span className="detailMetricLabel">
+              <Clock size={13} aria-hidden="true" />
+              上次使用
+            </span>
             <strong>
               {idleLabel(detail.daysIdle, detail.lastUsedAt)}
               {detail.idle && <Status tone="warning">久未使用</Status>}
@@ -310,6 +322,42 @@ export function AppDetail({
       </section>
 
       <section className="detailSection">
+        <h3>占用明细</h3>
+        <div className="diskBar large" role="img" aria-label={diskLabel}>
+          {segments.map(
+            (segment) =>
+              segment.bytes > 0 && (
+                <i
+                  key={segment.key}
+                  className={segment.key}
+                  style={{ width: ((segment.bytes / total) * 100).toFixed(1) + '%' }}
+                />
+              ),
+          )}
+        </div>
+        <ul className="diskList">
+          {segments.map((segment) => (
+            <li key={segment.key}>
+              <i className={segment.key} />
+              <span>{segment.label}</span>
+              <strong>{formatBytes(segment.bytes)}</strong>
+              <em>{((segment.bytes / total) * 100).toFixed(0)}%</em>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <ParamsPanel
+        appId={appId}
+        type={detail.type}
+        repository={repository}
+        writable={writable}
+        running={detail.status === 'running'}
+        onSaved={() => void load(true)}
+        onChanged={onChanged}
+      />
+
+      <section className="detailSection">
         <h3>文件放在哪里</h3>
         <div className="detailFileCard">
           <div className="cageRow">
@@ -327,29 +375,32 @@ export function AppDetail({
               </strong>
             </div>
           )}
-          <ul className="isolationList">
-            <li>
-              <span className="fileLabel">
-                <i className="fileDot" data-seg="program" aria-hidden="true" />
-                <strong>程序与依赖</strong>
-              </span>
-              <span className="mono">app/ · env/</span>
-            </li>
-            <li>
-              <span className="fileLabel">
-                <i className="fileDot" data-seg="data" aria-hidden="true" />
-                <strong>我的数据与产出</strong>
-              </span>
-              <span className="mono">data/ · outputs/</span>
-            </li>
-            <li>
-              <span className="fileLabel">
-                <i className="fileDot" data-seg="logs" aria-hidden="true" />
-                <strong>日志</strong>
-              </span>
-              <span className="mono">logs/</span>
-            </li>
-          </ul>
+          <details className="detailSubFolders">
+            <summary>查看内部目录结构（程序 / 数据 / 日志）</summary>
+            <ul className="isolationList">
+              <li>
+                <span className="fileLabel">
+                  <i className="fileDot" data-seg="program" aria-hidden="true" />
+                  <strong>程序与依赖</strong>
+                </span>
+                <span className="mono">app/ · env/</span>
+              </li>
+              <li>
+                <span className="fileLabel">
+                  <i className="fileDot" data-seg="data" aria-hidden="true" />
+                  <strong>我的数据与产出</strong>
+                </span>
+                <span className="mono">data/ · outputs/</span>
+              </li>
+              <li>
+                <span className="fileLabel">
+                  <i className="fileDot" data-seg="logs" aria-hidden="true" />
+                  <strong>日志</strong>
+                </span>
+                <span className="mono">logs/</span>
+              </li>
+            </ul>
+          </details>
           {(detail.dataPaths.length > 0 ||
             detail.outputPaths.length > 0 ||
             detail.externalPaths.length > 0 ||
@@ -400,42 +451,6 @@ export function AppDetail({
           )}
         </div>
       </section>
-
-      <section className="detailSection">
-        <h3>占用明细</h3>
-        <div className="diskBar large" role="img" aria-label={diskLabel}>
-          {segments.map(
-            (segment) =>
-              segment.bytes > 0 && (
-                <i
-                  key={segment.key}
-                  className={segment.key}
-                  style={{ width: ((segment.bytes / total) * 100).toFixed(1) + '%' }}
-                />
-              ),
-          )}
-        </div>
-        <ul className="diskList">
-          {segments.map((segment) => (
-            <li key={segment.key}>
-              <i className={segment.key} />
-              <span>{segment.label}</span>
-              <strong>{formatBytes(segment.bytes)}</strong>
-              <em>{((segment.bytes / total) * 100).toFixed(0)}%</em>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <ParamsPanel
-        appId={appId}
-        type={detail.type}
-        repository={repository}
-        writable={writable}
-        running={detail.status === 'running'}
-        onSaved={() => void load(true)}
-        onChanged={onChanged}
-      />
 
       <section className="detailSection">
         <div className="sectionHead">

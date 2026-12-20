@@ -461,11 +461,22 @@
     color: var(--ink-2);
     font: var(--font-text-control);
   }
+  .logsTableCard .dtScroll th .dtResize:before {
+    opacity: 0;
+    transition: opacity var(--motion-fast) var(--ease-out);
+  }
+  .logsTableCard .dtScroll th:hover .dtResize:before,
+  .logsTableCard .dtScroll th .dtResize[data-active='true']:before {
+    opacity: 1;
+  }
   .logsTableCard .dtScroll td {
-    padding: var(--space-4);
+    padding: var(--space-3) var(--space-4);
     font: var(--font-text-body);
-    border-bottom: 1px solid color-mix(in srgb, var(--line-subtle) 70%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--line-subtle) 65%, transparent);
     vertical-align: middle;
+  }
+  .logsTableCard .dtScroll tbody tr:hover td {
+    background: color-mix(in srgb, var(--accent-soft) 38%, var(--card-bg));
   }
   .logsTableCard .dtScroll tbody tr:last-child td {
     border-bottom: 0;
@@ -478,13 +489,35 @@
   .logTableActionBtn {
     display: inline-flex;
     align-items: center;
+    gap: var(--space-2);
     max-width: 100%;
     padding: 0;
     text-align: left;
   }
+  .logTableActionIcon {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: var(--tile-small);
+    height: var(--tile-small);
+    border-radius: var(--radius-icon);
+    background: var(--paper-sunken);
+    color: var(--ink-2);
+  }
+  .logTableActionText {
+    display: grid;
+    min-width: 0;
+  }
   .logTableActionTitle {
     color: var(--ink-1);
-    font: var(--text-control-weight) var(--text-reading-size) / var(--text-reading-line) var(--font-family);
+    font: var(--text-control-weight) var(--text-body-size) / var(--text-body-line) var(--font-family);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .logTableActionSub {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

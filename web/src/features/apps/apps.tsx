@@ -286,11 +286,13 @@ function AppCard({
 // 公网演示模式专属的 60 秒体验导览：默认展开，右侧 × 收起；本机真实模式完全不渲染。
 function DemoGuideBar({
   idleApp,
+  onInstallTheater,
   onCheckup,
   onEscalation,
   onUninstall,
 }: {
   idleApp: AppSummary | null
+  onInstallTheater: () => void
   onCheckup: () => void
   onEscalation: () => void
   onUninstall: () => void
@@ -301,14 +303,17 @@ function DemoGuideBar({
     <div className="demoGuide" role="region" aria-label="60 秒体验导览">
       <span className="demoGuideTag">公网演示版 · 虚拟科研示例</span>
       <div className="demoGuideSteps">
+        <Pill kind="ghost" onClick={onInstallTheater}>
+          ① 体验 AI 装机剧场
+        </Pill>
         <Pill kind="ghost" onClick={onCheckup}>
-          ① 看体检异常
+          ② 看体检异常
         </Pill>
         <Pill kind="ghost" onClick={onEscalation}>
-          ② 模拟 AI 越界审批
+          ③ 模拟 AI 越界审批
         </Pill>
         <Pill kind="ghost" disabled={!idleApp} onClick={onUninstall}>
-          ③ 体验保数据卸载
+          ④ 体验保数据卸载
         </Pill>
       </div>
       <button type="button" className="demoGuideClose" aria-label="收起导览" onClick={() => setOpen(false)}>
@@ -330,7 +335,9 @@ export function AppsPage() {
   const [message, setMessage] = useState('')
   const [filter, setFilter] = useState<AppsFilter>('all')
   const [sort, setSort] = useState<'disk' | null>(null)
-  const [view, setView] = useState<'cards' | 'office'>('cards')
+  const [view, setView] = useState<'cards' | 'office'>(() =>
+    params.get('view') === 'office' ? 'office' : 'cards',
+  )
   const [officeError, setOfficeError] = useState('')
   const [busyId, setBusyId] = useState('')
   const [toast, holder] = useToast()
@@ -501,6 +508,7 @@ export function AppsPage() {
       {demo && (
         <DemoGuideBar
           idleApp={idleApp}
+          onInstallTheater={() => navigate('/install/demo-sample')}
           onCheckup={() => navigate('/checkup')}
           onEscalation={() => void guideEscalation()}
           onUninstall={() => idleApp && open(idleApp.id, true)}

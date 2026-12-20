@@ -29,6 +29,14 @@
     align-items: center;
     gap: var(--space-2);
     flex-wrap: wrap;
+    width: 100%;
+  }
+  .installHeaderTools {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-left: auto;
+    flex-wrap: wrap;
   }
   .installTag {
     display: inline-flex;
@@ -106,6 +114,100 @@
   .installSecurityHero[data-tone='error'] {
     border-color: color-mix(in srgb, var(--status-error) 35%, transparent);
     background: linear-gradient(135deg, var(--tone-error-soft), var(--paper));
+  }
+  .installSecurityHero[data-tone='info'] {
+    border-color: var(--accent-line);
+    background: linear-gradient(135deg, var(--accent-soft), var(--paper));
+  }
+  .installSecurityHero[data-tone='info'] .installHeroIcon {
+    color: var(--accent);
+  }
+  .installTheaterChat,
+  .installReconList {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .installBubble {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-card);
+    border: 1px solid var(--line-subtle);
+    background: var(--paper);
+  }
+  .installBubble[data-role='ai'] {
+    border-color: var(--ai-tone-line);
+    background: color-mix(in srgb, var(--ai-tone-soft) 65%, var(--paper));
+  }
+  .installBubbleAvatar {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: var(--tile);
+    height: var(--tile);
+    border-radius: var(--radius-pill);
+    background: var(--paper-sunken);
+    color: var(--ink-2);
+  }
+  .installBubble[data-role='ai'] .installBubbleAvatar {
+    background: var(--ai-tone-soft);
+    color: var(--ai-tone);
+  }
+  .installBubbleBody,
+  .installReconBody {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .installBubbleBody strong,
+  .installReconBody strong {
+    color: var(--ink-1);
+    font: var(--font-text-control);
+  }
+  .installBubbleBody p,
+  .installReconBody p {
+    margin: 0;
+    color: var(--ink-2);
+    font: var(--font-text-body);
+  }
+  .installReconList li {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--line-subtle);
+    background: var(--paper);
+  }
+  .installReconIdx {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: var(--tile-small);
+    height: var(--tile-small);
+    border-radius: var(--radius-pill);
+    background: var(--tone-success-soft);
+    color: var(--status-success);
+  }
+  .installProtocolModal {
+    width: min(100%, calc(var(--space-16) * 11));
+  }
+  .installProtocolPre {
+    margin: 0;
+    padding: var(--space-3);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--line-subtle);
+    background: var(--paper);
+    color: var(--ink-2);
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: var(--text-meta-size);
+    line-height: var(--text-meta-line);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   .installHeroIcon {
     display: inline-grid;

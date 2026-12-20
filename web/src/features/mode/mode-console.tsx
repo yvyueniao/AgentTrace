@@ -191,7 +191,7 @@ export function ModeConsole({
                     void navigate('/install/demo-sample')
                   }}
                 >
-                  查看示例装机向导
+                  体验 AI 装机全流程
                 </Pill>
               </div>
               <div className="modeResetRow">

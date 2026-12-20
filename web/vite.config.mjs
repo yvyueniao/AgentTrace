@@ -1,7 +1,16 @@
+import { readFileSync } from 'node:fs'
 import { preferencePrefix, readConfig } from './src/app/config.ts'
 import { pages } from './src/app/page-map.ts'
 import { createAccess } from './src/domain/access.ts'
 import { navigationTheme } from './src/theme/navigation.generated.ts'
+
+function readRealSkillMd() {
+  try {
+    return readFileSync(new URL('../skill/agenttrace-install/SKILL.md', import.meta.url), 'utf8')
+  } catch {
+    return ''
+  }
+}
 
 // Hash routes are invisible to the HTTP server. Give the first page's assets
 // a head start while the shell downloads, without fetching the other pages.
@@ -100,6 +109,9 @@ function threeLicense() {
 export default {
   // Relative asset URLs so the static build can be served from any sub path.
   base: './',
+  define: {
+    __AGENTTRACE_SKILL_MD__: JSON.stringify(readRealSkillMd()),
+  },
   server: {
     // Local Mode: the dev server forwards API calls to the machine daemon.
     proxy: {

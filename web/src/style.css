@@ -38,6 +38,21 @@
   body:before {
     position: fixed;
   }
+  &:root[data-wallpaper='true'] body:before,
+  &:root[data-wallpaper='true'] .liveCanvas:before {
+    filter: blur(var(--space-2)) saturate(1.06);
+    transform: scale(1.03);
+  }
+  &:root[data-wallpaper='true'] {
+    --sidebar-bg: color-mix(in srgb, var(--color-surface) 84%, transparent);
+    --header-bg: color-mix(in srgb, var(--color-surface) 80%, transparent);
+    --card-bg: color-mix(in srgb, var(--color-surface) var(--wallpaper-card-opacity, 86%), transparent);
+  }
+  &:root[data-wallpaper='true'] .ant-card,
+  &:root[data-wallpaper='true'] aside,
+  &:root[data-wallpaper='true'] header {
+    backdrop-filter: blur(14px);
+  }
   &:root {
     --sidebar-bg: color-mix(in srgb, var(--skin-tone) var(--sidebar-weight), var(--color-surface));
     --header-bg: color-mix(in srgb, var(--skin-tone) var(--header-weight), var(--color-surface));

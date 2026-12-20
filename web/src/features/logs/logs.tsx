@@ -126,6 +126,13 @@ function humanApprovalTitle(approval: Approval, appName?: string) {
   return humanSummary(approval.title, approval.appId, appName ?? '')
 }
 
+function actionIcon(action: string) {
+  if (action.includes('approval') || action.includes('policy') || action.includes('blocked')) return ShieldCheck
+  if (action.includes('config') || action.includes('params') || action.includes('setting')) return Settings2
+  if (action.includes('checkup')) return Cpu
+  return FileText
+}
+
 function entryDetail(entry: SystemLogEntry) {
   return entry.detail ? JSON.stringify(entry.detail, null, 2) : '（这条记录没有附带参数明细）'
 }
@@ -364,24 +371,25 @@ export function LogsPage() {
       {
         key: 'at',
         title: '时间',
-        width: 148,
-        minWidth: 120,
+        width: 132,
+        minWidth: 112,
         render: (row) => <time dateTime={row.at}>{dayjs(row.at).format('MM-DD HH:mm:ss')}</time>,
       },
       {
         key: 'actor',
         title: '操作者',
-        width: 112,
-        minWidth: 96,
+        width: 104,
+        minWidth: 92,
         render: (row) => <ActorBadge actor={row.actor} />,
       },
       {
         key: 'action',
         title: '操作内容',
-        width: 280,
-        minWidth: 160,
+        width: 320,
+        minWidth: 180,
         required: true,
         render: (row) => {
+          const Icon = actionIcon(row.action)
           const btn = (
             <button
               type="button"
@@ -391,7 +399,13 @@ export function LogsPage() {
                 setDetailEntry(row)
               }}
             >
-              <span className="logTableActionTitle">{row.name}</span>
+              <span className="logTableActionIcon" aria-hidden="true">
+                <Icon size={14} />
+              </span>
+              <span className="logTableActionText">
+                <span className="logTableActionTitle">{row.name}</span>
+                {row.note && <span className="logTableActionSub">{row.note}</span>}
+              </span>
             </button>
           )
           if (!row.note) return btn

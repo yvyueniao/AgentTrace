@@ -5,10 +5,13 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Bot,
+  Box,
   CheckCircle2,
   ChevronRight,
   Cpu,
   Database,
+  FileCode2,
   FolderLock,
   Globe,
   HardDriveDownload,
@@ -20,7 +23,9 @@ import {
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   TerminalSquare,
+  User,
   X,
   XCircle,
 } from 'lucide-react'
@@ -31,6 +36,13 @@ import { agentTrace, agentTraceScope, useTrace } from '../../app/bootstrap/agent
 import { useStore } from '../../app/bootstrap/scope'
 import { ApiError, failureText } from '../../services/agenttrace-api'
 import { BUILTIN_ICON_LABELS, ICON_BASE_LABELS, TypeIcon } from '../apps/type-icon'
+import {
+  DEMO_AI_PROMPT,
+  DEMO_MCP_PAYLOAD,
+  DEMO_RECON_STEPS,
+  INSTALL_PIPELINE_STAGES,
+  REAL_SKILL_MD,
+} from './demo-protocol'
 import {
   BUILTIN_ICON_NAMES,
   ICON_BASES,
@@ -212,6 +224,9 @@ export function InstallPage() {
   const [phase, setPhase] = useState<'loading' | 'ready' | 'missing' | 'failed'>('loading')
   const [message, setMessage] = useState('')
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1)
+  const [theaterStage, setTheaterStage] = useState<'prompt' | 'recon' | 'done'>('done')
+  const [protocolOpen, setProtocolOpen] = useState(false)
+  const [protocolTab, setProtocolTab] = useState<'skill' | 'mcp' | 'pipeline'>('skill')
   const [modalBucketKey, setModalBucketKey] = useState<string | null>(null)
   const [iconPopoverOpen, setIconPopoverOpen] = useState(false)
   const [iconTab, setIconTab] = useState<'builtin' | 'upload'>('builtin')
@@ -261,25 +276,30 @@ export function InstallPage() {
 
   useEffect(() => {
     setWizardStep(1)
+    setTheaterStage(demo && draftId === 'demo-sample' ? 'prompt' : 'done')
+    setProtocolOpen(false)
     setModalBucketKey(null)
     setIconPopoverOpen(false)
     const controller = new AbortController()
     void load(controller.signal)
     return () => controller.abort()
-  }, [load])
+  }, [load, demo, draftId])
 
   useEffect(() => {
     agentTrace.dismissDraftNotice()
   }, [draftId])
 
   useEffect(() => {
-    if (!modalBucketKey) return
+    if (!modalBucketKey && !protocolOpen) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setModalBucketKey(null)
+      if (event.key === 'Escape') {
+        setModalBucketKey(null)
+        setProtocolOpen(false)
+      }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [modalBucketKey])
+  }, [modalBucketKey, protocolOpen])
 
   useEffect(() => {
     if (!iconPopoverOpen) return
@@ -524,6 +544,7 @@ export function InstallPage() {
   }
 
   const editable = draft.status === 'pending'
+  const showTheater = demo && draft.draftId === 'demo-sample' && editable && theaterStage !== 'done'
   const security = draft.preflight.security
   const hero = SECURITY_HERO[security.level]
   const needsConsent = draft.preflight.requiresUserConsent && security.level === 'red'
@@ -544,9 +565,21 @@ export function InstallPage() {
             <span className="installTag">{draft.createdBy === 'mcp' ? 'AI 预填装机方案' : '装机确认向导'}</span>
             <span className="installNote">有效期至 {new Date(draft.expiresAt).toLocaleTimeString()}</span>
             {demo && <Status tone="warning">演示模式 · 虚拟沙盒</Status>}
+            {demo && draft.draftId === 'demo-sample' && (
+              <div className="installHeaderTools">
+                <Pill kind="soft" icon={<FileCode2 size={13} />} onClick={() => setProtocolOpen(true)}>
+                  查看三层真实协议
+                </Pill>
+                {editable && theaterStage === 'done' && (
+                  <Pill kind="ghost" icon={<Sparkles size={13} />} onClick={() => setTheaterStage('prompt')}>
+                    重播 AI 侦察剧场
+                  </Pill>
+                )}
+              </div>
+            )}
           </div>
 
-          {editable && (
+          {editable && !showTheater && (
             <nav className="installStepper" aria-label="装机步骤">
               {WIZARD_STEPS.map((item) => {
                 const state = wizardStep > item.id ? 'done' : wizardStep === item.id ? 'active' : 'todo'
@@ -580,7 +613,87 @@ export function InstallPage() {
           </p>
         )}
 
-        {editable && wizardStep === 1 && (
+        {showTheater && (
+          <div className="installBody">
+            <div className="installSecurityHero" data-tone="info">
+              <div className="installHeroIcon" aria-hidden="true">
+                <Sparkles size={20} />
+              </div>
+              <div className="installHeroText">
+                <strong>
+                  {theaterStage === 'prompt' ? '第 1 幕 · 一句话告诉 AI 要装什么' : '第 2 幕 · AI 按装机技能侦察并提交草稿'}
+                </strong>
+                <span className="installNote">
+                  演示剧本 · 对应本机真实 MCP 协议与 SKILL.md（不可自由输入，点按钮逐步观看）
+                </span>
+              </div>
+            </div>
+
+            {theaterStage === 'prompt' ? (
+              <div className="installTheaterChat">
+                <div className="installBubble" data-role="user">
+                  <span className="installBubbleAvatar" aria-hidden="true">
+                    <User size={15} />
+                  </span>
+                  <div className="installBubbleBody">
+                    <strong>我（在 TRAE 对话框发送需求）</strong>
+                    <p>{DEMO_AI_PROMPT}</p>
+                  </div>
+                </div>
+                <div className="installBubble" data-role="ai">
+                  <span className="installBubbleAvatar" aria-hidden="true">
+                    <Bot size={15} />
+                  </span>
+                  <div className="installBubbleBody">
+                    <strong>TRAE 助手（已加载装机技能 SKILL.md）</strong>
+                    <p>
+                      收到，我将先只读侦察来源目录、探测数据外迁能力并做静态安全初筛，随后通过 MCP
+                      提交装机草稿交由你确认，不会擅自落盘。
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <ol className="installReconList">
+                {DEMO_RECON_STEPS.map((item, idx) => (
+                  <li key={item.key}>
+                    <span className="installReconIdx" aria-hidden="true">
+                      <CheckCircle2 size={15} />
+                    </span>
+                    <div className="installReconBody">
+                      <strong>
+                        {idx + 1}. {item.title}
+                      </strong>
+                      <p>{item.detail}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+
+            <footer className="installFooter">
+              <Pill kind="ghost" onClick={() => setTheaterStage('done')}>
+                跳过剧场，直接进向导
+              </Pill>
+              {theaterStage === 'prompt' ? (
+                <Pill kind="solid" icon={<ArrowRight size={14} />} onClick={() => setTheaterStage('recon')}>
+                  模拟 AI 按装机技能开始侦察
+                </Pill>
+              ) : (
+                <div className="installActions">
+                  <Pill kind="ghost" icon={<ArrowLeft size={14} />} onClick={() => setTheaterStage('prompt')}>
+                    上一幕
+                  </Pill>
+                  <Pill kind="solid" icon={<ArrowRight size={14} />} onClick={() => setTheaterStage('done')}>
+                    拉起 3 步图形化装机向导
+                  </Pill>
+                </div>
+              )}
+            </footer>
+          </div>
+        )}
+
+        {editable && !showTheater && wizardStep === 1 && (
           <div className="installBody">
             <div className="installSecurityHero" data-tone={hero.tone}>
               <div className="installHeroIcon" aria-hidden="true">
@@ -744,7 +857,7 @@ export function InstallPage() {
           </div>
         )}
 
-        {editable && wizardStep === 2 && (
+        {editable && !showTheater && wizardStep === 2 && (
           <div className="installBody">
             <div className="installEditGuide">
               <Pencil size={13} aria-hidden="true" />
@@ -1056,7 +1169,7 @@ export function InstallPage() {
           </div>
         )}
 
-        {editable && wizardStep === 3 && (
+        {editable && !showTheater && wizardStep === 3 && (
           <div className="installBody">
             <div className="installSummaryCard">
               <TypeIcon
@@ -1196,9 +1309,14 @@ export function InstallPage() {
               >
                 查看详情
               </Pill>
-              <Pill kind="solid" onClick={() => void navigate('/apps')}>
-                去我的软件
-              </Pill>
+              <div className="installActions">
+                <Pill kind="outline" icon={<Box size={14} />} onClick={() => void navigate('/apps?view=office')}>
+                  去 3D 办公室看看
+                </Pill>
+                <Pill kind="solid" onClick={() => void navigate('/apps')}>
+                  去我的软件
+                </Pill>
+              </div>
             </footer>
           </div>
         )}
@@ -1251,6 +1369,94 @@ export function InstallPage() {
           </div>
         )}
       </section>
+
+      {protocolOpen &&
+        createPortal(
+          <div data-astra-page="/install">
+            <div
+              className="installModalBackdrop"
+              role="presentation"
+              onClick={(event) => {
+                if (event.target === event.currentTarget) setProtocolOpen(false)
+              }}
+            >
+              <div
+                className="installModalCard installProtocolModal"
+                role="dialog"
+                aria-modal="true"
+                aria-label="AgentTrace 三层真实装机协议"
+              >
+                <header className="installModalHead">
+                  <div className="installModalTitle">
+                    <strong>AgentTrace 三层真实装机协议</strong>
+                    <p>构建时直接读取仓库真实 SKILL.md，对应本机真实 MCP 网关与确定性安装流水线。</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="installHelpBtn"
+                    aria-label="关闭弹窗"
+                    onClick={() => setProtocolOpen(false)}
+                  >
+                    <X size={16} />
+                  </button>
+                </header>
+                <div className="installPopoverTabs" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={protocolTab === 'skill'}
+                    data-active={protocolTab === 'skill' ? 'true' : undefined}
+                    onClick={() => setProtocolTab('skill')}
+                  >
+                    装机技能 SKILL.md
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={protocolTab === 'mcp'}
+                    data-active={protocolTab === 'mcp' ? 'true' : undefined}
+                    onClick={() => setProtocolTab('mcp')}
+                  >
+                    MCP 调用载荷
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={protocolTab === 'pipeline'}
+                    data-active={protocolTab === 'pipeline' ? 'true' : undefined}
+                    onClick={() => setProtocolTab('pipeline')}
+                  >
+                    确定性装机流水线
+                  </button>
+                </div>
+                <div className="installModalBody">
+                  {protocolTab === 'skill' && <pre className="installProtocolPre">{REAL_SKILL_MD}</pre>}
+                  {protocolTab === 'mcp' && (
+                    <pre className="installProtocolPre">{JSON.stringify(DEMO_MCP_PAYLOAD, null, 2)}</pre>
+                  )}
+                  {protocolTab === 'pipeline' && (
+                    <ul className="installFindingList">
+                      {INSTALL_PIPELINE_STAGES.map((stage) => (
+                        <li key={stage.step}>
+                          <strong>
+                            {stage.step} · {stage.title}
+                          </strong>
+                          <span>{stage.desc}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <footer className="installModalFoot">
+                  <Pill kind="solid" onClick={() => setProtocolOpen(false)}>
+                    关闭
+                  </Pill>
+                </footer>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {activeBucket &&
         createPortal(
