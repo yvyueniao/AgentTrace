@@ -4,10 +4,11 @@ import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { AppError } from './core/errors.mjs'
+import { registerInstallDraftRoutes, requirePendingDraft } from './core/installDrafts.mjs'
 import { registerInstallerRoutes } from './core/installer.mjs'
 import { isInside, readJson, writeJsonAtomic } from './core/fsx.mjs'
 import { ensureLayout, loadConfig, MANIFEST_FILE, SERVICE_NAME, SERVICE_VERSION } from './core/paths.mjs'
-import { fileManager } from './core/launch.mjs'
+import { fileManager, openBrowser } from './core/launch.mjs'
 import { CLI_PATH, serveSite, writeShortcut } from './core/lifecycle.mjs'
 import { LogManager, logFiles, tailFile } from './core/logs.mjs'
 import * as lifecycle from './core/lifecycle.mjs'
@@ -306,7 +307,7 @@ route('POST', '/api/apps/:id/params/preview', ({ params, body, actor }) => {
   if (actor === 'mcp' && body?.values !== undefined) {
     throw new AppError('PARAMS_USER_ONLY', '带参数预览只能由你本人操作', 403)
   }
-  const context = lifecycle.cageContext(ctx.config, ctx.registry.cageDir(app.id))
+  const context = lifecycle.cageContext(ctx.config, ctx.registry.cageDir(app.id), app)
   return previewCommand(app, context, body?.values ?? {})
 })
 
@@ -593,6 +594,20 @@ route('POST', '/api/fs/pick-dir', logged('fs.pick', async ({ body, actor }) => {
     }
     return pickDirectory({ initialDir, title: `选择「${param.label}」的文件夹` })
   }
+  if (payload.key === 'draftDataDir') {
+    const draftId = nonEmptyString(payload.draftId)
+    const draft = requirePendingDraft(ctx, draftId)
+    let initialDir = path.normalize(ctx.config.root)
+    const candidate = draft.dataDir?.path
+    if (typeof candidate === 'string' && candidate !== '' && path.isAbsolute(candidate)) {
+      try {
+        if (fs.statSync(candidate).isDirectory()) initialDir = path.normalize(candidate)
+      } catch {
+        /* 目录不存在时退回数据根目录 */
+      }
+    }
+    return pickDirectory({ initialDir, title: '选择数据目录' })
+  }
   if (typeof payload.key !== 'string' || !PICK_KEYS.has(payload.key)) {
     throw new AppError('INVALID_PICK_REQUEST', '只能更换托管软件目录、快捷方式目录或备份目录', 400)
   }
@@ -631,6 +646,9 @@ registerExtension('installer', {
   register: (register) => registerInstallerRoutes(ctx, register, runPolicyGuard),
 })
 extensions.installer.register(route)
+
+// 装机草稿（向导确认）与图标读写路由。
+registerInstallDraftRoutes(ctx, route)
 
 // ---- AI collaboration: policy, approvals, custom actions, system ledger, MCP config, SSE ----
 route('GET', '/api/policy', () => policyGuard.describe())
@@ -788,7 +806,7 @@ const server = http.createServer(async (req, res) => {
     sensitive = match.sensitive === true
     params = Object.fromEntries(match.keys.map((key, index) => [key, decodeURIComponent(matched[index + 1])]))
     query = Object.fromEntries(url.searchParams)
-    body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readJsonBody(req) : undefined
+    body = !match.raw && ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readJsonBody(req) : undefined
     actor = req.headers['x-agenttrace-actor'] === 'mcp' ? 'mcp' : 'user'
     tool = typeof req.headers['x-agenttrace-tool'] === 'string' ? req.headers['x-agenttrace-tool'] : null
     if (match.raw) {
@@ -806,7 +824,7 @@ const server = http.createServer(async (req, res) => {
     const code = error instanceof AppError ? error.code : 'INTERNAL_ERROR'
     const message = error instanceof AppError ? error.message : '守护进程内部错误'
     if (!(error instanceof AppError)) ctx.onError(error)
-    send(res, status, { ok: false, error: { code, message, details: error?.details } })
+    if (!res.headersSent) send(res, status, { ok: false, error: { code, message, details: error?.details } })
     if (actor === 'mcp' && url) {
       logMcpCall({
         tool,

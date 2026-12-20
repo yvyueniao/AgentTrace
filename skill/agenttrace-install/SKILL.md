@@ -5,133 +5,92 @@ description: 把用户本地的轻量小工具（web 服务 / 静态网页 / 脚
 
 # AgentTrace 标准装机
 
-你正在为用户把一个**个人开发的非标准小工具**装进 AgentTrace 托管目录。装机由 AgentTrace 的确定性安装引擎完成，你只负责判断、解释和传话，**不要自己手工搬文件、手工写说明书、手工起进程**。
+你正在为用户把一个**个人开发的非标准小工具**装进 AgentTrace 托管目录。装机由 AgentTrace 的确定性安装引擎完成，你只负责侦察、提草稿、如实转述和读结果，**不要自己手工搬文件、手工写说明书、手工起进程**。
 
 ## 硬性纪律（违反即视为装机失败）
 
-1. **只用标准通道**：一律通过 AgentTrace 的 MCP 工具或 `daemon/scripts/agenttrace-install.mjs` 脚本安装。禁止绕过目录规范把文件乱放到桌面、用户目录或系统盘。
-2. **不造数据**：脚本返回什么就说什么。预检没跑过就不知道风险；验收没过就是没装上。不许编造"已安装成功"。
-3. **密钥只进 `.env`**：需要 API Key / Token / 密码时，只引导用户填到**笼子本地的 `.env`**（在 `<appsDir>/<app-id>/app/.env`），并在 `finalize` 的 `envKeyNames` 里只写**键名**。严禁把任何密钥值写进 `agenttrace.app.json`、命令行参数、截图或你的回复里。
-4. **红色风险必须先讲清楚再继续**：静态安全初筛为 `red` 时，必须把命中文件与风险白话讲给用户，拿到**明确同意**后才带 `--accept-risk` 重跑；用户含糊其辞就停下。
-5. **失败必须回滚**：任一阶段失败时引擎会自动清理半成品笼子。你要如实报告失败原因（退出码 + 最后几行报错），不要重试到"看起来成功"，也不要手动补建目录。
+1. **只走标准通道**：主流程只用 MCP 工具 `prepare_install_wizard` 提草稿、`get_install_draft` 读结果。不要自己调用 `scaffold_app` / `finalize_install`（它们是兼容路径，优先走向导）。禁止绕过目录规范把文件乱放到桌面、用户目录或系统盘。
+2. **AI 不能替用户落盘**：不能替用户点「确认安装」、不能代选文件夹（`pick-dir`）、不能代上传图标、不能改草稿。这些动作只能由用户本人在 AgentTrace 界面里完成；你只能提草稿并等待。
+3. **不造数据**：工具返回什么就说什么。预检没跑过就不知道风险；用户没确认就是还没装；验收没过就是没装上。不许编造"已安装成功"。
+4. **密钥只进 `.env`**：需要 API Key / Token / 密码时，只引导用户填到**笼子本地的 `.env`**（`<appsDir>/<app-id>/app/.env`），`envKeyNames` 里只写**键名**。严禁把任何密钥值写进说明书、命令行参数、草稿、截图或你的回复里。
+5. **不夸大安全口径**：对外只说「进程 I/O 写入速率」「规范化托管与受控协作」，严禁宣称「绝对安全 / 完全隔离」。
 6. **只管 4 类形态**：`web_service` / `static_web` / `script` / `portable_exe`。Docker、编译型语言（C/C++/Rust）、改注册表或驱动、远程服务器一律**不装**，直接礼貌说明并停手。
 7. **不接管被管对象之外的进程**：AgentTrace 只管装进托管目录的软件，不做全电脑进程扫描，也不要顺手去杀别的进程。
 
-## 六步流程（严格按序，不许跳步）
+## 四步主流程（严格按序）
 
-### ① 形态准入与 preflight 预检
+### ① 侦察
 
-先确认形态属于 4 类之一，再跑预检：
+先只读查看来源，准备好草稿需要的全部事实：
 
-```bash
-node daemon/scripts/agenttrace-install.mjs preflight \
-  --type web_service \
-  --source D:/path/to/tool
-```
+1. **来源**：`local`（本地目录/单文件）、`zip`（压缩包）、`git`（仓库地址，可带 `ref`）。
+2. **形态**：判断属于 `web_service` / `static_web` / `script` / `portable_exe` 四类之一，不属于就停手说明原因。
+3. **数据目录外迁能力**：判断软件是否读取某个环境变量或启动参数来决定数据存放位置，写成 `dataDir.support = { supported, via: 'env' | 'arg' | 'none', evidence }`：
+   - `via: 'env'` 时给出 `wiring.envKey`（如 `PAPER_DATA_DIR`）；
+   - `via: 'arg'` 时给出 `wiring.arg`（字符串或字符串数组，值必须含 `${DATA}`，例如 `--data-dir ${DATA}`）；
+   - 软件把数据写死在 `./data`、不读环境变量或参数时，必须如实写 `supported: false, via: 'none'`，并在 `evidence` 里写清依据（例如「软件把数据写死在 ./data，未读取环境变量或参数」），不要为了好看硬说支持。
+4. **预填信息**：准备 `plan.id`（小写字母、数字与 `. _ -`）、`plan.name`、`plan.description`、`icon`（14 个内置图标之一 + 底座 `blue / teal / orange / purple`，可空）、是否需要桌面快捷方式 `shortcut`、要登记的环境变量键名 `envKeyNames`、可调参数 `params`、数据/输出/外部路径清单。
 
-预检会返回三块结果，你都要读：
+### ② 提草稿
 
-- `form`：形态是否被受理；`rejected` 存在就直接停手并转述原因。
-- `environment`：OS / Node / Python 版本、目标盘剩余空间、显卡；`blockers` 非空就停手并说明缺什么。
-- `security`：`level` 为 `green` / `yellow` / `red`，`findings` 里有命中的文件、行号与特征（`system-delete`、`registry-write`、`privilege-escalation`、`download-execute`、`security-tamper`、`credential-exfil` 等）。
-- `port`：`web_service` 会分配一个不与已托管应用、本机已监听端口冲突的端口。
+调用 MCP 工具 `prepare_install_wizard`，传入 `{ plan, dataDir, icon, open }`（`plan.source` 用 `{ kind, path | url, ref? }`）。守护进程会真实执行预检（形态准入、电脑适配、静态安全初筛、端口分配、依赖命令预览），并生成一张 **pending 草稿**、拉起图形化装机确认页。
 
-### ② 把结果白话讲给用户，并拿到明确同意
+- 草稿只写在 `<数据根目录>/install-drafts/`，用户确认前**不会**触碰托管目录。
+- 返回里的 `draftId`、`wizardUrl`、`expiresAt`、`preflight`、`next` 要原样保留。
+- 如果返回 `UNSUPPORTED_FORM`、`SOURCE_NOT_FOUND`、`PREFLIGHT_BLOCKED`、`APP_EXISTS`、`DRAFT_EXISTS`、`DATA_DIR_*` 等错误，就如实转述原因并停手，**不要**改用旧工具绕开。
 
-用大白话说清三件事，然后**等用户回复**：
+### ③ 等待用户确认
 
-1. 这东西是什么形态、会被装到哪里（`appsDir/<app-id>`，5 个子目录：`app/ env/ data/ outputs/ logs/`）。
-2. 电脑适配结论：缺 Node / Python、磁盘不够、没独显就说清楚，别硬装。
-3. 安全初筛结论：黄色要逐条说明"它会联网 / 会写笼子外路径 / 安装时会自动执行脚本"；红色要指名文件与行为。
+把预检结论用大白话讲给用户，并请用户到浏览器里的确认页核对后自己点「确认安装」：
 
-`requiresUserConsent` 为 `true` 时必须得到用户明确同意再往下走；红色还必须让用户知道"我已知悉风险"。
+- 形态与安装位置（`targets.cage`，标准 5 子目录：`app/ env/ data/ outputs/ logs/`）；
+- 安全初筛：`green` / `yellow` / `red`。黄色要逐条说明风险；红色要指名文件与行为，并说明**必须由用户在界面里勾选「我已了解这些高危特征」后**才能确认；
+- `requiresUserConsent`、`blockers`、`warnings` 如实转述，不淡化；
+- 依赖安装命令与写入位置以 `dependencyPreview` / `targets` 为准；
+- 草稿 30 分钟未确认会自动过期。
 
-### ③ scaffold 建标准化笼子
+**在用户明确告诉你已经在界面点过「确认安装」之前，不要调用任何安装工具，也不要假设已经装上。**
 
-```bash
-node daemon/scripts/agenttrace-install.mjs scaffold \
-  --id my-tool --type web_service --name "我的小工具" \
-  --source D:/path/to/tool          # 或 xxx.zip / https://github.com/xxx/yyy.git
-```
+### ④ 读结果
 
-来源支持三种：本地目录或单文件（`local`）、zip 压缩包（`zip`）、Git 仓库（`git`，可加 `ref`）。Python 项目会在 `env/.venv` 建虚拟环境，不污染全局 Python。
+用户确认后，用 `get_install_draft`（传 `draftId`）读取结果：
 
-若返回 `RISK_NOT_ACCEPTED`，说明你在第 ② 步没拿到同意或用户改主意了——回到第 ② 步，**不要**偷偷加重试参数。
-
-### ④ 需要密钥或可调参数时
-
-如果软件要 API Key 等配置：
-
-- 告诉用户把值填进 `<appsDir>/<app-id>/app/.env`（或该软件约定的本地配置文件）。
-- 你自己**不要**代填、不要打印值、不要写进说明书。
-- 只把**键名**放进 `finalize` 的 `envKeyNames`，例如 `["OPENAI_API_KEY"]`。
-
-#### 按需抽离可调参数
-
-如果软件确实暴露了可调项（输出目录、批处理数量、命名规则、只预览开关、密钥等），可以在 `finalize` 时可选传一个 `params` 数组，把它们抽成面板上可改的参数：
-
-- 支持 6 类 `type`：`text` / `path` / `number` / `switch` / `select` / `secret`。
-- 命令行参数用 `arg`（前缀，如 `--out`；空串表示位置参数）与 `flag`（开关为真时单独出现，如 `--dry-run`）；`quote: true` 只影响预览与复制的命令显示，传给程序的仍是原始值。
-- 需要环境变量时用 `envKey`；`secret` 只给 `envKey`，**严禁**在 `params` 里写任何值，密钥只能由用户自己填进 `app/.env`。
-- **只在软件确实暴露可调项时声明**，不要为了好看硬编参数；`static_web` 没有独立进程，不接受任何 `params`。
-- 默认值不要写成密钥形态（`sk-…`、`token=…` 等），否则说明书会被安全校验拒绝。
-- AI 只能读参数结构，不能代写参数、代写密钥、带参数运行；这些动作只能由用户在面板里操作。
-
-### ⑤ install_deps 与 finalize 真机验收
-
-```bash
-node daemon/scripts/agenttrace-install.mjs deps --id my-tool
-node daemon/scripts/agenttrace-install.mjs finalize --id my-tool --shortcut \
-  --json '{"params":[{"key":"outDir","label":"输出文件夹","type":"path","value":"","arg":"--out","quote":true}]}'
-```
-
-- `deps` 只做确定性依赖安装（`npm install`、`pip install -r requirements.txt`）。失败会给出明确退出码和**最后 40 行报错**，并自动回滚笼子。
-- `finalize` 会按形态真机验活：
-  - `web_service`：拉起后访问首页，返回状态码必须 < 500；
-  - `static_web`：内置静态服务，入口必须可访问；
-  - `script`：真跑一次，退出码必须为 0；
-  - `portable_exe`：启动后进程必须存活。
-- 验收通过才写 `agenttrace.app.json`（自动过敏感词校验），`--shortcut` 顺带生成桌面托管快捷方式。
-- 验收失败返回 `VERIFY_FAILED` 并**自动回滚**，电脑里不会留半成品。
-
-一条命令跑完四步也可以（仍然必须先做第 ② 步的告知与同意）：
-
-```bash
-node daemon/scripts/agenttrace-install.mjs run --payload request.json --shortcut
-```
-
-### ⑥ 交接使用方式
-
-装完后告诉用户：
-
-- 怎么用：打开方式（`web_service` 给 `http://127.0.0.1:<port>/`；其余给启动方式）、桌面快捷方式位置。
-- 怎么关 / 怎么看：在 AgentTrace 面板里一键停止、看日志与磁盘占用。
-- 怎么删：面板里一键卸载（可选备份 `data/` 与 `outputs/`，整个笼子进回收站）。
-- 密钥位置提醒：`.env` 只在本机笼子里，卸载即随之删除。
+- `status === 'installed'`：给出笼子路径、数据目录（`result.handover.dataDir`，自定义目录会如实指向笼外路径）、日志位置（`result.handover.logFile`）、访问地址（`result.handover.url`）与快捷方式位置；并交代怎么用、怎么在面板里停止与看日志、怎么卸载（整个笼子进回收站，笼外自定义数据目录默认保留不动）。
+- `status === 'failed'`：如实给出 `error.code`、`error.message`；若 `error.details.rollback.rolledBack === true` 说明已自动回滚、电脑里没有留下半成品；回滚失败也要如实说明，不要重试到"看起来成功"。
+- `status === 'expired' | 'cancelled'`：说明原因并结束，需要时重新侦察后再提一张新草稿。
+- `status === 'installing'`：告诉用户正在安装，稍后再读，不要催也不要编造进度。
 
 ## 返回值怎么读
 
-脚本永远输出一个 JSON 对象：
+MCP 工具返回 JSON 文本：
 
-- 成功：`{"ok":true,"status":200,"data":{...}}`，进程退出码 0。
-- 失败：`{"ok":false,"status":422,"error":{"code":"VERIFY_FAILED","message":"...","details":{...}}}`，退出码 1。
-- 预检礼貌拒收：`ok:false` 且 `error.code` 为 `UNSUPPORTED_FORM`（形态不符）。
-- 常见错误码：`UNSUPPORTED_FORM`（形态不支持）、`SOURCE_NOT_FOUND`（来源路径不对）、`RISK_NOT_ACCEPTED`（红色风险未获同意）、`DEPS_INSTALL_FAILED`（依赖装不上）、`VERIFY_FAILED`（验收没过）、`APP_EXISTS`（id 已被占用）、`NO_INSTALL_SESSION`（没先 scaffold）。
+- 成功：`ok: true` 且带 `data`（`prepare_install_wizard` 返回 `draftId / status / wizardUrl / expiresAt / preflight / next`；`get_install_draft` 返回完整草稿）。
+- 失败：`error.code` / `error.message` / `error.details`，常见错误码：`UNSUPPORTED_FORM`（形态不支持）、`SOURCE_NOT_FOUND`（来源路径不对）、`PREFLIGHT_BLOCKED`（环境阻断）、`APP_EXISTS`（id 已被占用）、`DRAFT_EXISTS`（同 id 已有待确认草稿）、`DRAFT_NOT_FOUND` / `DRAFT_EXPIRED` / `DRAFT_NOT_PENDING` / `DRAFT_ALREADY_CONFIRMED`、`RISK_NOT_ACCEPTED`（红色风险未获用户确认）、`DATA_DIR_UNSUPPORTED` / `DATA_DIR_NOT_WIRED` / `DATA_DIR_INVALID` / `DATA_DIR_INSIDE_CAGE`、`ICON_*`（图标格式或体积问题）。
+
+## 兼容路径（仅旧流程或排障时使用）
+
+以下 MCP 工具仍保留但已标注「兼容路径，优先走向导」，正常装机不要使用：
+
+- `preflight_install`、`scaffold_app`、`finalize_install`：旧的三段式安装；如确需排障，红色风险也必须先取得用户明确同意。
+- `uninstall_app`：卸载一律进入人工审批队列，用户同意前不会删除任何东西。
+- `request_custom_action`：越界受控通道，必须写明 `reason`，命中硬红线任何模式下都会被拦截。
+
+命令行入口 `node daemon/scripts/agenttrace-install.mjs` 同样属于兼容路径。
 
 ## 非标项目怎么办
 
-标准脚本实在不适配（例如入口需要一串特殊参数、必须先手工初始化数据库），**不要**自己绕开规范硬装。按顺序处理：
+标准流程实在不适配（例如入口需要一串特殊参数、必须先手工初始化数据库），**不要**自己绕开规范硬装：
 
-1. 先把不适配点具体说给用户（差在哪、为什么标准脚本搞不定）。
-2. 只有在用户认可后，才走**越界权限申请通道**：向 AgentTrace 提交 `request_custom_action`，写清要执行的动作、原因与影响范围，等审批通过再执行。
-3. 越界动作完成后，仍要回到标准流程把应用登记进台账（写 `agenttrace.app.json`），否则它不属于被托管对象。
+1. 先把不适配点具体说给用户（差在哪、为什么标准流程搞不定）。
+2. 只有在用户认可后，才走越界权限申请通道：向 AgentTrace 提交 `request_custom_action`，写清动作、原因与影响范围，等审批通过再执行。
+3. 越界动作完成后，仍要回到标准流程把应用登记进台账，否则它不属于被托管对象。
 
 ## 装机前后对照清单
 
 - [ ] 形态在 4 类之内，否则已停手并说明
-- [ ] 预检三块结论都已如实转述，用户明确同意
-- [ ] 笼子由 `scaffold` 创建，没有手工建目录
-- [ ] 密钥只在 `.env`，说明书里只有键名
-- [ ] 需要可调参数时已在 finalize 的 params 里声明，密钥只留 .env
-- [ ] `finalize` 验收通过，台账里能看到这个应用
-- [ ] 已交代使用、关闭、卸载方式
+- [ ] 数据目录外迁能力有真实依据（`evidence`），不支持就如实说不支持
+- [ ] 通过 `prepare_install_wizard` 提草稿，没有自己 `scaffold_app` / `finalize_install`
+- [ ] 预检结论（红/黄/绿、`requiresUserConsent`、阻断项）已如实转述
+- [ ] 等用户本人在界面确认，AI 没有代确认、代选目录、代传图标
+- [ ] 密钥只在 `.env`，说明书与草稿里只有键名
+- [ ] 用 `get_install_draft` 读到最终结果，成功交代使用/关闭/卸载，失败如实说明回滚

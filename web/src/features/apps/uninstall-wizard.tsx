@@ -11,6 +11,7 @@ function ReceiptView({ receipt }: { receipt: UninstallReceipt }) {
   const backup = receipt.steps.find((step) => step.step === 'backup')
   const shortcut = receipt.steps.find((step) => step.step === 'shortcut')
   const recycle = receipt.steps.find((step) => step.step === 'recycle')
+  const customDataDir = receipt.steps.find((step) => step.step === 'customDataDir')
   return (
     <ol className="wizardSteps done">
       <li>
@@ -52,6 +53,17 @@ function ReceiptView({ receipt }: { receipt: UninstallReceipt }) {
           </p>
         </div>
       </li>
+      {customDataDir && (
+        <li>
+          <span className="wizardStepIcon" aria-hidden="true">
+            <CheckCircle2 size={16} />
+          </span>
+          <div className="wizardStepBody">
+            <strong>保留笼外数据</strong>
+            <p>你的数据位于 {customDataDir.path}，默认完整保留不动</p>
+          </div>
+        </li>
+      )}
       {receipt.externalPaths.length > 0 && (
         <li>
           <span className="wizardStepIcon" aria-hidden="true">
@@ -162,6 +174,12 @@ export function UninstallWizard({
                     先把我的数据与产出额外备份到备份目录（推荐）
                   </Checkbox>
                   <p>整个软件文件夹都会进回收站，勾选后会在备份目录额外多留一份。</p>
+                  {app.dataDir?.custom === true && (
+                    <p>
+                      自定义数据目录 {app.dataDir.path}（{formatBytes(app.dataDir.bytes)}
+                      ）位于软件文件夹之外，卸载时不会触碰，完整保留不动。
+                    </p>
+                  )}
                 </div>
               </li>
               <li data-step="recycle">

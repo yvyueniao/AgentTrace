@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
-import { ShieldAlert, X } from 'lucide-react'
+import { PackagePlus, ShieldAlert, X } from 'lucide-react'
 import { Button, Status } from '../../components/primitives/ui'
 import { createLocalRepository, probeLocal } from '../../services/agenttrace-local'
 import { createDemoRepository } from '../../mocks/agenttrace-demo'
@@ -18,12 +18,16 @@ import type {
 
 export type ConnectionMode = 'probing' | RepositoryMode
 
+// AI 提交装机方案时的提示：只记草稿编号与名字，核对内容在装机向导里看。
+export type InstallNotice = { draftId: string; name: string }
+
 export type AgentTraceSnapshot = {
   mode: ConnectionMode
   repository: AgentTraceRepository | null
   health: Health | null
   approvals: readonly Approval[]
   notice: Approval | null
+  draftNotice: InstallNotice | null
   revision: number
   reason: string
 }
@@ -38,6 +42,7 @@ export type AgentTraceStore = {
   simulate: () => Promise<void>
   resetDemo: () => Promise<void>
   dismissNotice: () => void
+  dismissDraftNotice: () => void
 }
 
 function createStore(): AgentTraceStore {
@@ -48,6 +53,7 @@ function createStore(): AgentTraceStore {
     health: null,
     approvals: [],
     notice: null,
+    draftNotice: null,
     revision: 0,
     reason: '',
   }
@@ -77,6 +83,21 @@ function createStore(): AgentTraceStore {
       })
       return
     }
+    if (event.type === 'install_draft') {
+      const payload = event.payload as { action?: string; draftId?: string; name?: string; status?: string }
+      const stillPending = payload.status === 'pending'
+      const same = snapshot.draftNotice?.draftId === payload.draftId
+      publish({
+        draftNotice:
+          payload.draftId && stillPending
+            ? { draftId: payload.draftId, name: payload.name ?? '未命名软件' }
+            : same
+              ? null
+              : snapshot.draftNotice,
+        revision: snapshot.revision + 1,
+      })
+      return
+    }
     publish({ revision: snapshot.revision + 1 })
   }
   // AI 可能在我们连上之前就发起了审批：连上后立刻补一次待审批快照，红点与提示条马上亮起。
@@ -93,6 +114,17 @@ function createStore(): AgentTraceStore {
       /* 读取待审批失败不影响连接 */
     }
   }
+  async function syncPendingDrafts(repository: AgentTraceRepository) {
+    try {
+      const drafts = await repository.installDrafts()
+      const pending = drafts.find((item) => item.status === 'pending')
+      if (pending && !snapshot.draftNotice) {
+        publish({ draftNotice: { draftId: pending.draftId, name: pending.plan.name || '未命名软件' } })
+      }
+    } catch {
+      /* 读取待确认草稿失败不影响连接 */
+    }
+  }
   async function connect(mode: RepositoryMode, reason: string) {
     if (mode === 'local') {
       const health = await probeLocal()
@@ -100,15 +132,33 @@ function createStore(): AgentTraceStore {
       const repository = createLocalRepository()
       detach?.()
       detach = repository.subscribe(onEvent)
-      publish({ mode, repository, health, approvals: [], notice: null, reason, revision: snapshot.revision + 1 })
-      await syncApprovals(repository)
+      publish({
+        mode,
+        repository,
+        health,
+        approvals: [],
+        notice: null,
+        draftNotice: null,
+        reason,
+        revision: snapshot.revision + 1,
+      })
+      await Promise.all([syncApprovals(repository), syncPendingDrafts(repository)])
       return true
     }
     const repository = createDemoRepository()
     detach?.()
     detach = repository.subscribe(onEvent)
     const health = await repository.health()
-    publish({ mode, repository, health, approvals: [], notice: null, reason, revision: snapshot.revision + 1 })
+    publish({
+      mode,
+      repository,
+      health,
+      approvals: [],
+      notice: null,
+      draftNotice: null,
+      reason,
+      revision: snapshot.revision + 1,
+    })
     await syncApprovals(repository)
     return true
   }
@@ -166,6 +216,9 @@ function createStore(): AgentTraceStore {
     dismissNotice() {
       publish({ notice: null })
     },
+    dismissDraftNotice() {
+      publish({ draftNotice: null })
+    },
   }
 }
 
@@ -202,6 +255,27 @@ export function ApprovalBanner() {
         去审批
       </Link>
       <Button type="text" size="small" aria-label="关闭审批提示" onClick={agentTrace.dismissNotice}>
+        <X size={15} />
+      </Button>
+    </div>
+  )
+}
+
+// AI 提交装机方案时的提示条：与审批提示条同款样式，一键直达装机确认向导。
+export function InstallDraftBanner() {
+  const { draftNotice } = useTrace()
+  if (!draftNotice) return null
+  return (
+    <div className="approvalBanner" role="alert">
+      <PackagePlus size={18} aria-hidden />
+      <div className="bannerText">
+        <Status tone="info">装机确认</Status>
+        <strong>AI 提交了装机方案「{draftNotice.name}」，需要你核对后确认</strong>
+      </div>
+      <Link className="link" to={`/install/${draftNotice.draftId}`}>
+        去核对
+      </Link>
+      <Button type="text" size="small" aria-label="关闭装机提示" onClick={agentTrace.dismissDraftNotice}>
         <X size={15} />
       </Button>
     </div>

@@ -99,6 +99,39 @@
     color-mix(in srgb, var(--type-portable) 8%, var(--paper))
   );
   --type-portable-ring: color-mix(in srgb, var(--type-portable) 30%, transparent);
+  /* 额外 4 套图标底座色：基于已有语义色派生，不引入硬编码色值。 */
+  --base-emerald: var(--status-success);
+  --base-emerald-soft: color-mix(in srgb, var(--status-success) 14%, transparent);
+  --base-emerald-grad: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--status-success) 24%, var(--paper)),
+    color-mix(in srgb, var(--status-success) 8%, var(--paper))
+  );
+  --base-emerald-ring: color-mix(in srgb, var(--status-success) 30%, transparent);
+  --base-rose: var(--status-error);
+  --base-rose-soft: color-mix(in srgb, var(--status-error) 14%, transparent);
+  --base-rose-grad: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--status-error) 24%, var(--paper)),
+    color-mix(in srgb, var(--status-error) 8%, var(--paper))
+  );
+  --base-rose-ring: color-mix(in srgb, var(--status-error) 30%, transparent);
+  --base-indigo: var(--ai-tone);
+  --base-indigo-soft: color-mix(in srgb, var(--ai-tone) 14%, transparent);
+  --base-indigo-grad: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--ai-tone) 24%, var(--paper)),
+    color-mix(in srgb, var(--ai-tone) 8%, var(--paper))
+  );
+  --base-indigo-ring: color-mix(in srgb, var(--ai-tone) 30%, transparent);
+  --base-slate: var(--status-neutral);
+  --base-slate-soft: color-mix(in srgb, var(--status-neutral) 16%, transparent);
+  --base-slate-grad: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--status-neutral) 24%, var(--paper)),
+    color-mix(in srgb, var(--status-neutral) 8%, var(--paper))
+  );
+  --base-slate-ring: color-mix(in srgb, var(--status-neutral) 30%, transparent);
   /* 空间构成三色：程序蓝 / 数据青绿 / 日志橙 */
   --usage-program: var(--tile-blue);
   --usage-data: var(--tile-teal);

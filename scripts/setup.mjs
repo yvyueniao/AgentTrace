@@ -84,6 +84,137 @@ async function askConfirm(promptText, defaultYes = true) {
   }
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function normalizedPath(value) {
+  const resolved = path.resolve(String(value))
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
+// 探测端口上的服务身份：free（连不上）/ foreign（被别的程序占用）/ agenttrace（当前或旧版守护进程）。
+async function probeDaemon(timeoutMs = 1500) {
+  let response
+  try {
+    response = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(timeoutMs) })
+  } catch (error) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') return { state: 'foreign', reason: '端口有程序占用但没有响应健康检查' }
+    return { state: 'free' }
+  }
+  const payload = await response.json().catch(() => null)
+  if (!payload || typeof payload !== 'object') return { state: 'foreign', reason: '响应不是 JSON' }
+  const health = payload.data && typeof payload.data === 'object' ? payload.data : payload
+  if (health.service !== 'agenttrace-daemon') return { state: 'foreign', reason: '服务标识不是 AgentTrace' }
+  return { state: 'agenttrace', health }
+}
+
+async function inspectProcess(pid) {
+  if (process.platform !== 'win32') return null
+  const script = `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $p = Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}" | Select-Object Name, CommandLine; if ($p) { $p | ConvertTo-Json -Compress }`
+  try {
+    const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      windowsHide: true,
+      timeout: 15000,
+      encoding: 'utf8',
+    })
+    const raw = String(stdout ?? '').trim()
+    if (raw === '') return null
+    const parsed = JSON.parse(raw)
+    return { name: String(parsed.Name ?? ''), commandLine: String(parsed.CommandLine ?? '') }
+  } catch {
+    return null
+  }
+}
+
+// 结束前再核对一次：进程名必须是 node.exe、命令行含 http-server.mjs，且当前 /api/health 的 pid 与刚才完全一致。
+async function verifyDaemonProcess(pid) {
+  const probe = await probeDaemon(1200)
+  if (probe.state !== 'agenttrace' || Number(probe.health.pid) !== Number(pid)) return false
+  const proc = await inspectProcess(pid)
+  if (!proc) return false
+  if (!/^node(\.exe)?$/i.test(proc.name.trim())) return false
+  if (!proc.commandLine.toLowerCase().includes('http-server.mjs')) return false
+  return true
+}
+
+async function stopDaemonAndWait(pid) {
+  try {
+    await execFileAsync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 20000 })
+  } catch {
+    /* 进程可能刚好自己退出，下面用健康检查确认 */
+  }
+  const deadline = Date.now() + 8000
+  while (Date.now() < deadline) {
+    const probe = await probeDaemon(800)
+    if (probe.state !== 'agenttrace') return true
+    await sleep(300)
+  }
+  return false
+}
+
+// 启动前核对端口上的旧进程：是旧版本或来自其他安装目录时，先让用户确认，再按进程身份校验后结束它。
+async function checkExistingDaemon() {
+  const probe = await probeDaemon(1500)
+  if (probe.state === 'free') return
+  if (probe.state === 'foreign') {
+    console.log(`检测到端口 ${config.port} 已被其他程序占用（不是 AgentTrace），继续安装会启动失败。`)
+    console.log(`请先关闭占用 ${config.port} 端口的程序，或换一个端口运行，例如：node scripts/setup.mjs --port ${config.port + 1}`)
+    process.exit(1)
+  }
+  const pid = Number(probe.health.pid)
+  let statusResponse = null
+  try {
+    statusResponse = await fetch(`${base}/api/skill/status`, { signal: AbortSignal.timeout(1500) })
+  } catch {
+    statusResponse = null
+  }
+  const statusPayload = statusResponse ? await statusResponse.json().catch(() => null) : null
+  const oldVersion = !statusResponse || statusResponse.status === 404 || !statusPayload || statusPayload.ok !== true
+
+  let serverPath = null
+  try {
+    const response = await fetch(`${base}/api/mcp/config`, { signal: AbortSignal.timeout(1500) })
+    const payload = await response.json().catch(() => null)
+    if (payload?.ok === true && typeof payload.data?.serverPath === 'string') serverPath = payload.data.serverPath
+  } catch {
+    serverPath = null
+  }
+  const expectedServerPath = path.join(ROOT_DIR, 'mcp', 'server.mjs')
+  const otherInstall = !serverPath || normalizedPath(serverPath) !== normalizedPath(expectedServerPath)
+  if (!oldVersion && !otherInstall) return
+
+  const dir = serverPath ? path.dirname(serverPath) : '未知（旧版本未提供安装路径）'
+  console.log(`检测到另一个 AgentTrace 正在运行（运行编号 ${pid}，目录 ${dir}）。继续安装需要先结束它；结束它会同时停止它托管的正在运行的软件。`)
+  if (!Number.isInteger(pid) || pid <= 0) {
+    console.log('无法确认这个进程就是那个旧版 AgentTrace，请手动关闭后重试。')
+    process.exit(1)
+  }
+  let agreed = autoYes
+  if (!agreed) {
+    if (!process.stdin.isTTY) {
+      console.log('当前不是交互式终端，无法向你确认是否结束它；为避免误杀进程已中止。')
+      console.log('请先手动关闭正在运行的 AgentTrace，或加 --yes 参数重新运行（例如：node scripts/setup.mjs --yes）。')
+      process.exit(1)
+    }
+    agreed = await askConfirm('是否结束它并继续安装？[y/N] ', false)
+  }
+  if (!agreed) {
+    console.log('已取消：没有结束正在运行的 AgentTrace，安装中止。')
+    process.exit(1)
+  }
+  if (!(await verifyDaemonProcess(pid))) {
+    console.log('无法确认这个进程就是那个旧版 AgentTrace，请手动关闭后重试。')
+    process.exit(1)
+  }
+  console.log(`正在结束旧的 AgentTrace（运行编号 ${pid}）…`)
+  if (!(await stopDaemonAndWait(pid))) {
+    console.log('旧版 AgentTrace 没能在 8 秒内退出，请手动关闭后重试。')
+    process.exit(1)
+  }
+  console.log('旧版 AgentTrace 已结束，继续安装当前版本。')
+}
+
 const flags = parseArgs(process.argv.slice(2))
 const autoYes = Boolean(flags.yes || flags.y)
 const noOpen = Boolean(flags['no-open'])
@@ -131,6 +262,7 @@ async function main() {
     console.log('[2/6] 管理界面已就绪（免编译模式）')
   }
 
+  await checkExistingDaemon()
   console.log(`[3/6] 正在启动本机后台服务（http://127.0.0.1:${config.port}）…`)
   await runNode(CLI_PATH, ['ensure'], env)
 

@@ -52,10 +52,12 @@ async function runPs(script, timeout = 120000) {
   return stdout
 }
 
-async function api(method, urlPath, body) {
+async function api(method, urlPath, body, extraHeaders) {
+  const headers = { ...(extraHeaders ?? {}) }
+  if (body) headers['Content-Type'] = 'application/json'
   const response = await fetch(base + urlPath, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    headers: Object.keys(headers).length > 0 ? headers : undefined,
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(900000),
   })
@@ -128,6 +130,39 @@ function buildSources() {
 
   // A script installed through the command line entry.
   write(path.join(sources, 'cli-script', 'main.js'), "console.log('cli-script ok')\nprocess.exit(0)\n")
+
+  // 支持通过环境变量外迁数据目录的脚本
+  write(
+    path.join(sources, 'data-env', 'main.js'),
+    `import fs from 'node:fs'
+import path from 'node:path'
+const dir = process.env.DEMO_DATA_DIR
+if (!dir) {
+  console.error('missing DEMO_DATA_DIR')
+  process.exit(2)
+}
+fs.mkdirSync(dir, { recursive: true })
+fs.writeFileSync(path.join(dir, 'data.txt'), 'env-data ok')
+console.log('data-env wrote ' + path.join(dir, 'data.txt'))
+`,
+  )
+
+  // 支持通过启动参数外迁数据目录的脚本
+  write(
+    path.join(sources, 'data-arg', 'main.js'),
+    `import fs from 'node:fs'
+import path from 'node:path'
+const flag = process.argv.indexOf('--data-dir')
+const dir = flag >= 0 ? process.argv[flag + 1] : null
+if (!dir) {
+  console.error('missing --data-dir')
+  process.exit(2)
+}
+fs.mkdirSync(dir, { recursive: true })
+fs.writeFileSync(path.join(dir, 'data.txt'), 'arg-data ok')
+console.log('data-arg wrote ' + path.join(dir, 'data.txt'))
+`,
+  )
 
   // Samples wrapped in one outer folder, like a downloaded repository archive.
   write(path.join(sources, 'nested', 'site-main', 'index.html'), '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>nested site</title></head><body><h1>nested site</h1></body></html>\n')
@@ -343,15 +378,19 @@ async function run() {
     manifest: { launch: { args: ['-t', '127.0.0.1'] } },
   })
   const portableManifest = JSON.parse(fs.readFileSync(path.join(root, 'apps', 'portable-ping', 'agenttrace.app.json'), 'utf8'))
-  const portableDetail = await must('GET', '/api/apps/portable-ping?fresh=1')
+  // 验收结束会立刻停止进程；后台采样快照可能刚好是停止前那一帧，这里轮询等状态落定。
+  const portableDetail = await waitFor(async () => {
+    const detail = await must('GET', '/api/apps/portable-ping?fresh=1')
+    return detail.status === 'stopped' ? detail : null
+  }, 6000, 500)
   record(
     'portable_exe：自动识别笼内 exe 路径并验活',
     portableFinalize.verification.ok === true &&
       portableFinalize.verification.kind === 'portable_exe' &&
       norm(portableManifest.launch.command) === 'app/ping.exe' &&
       norm(portableManifest.launch.cwd) === 'app' &&
-      portableDetail.status === 'stopped',
-    `command=${portableManifest.launch.command} cwd=${portableManifest.launch.cwd} 验收=${portableFinalize.verification.kind} 状态=${portableDetail.status}`,
+      portableDetail?.status === 'stopped',
+    `command=${portableManifest.launch.command} cwd=${portableManifest.launch.cwd} 验收=${portableFinalize.verification.kind} 状态=${portableDetail?.status}`,
   )
 
   // ---- 6b. archives that wrap everything in one outer folder ----
@@ -452,6 +491,542 @@ async function run() {
     '独立命令行脚本跑通全流程',
     cliCode === 0 && cliReport?.ok === true && fs.existsSync(path.join(root, 'apps', 'cli-script', 'agenttrace.app.json')),
     `exit=${cliCode} stoppedAt=${cliReport?.stoppedAt ?? '无'} 验收=${cliReport?.phases?.finalize?.data?.verification?.kind}`,
+  )
+
+  // ---- 8. install drafts (wizard confirmation) ----
+  const draftsDir = path.join(root, 'install-drafts')
+  const waitDraft = (draftId, statuses, timeoutMs = 90000) =>
+    waitFor(async () => {
+      const result = await api('GET', `/api/install/drafts/${draftId}`)
+      return result.ok && statuses.includes(result.data?.draft?.status) ? result.data.draft : null
+    }, timeoutMs, 700)
+
+  // 8.1 创建草稿（真实预检 + 依赖预览 + 目标路径），appsDir 不被触碰
+  const draftGood = (
+    await must('POST', '/api/install/drafts', {
+      open: false,
+      plan: {
+        id: 'draft-good',
+        type: 'web_service',
+        name: '草稿安装的小工具',
+        description: '通过装机草稿安装的演示小工具',
+        source: { kind: 'local', path: path.join(sources, 'good-web') },
+        shortcut: true,
+        envKeyNames: [],
+        params: [],
+        dataPaths: [],
+        outputPaths: [],
+        externalPaths: [],
+        verifyTimeoutMs: 30000,
+      },
+      dataDir: { mode: 'default' },
+      icon: { kind: 'builtin', name: 'notebook', base: 'teal' },
+    })
+  ).draft
+  const draftCage = path.join(root, 'apps', 'draft-good')
+  record(
+    '草稿创建：真实预检 + 依赖预览 + 目标路径由守护进程计算',
+    draftGood.status === 'pending' &&
+      draftGood.preflight?.ok === true &&
+      draftGood.preflight?.security?.level !== 'red' &&
+      draftGood.dependencyPreview?.available === true &&
+      draftGood.dependencyPreview.plans[0]?.kind === 'npm' &&
+      draftGood.dependencyPreview.plans[0]?.cwd === path.join(draftCage, 'app') &&
+      draftGood.targets.cage === draftCage &&
+      draftGood.targets.shortcut === path.join(desktop, 'AgentTrace - 草稿安装的小工具.lnk') &&
+      draftGood.wizardUrl.includes(`/#/install/${draftGood.draftId}`) &&
+      draftGood.icon?.kind === 'builtin' &&
+      fs.existsSync(path.join(draftsDir, `${draftGood.draftId}.json`)),
+    `draftId=${draftGood.draftId} 安全=${draftGood.preflight?.security?.level} 依赖=${draftGood.dependencyPreview?.plans?.map((item) => item.kind).join(',')} port=${draftGood.plan?.port}`,
+  )
+  record('草稿创建后不触碰 appsDir（笼子目录尚未出现）', !fs.existsSync(draftCage), `cageExists=${fs.existsSync(draftCage)}`)
+  const listBeforeConfirm = await must('GET', '/api/install/drafts')
+  record(
+    'GET /api/install/drafts 列出 pending 草稿',
+    listBeforeConfirm.drafts.some((item) => item.draftId === draftGood.draftId && item.status === 'pending'),
+    `drafts=${listBeforeConfirm.drafts.length}`,
+  )
+
+  // 8.2 用户编辑草稿
+  const edited = await must('PUT', `/api/install/drafts/${draftGood.draftId}`, {
+    name: '草稿安装的小工具（已改名）',
+    description: '用户核对后改过的简介',
+    shortcut: true,
+    icon: { kind: 'builtin', name: 'microscope', base: 'purple' },
+  })
+  record(
+    '用户可编辑草稿的名称、简介与内置图标',
+    edited.draft.plan.name === '草稿安装的小工具（已改名）' &&
+      edited.draft.plan.description === '用户核对后改过的简介' &&
+      edited.draft.icon?.name === 'microscope' &&
+      edited.draft.icon?.base === 'purple',
+    `name=${edited.draft.plan.name} icon=${edited.draft.icon?.name}`,
+  )
+
+  // 8.3 图标上传 / 读取 / 校验
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
+  const uploadRes = await fetch(`${base}/api/install/drafts/${draftGood.draftId}/icon`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'image/png' },
+    body: pngBytes,
+  })
+  const uploadPayload = await uploadRes.json().catch(() => null)
+  const draftIconRes = await fetch(`${base}/api/install/drafts/${draftGood.draftId}/icon`)
+  const draftIconBody = Buffer.from(await draftIconRes.arrayBuffer())
+  record(
+    '草稿图标上传（raw 二进制）并可通过 GET 读取',
+    uploadRes.status === 200 &&
+      uploadPayload?.ok === true &&
+      uploadPayload.data?.draft?.icon?.kind === 'custom' &&
+      uploadPayload.data.draft.icon.file === 'icon.png' &&
+      draftIconRes.status === 200 &&
+      draftIconRes.headers.get('x-content-type-options') === 'nosniff' &&
+      draftIconBody.equals(pngBytes),
+    `upload=${uploadRes.status} get=${draftIconRes.status} bytes=${draftIconBody.length}`,
+  )
+  const badMagic = await fetch(`${base}/api/install/drafts/${draftGood.draftId}/icon`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'image/png' },
+    body: Buffer.from('not a png'),
+  })
+  const badMagicPayload = await badMagic.json().catch(() => null)
+  record(
+    '图标上传：扩展名与内容不符返回 415',
+    badMagic.status === 415 && badMagicPayload?.error?.code === 'ICON_FORMAT_UNSUPPORTED',
+    `${badMagic.status} ${badMagicPayload?.error?.code}`,
+  )
+  const unsafeSvg = await fetch(`${base}/api/install/drafts/${draftGood.draftId}/icon`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'image/svg+xml' },
+    body: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+  })
+  const unsafeSvgPayload = await unsafeSvg.json().catch(() => null)
+  record(
+    '图标上传：含脚本的 SVG 返回 400 ICON_UNSAFE_SVG',
+    unsafeSvg.status === 400 && unsafeSvgPayload?.error?.code === 'ICON_UNSAFE_SVG',
+    `${unsafeSvg.status} ${unsafeSvgPayload?.error?.code}`,
+  )
+  const tooLarge = await fetch(`${base}/api/install/drafts/${draftGood.draftId}/icon`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'image/png' },
+    body: Buffer.concat([pngBytes, Buffer.alloc(512 * 1024, 1)]),
+  })
+  const tooLargePayload = await tooLarge.json().catch(() => null)
+  record(
+    '图标上传：超过 512KB 返回 413 ICON_TOO_LARGE',
+    tooLarge.status === 413 && tooLargePayload?.error?.code === 'ICON_TOO_LARGE',
+    `${tooLarge.status} ${tooLargePayload?.error?.code}`,
+  )
+
+  // 8.4 用户确认 -> 异步安装成功
+  const confirmGood = await must('POST', `/api/install/drafts/${draftGood.draftId}/confirm`, {})
+  record(
+    '用户确认后立即返回 installing 状态',
+    confirmGood.draft.status === 'installing' && confirmGood.draft.progress.phase === 'scaffold',
+    `status=${confirmGood.draft.status} phase=${confirmGood.draft.progress.phase}`,
+  )
+  const installedGood = await waitDraft(draftGood.draftId, ['installed', 'failed'])
+  const goodDraftManifest = fs.existsSync(path.join(draftCage, 'agenttrace.app.json'))
+    ? JSON.parse(fs.readFileSync(path.join(draftCage, 'agenttrace.app.json'), 'utf8'))
+    : null
+  record(
+    '草稿全流程：确认 → 真机验收 → 安装成功并写回草稿结果',
+    installedGood?.status === 'installed' &&
+      installedGood.progress?.phase === 'done' &&
+      installedGood.result?.appId === 'draft-good' &&
+      installedGood.result?.handover?.dataDir === path.join(draftCage, 'data') &&
+      installedGood.error === null &&
+      goodDraftManifest?.icon?.kind === 'custom' &&
+      goodDraftManifest?.description === '用户核对后改过的简介' &&
+      fs.existsSync(path.join(draftCage, 'icon.png')) &&
+      fs.existsSync(path.join(desktop, 'AgentTrace - 草稿安装的小工具（已改名）.lnk')),
+    `status=${installedGood?.status} error=${installedGood?.error?.code ?? '无'} cageIcon=${fs.existsSync(path.join(draftCage, 'icon.png'))}`,
+  )
+  const appIconAfterInstall = await fetch(`${base}/api/apps/draft-good/icon`)
+  const appIconAfterBody = Buffer.from(await appIconAfterInstall.arrayBuffer())
+  record(
+    '安装后 GET /api/apps/:id/icon 返回移入笼子的自定义图标',
+    appIconAfterInstall.status === 200 &&
+      appIconAfterInstall.headers.get('content-type') === 'image/png' &&
+      appIconAfterInstall.headers.get('cache-control') === 'no-store' &&
+      appIconAfterBody.equals(pngBytes),
+    `status=${appIconAfterInstall.status} bytes=${appIconAfterBody.length}`,
+  )
+  const logsAfterGood = await must('GET', '/api/system/logs?limit=500')
+  const draftActions = new Set(logsAfterGood.entries.map((entry) => entry.action))
+  record(
+    '装机草稿全阶段写入系统台账',
+    ['install.draft.create', 'install.draft.update', 'install.draft.icon', 'install.draft.confirm'].every((action) => draftActions.has(action)),
+    [...draftActions].filter((action) => action.startsWith('install.draft')).join(','),
+  )
+
+  // 8.5 mcp actor 一律 403（编辑 / 确认 / 上传图标 / 删除图标）
+  const draftPerm = (
+    await must('POST', '/api/install/drafts', {
+      open: false,
+      plan: {
+        id: 'draft-perm',
+        type: 'script',
+        name: '权限测试草稿',
+        source: { kind: 'local', path: path.join(sources, 'cli-script') },
+      },
+      dataDir: { mode: 'default' },
+      icon: { kind: 'builtin', name: 'terminal', base: 'orange' },
+    })
+  ).draft
+  const mcpHeaders = { 'X-AgentTrace-Actor': 'mcp', 'X-AgentTrace-Tool': 'draft_probe' }
+  const mcpEdit = await api('PUT', `/api/install/drafts/${draftPerm.draftId}`, { name: 'AI 改名' }, mcpHeaders)
+  const mcpConfirm = await api('POST', `/api/install/drafts/${draftPerm.draftId}/confirm`, {}, mcpHeaders)
+  const mcpIconUpload = await fetch(`${base}/api/install/drafts/${draftPerm.draftId}/icon`, {
+    method: 'POST',
+    headers: { ...mcpHeaders, 'Content-Type': 'image/png' },
+    body: pngBytes,
+  })
+  const mcpIconUploadPayload = await mcpIconUpload.json().catch(() => null)
+  const mcpIconDelete = await api('DELETE', `/api/install/drafts/${draftPerm.draftId}/icon`, undefined, mcpHeaders)
+  const permAfterMcp = await must('GET', `/api/install/drafts/${draftPerm.draftId}`)
+  record(
+    'mcp 编辑 / 确认 / 上传图标 / 删除图标一律 403 且草稿保持 pending',
+    mcpEdit.status === 403 &&
+      mcpEdit.error?.code === 'DRAFT_EDIT_USER_ONLY' &&
+      mcpConfirm.status === 403 &&
+      mcpConfirm.error?.code === 'DRAFT_CONFIRM_USER_ONLY' &&
+      mcpIconUpload.status === 403 &&
+      mcpIconUploadPayload?.error?.code === 'ICON_UPLOAD_USER_ONLY' &&
+      mcpIconDelete.status === 403 &&
+      mcpIconDelete.error?.code === 'ICON_UPLOAD_USER_ONLY' &&
+      permAfterMcp.draft.status === 'pending' &&
+      permAfterMcp.draft.plan.name === '权限测试草稿' &&
+      !fs.existsSync(path.join(root, 'apps', 'draft-perm')),
+    `edit=${mcpEdit.status}/${mcpEdit.error?.code} confirm=${mcpConfirm.status}/${mcpConfirm.error?.code} icon=${mcpIconUpload.status}/${mcpIconUploadPayload?.error?.code} delete=${mcpIconDelete.status}`,
+  )
+  const userUploadPerm = await fetch(`${base}/api/install/drafts/${draftPerm.draftId}/icon`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'image/png' },
+    body: pngBytes,
+  })
+  const userClearPerm = await must('DELETE', `/api/install/drafts/${draftPerm.draftId}/icon`)
+  record(
+    '删除暂存图标后回落到创建时的内置图标',
+    userUploadPerm.status === 200 && userClearPerm.draft.icon?.kind === 'builtin' && userClearPerm.draft.icon?.name === 'terminal',
+    `icon=${JSON.stringify(userClearPerm.draft.icon)}`,
+  )
+  const cancelled = await must('POST', `/api/install/drafts/${draftPerm.draftId}/cancel`, {})
+  const cancelAgain = await api('POST', `/api/install/drafts/${draftPerm.draftId}/cancel`, {})
+  record(
+    '取消草稿：pending → cancelled，且不触碰 appsDir',
+    cancelled.draft.status === 'cancelled' &&
+      cancelAgain.status === 409 &&
+      cancelAgain.error?.code === 'DRAFT_NOT_PENDING' &&
+      !fs.existsSync(path.join(root, 'apps', 'draft-perm')) &&
+      !fs.existsSync(path.join(draftsDir, draftPerm.draftId)),
+    `status=${cancelled.draft.status} again=${cancelAgain.status}/${cancelAgain.error?.code}`,
+  )
+  const missingDraft = await api('GET', '/api/install/drafts/draft-notexist-0000')
+  record('未知草稿返回 404 DRAFT_NOT_FOUND', missingDraft.status === 404 && missingDraft.error?.code === 'DRAFT_NOT_FOUND', `${missingDraft.status} ${missingDraft.error?.code}`)
+
+  // 8.6 草稿过期（惰性过期 + 清理暂存图标）
+  const draftExpire = (
+    await must('POST', '/api/install/drafts', {
+      open: false,
+      plan: { id: 'draft-expire', type: 'script', name: '过期测试', source: { kind: 'local', path: path.join(sources, 'cli-script') } },
+      dataDir: { mode: 'default' },
+      icon: { kind: 'builtin', name: 'book', base: 'blue' },
+    })
+  ).draft
+  await fetch(`${base}/api/install/drafts/${draftExpire.draftId}/icon`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'image/png' },
+    body: pngBytes,
+  })
+  const expireFile = path.join(draftsDir, `${draftExpire.draftId}.json`)
+  const expireRaw = JSON.parse(fs.readFileSync(expireFile, 'utf8'))
+  expireRaw.expiresAt = new Date(Date.now() - 60000).toISOString()
+  fs.writeFileSync(expireFile, JSON.stringify(expireRaw, null, 2))
+  const expired = await must('GET', `/api/install/drafts/${draftExpire.draftId}`)
+  const expiredConfirm = await api('POST', `/api/install/drafts/${draftExpire.draftId}/confirm`, {})
+  const expiredIcon = await fetch(`${base}/api/install/drafts/${draftExpire.draftId}/icon`)
+  record(
+    '草稿 30 分钟未确认惰性过期并清理暂存图标',
+    expired.draft.status === 'expired' &&
+      !fs.existsSync(path.join(draftsDir, draftExpire.draftId)) &&
+      expiredConfirm.status === 409 &&
+      expiredConfirm.error?.code === 'DRAFT_EXPIRED' &&
+      expiredIcon.status === 404,
+    `status=${expired.draft.status} confirm=${expiredConfirm.status}/${expiredConfirm.error?.code} icon=${expiredIcon.status}`,
+  )
+
+  // 8.7 红色风险未 acceptRisk 时 409
+  const draftRisky = (
+    await must('POST', '/api/install/drafts', {
+      open: false,
+      plan: { id: 'draft-risky', type: 'script', name: '高风险草稿', source: { kind: 'local', path: path.join(sources, 'risky') } },
+      dataDir: { mode: 'default' },
+    })
+  ).draft
+  const riskyBlocked = await api('POST', `/api/install/drafts/${draftRisky.draftId}/confirm`, {})
+  record(
+    '红色风险未 acceptRisk 时确认返回 409 RISK_NOT_ACCEPTED',
+    draftRisky.preflight?.security?.level === 'red' &&
+      riskyBlocked.status === 409 &&
+      riskyBlocked.error?.code === 'RISK_NOT_ACCEPTED' &&
+      !fs.existsSync(path.join(root, 'apps', 'draft-risky')),
+    `level=${draftRisky.preflight?.security?.level} confirm=${riskyBlocked.status}/${riskyBlocked.error?.code}`,
+  )
+  await must('PUT', `/api/install/drafts/${draftRisky.draftId}`, { acceptRisk: true })
+  await must('POST', `/api/install/drafts/${draftRisky.draftId}/confirm`, {})
+  const installedRisky = await waitDraft(draftRisky.draftId, ['installed', 'failed'])
+  record(
+    '用户明确接受风险后红色草稿可安装成功',
+    installedRisky?.status === 'installed' && fs.existsSync(path.join(root, 'apps', 'draft-risky', 'agenttrace.app.json')),
+    `status=${installedRisky?.status} error=${installedRisky?.error?.code ?? '无'}`,
+  )
+
+  // 8.8 失败自动回滚且草稿 status === failed
+  const draftBad = (
+    await must('POST', '/api/install/drafts', {
+      open: false,
+      plan: { id: 'draft-bad', type: 'web_service', name: '失败回滚草稿', source: { kind: 'local', path: path.join(sources, 'bad-web') } },
+      dataDir: { mode: 'default' },
+    })
+  ).draft
+  await must('POST', `/api/install/drafts/${draftBad.draftId}/confirm`, {})
+  const failedBad = await waitDraft(draftBad.draftId, ['installed', 'failed'])
+  const appsAfterBadDraft = await must('GET', '/api/apps')
+  record(
+    '草稿安装失败：自动回滚且草稿 status === failed',
+    failedBad?.status === 'failed' &&
+      failedBad.progress?.phase === 'failed' &&
+      failedBad.error?.code === 'VERIFY_FAILED' &&
+      failedBad.error?.details?.rollback?.rolledBack === true &&
+      !fs.existsSync(path.join(root, 'apps', 'draft-bad')) &&
+      !appsAfterBadDraft.some((app) => app.id === 'draft-bad'),
+    `status=${failedBad?.status} code=${failedBad?.error?.code} rolledBack=${failedBad?.error?.details?.rollback?.rolledBack}`,
+  )
+
+  // 8.9 dataDir：default / custom+env / custom+arg（string 与 string[]）/ 不支持或未接线
+  const customEnvDir = path.join(root, 'custom-data', 'env-tool')
+  const draftEnv = (
+    await must('POST', '/api/install/drafts', {
+      open: false,
+      plan: { id: 'draft-env-data', type: 'script', name: '外迁数据目录（环境变量）', source: { kind: 'local', path: path.join(sources, 'data-env') } },
+      dataDir: {
+        mode: 'custom',
+        path: customEnvDir,
+        support: { supported: true, via: 'env', evidence: '软件读取 DEMO_DATA_DIR 环境变量决定数据目录' },
+        wiring: { envKey: 'DEMO_DATA_DIR' },
+      },
+    })
+  ).draft
+  await must('POST', `/api/install/drafts/${draftEnv.draftId}/confirm`, {})
+  const installedEnv = await waitDraft(draftEnv.draftId, ['installed', 'failed'])
+  const envManifest = fs.existsSync(path.join(root, 'apps', 'draft-env-data', 'agenttrace.app.json'))
+    ? JSON.parse(fs.readFileSync(path.join(root, 'apps', 'draft-env-data', 'agenttrace.app.json'), 'utf8'))
+    : null
+  const envAppDetail = await must('GET', '/api/apps/draft-env-data')
+  record(
+    'dataDir custom+env：manifest 记录笼外目录并注入 ${DATA} 环境变量',
+    installedEnv?.status === 'installed' &&
+      envManifest?.dataDir === customEnvDir &&
+      envManifest?.launch?.env?.DEMO_DATA_DIR === '${DATA}' &&
+      fs.existsSync(path.join(customEnvDir, 'data.txt')) &&
+      !fs.existsSync(path.join(root, 'apps', 'draft-env-data', 'data', 'data.txt')) &&
+      installedEnv.result?.handover?.dataDir === customEnvDir &&
+      envAppDetail.dataDir?.custom === true &&
+      envAppDetail.dataDir?.path === customEnvDir &&
+      envAppDetail.dataDir?.exists === true &&
+      envAppDetail.dataDir?.bytes > 0 &&
+      envAppDetail.disk.customDataDir?.path === customEnvDir &&
+      envAppDetail.disk.customDataDir?.bytes > 0 &&
+      envAppDetail.disk.dataBytes === 0 &&
+      envAppDetail.disk.totalBytes === envAppDetail.disk.programBytes + envAppDetail.disk.dataBytes + envAppDetail.disk.logBytes,
+    `status=${installedEnv?.status} manifestDataDir=${envManifest?.dataDir} env=${envManifest?.launch?.env?.DEMO_DATA_DIR} wrote=${fs.existsSync(path.join(customEnvDir, 'data.txt'))} diskData=${envAppDetail.disk.dataBytes} custom=${envAppDetail.disk.customDataDir?.bytes}`,
+  )
+
+  const customArgDir = path.join(root, 'custom-data', 'arg-tool')
+  const draftArg = (
+    await must('POST', '/api/install/drafts', {
+      open: false,
+      plan: { id: 'draft-arg-data', type: 'script', name: '外迁数据目录（参数字符串）', source: { kind: 'local', path: path.join(sources, 'data-arg') } },
+      dataDir: {
+        mode: 'custom',
+        path: customArgDir,
+        support: { supported: true, via: 'arg', evidence: '支持 --data-dir 参数' },
+        wiring: { arg: '--data-dir ${DATA}' },
+      },
+    })
+  ).draft
+  record(
+    'dataDir wiring.arg 传字符串时按空白拆成 token 数组并落盘为 string[]',
+    Array.isArray(draftArg.dataDir?.wiring?.arg) &&
+      draftArg.dataDir.wiring.arg.length === 2 &&
+      draftArg.dataDir.wiring.arg[0] === '--data-dir' &&
+      draftArg.dataDir.wiring.arg[1] === '${DATA}',
+    JSON.stringify(draftArg.dataDir?.wiring?.arg),
+  )
+  await must('POST', `/api/install/drafts/${draftArg.draftId}/confirm`, {})
+  const installedArg = await waitDraft(draftArg.draftId, ['installed', 'failed'])
+  const argManifest = fs.existsSync(path.join(root, 'apps', 'draft-arg-data', 'agenttrace.app.json'))
+    ? JSON.parse(fs.readFileSync(path.join(root, 'apps', 'draft-arg-data', 'agenttrace.app.json'), 'utf8'))
+    : null
+  record(
+    'dataDir custom+arg：追加到既有 args 之后并真实写到笼外目录',
+    installedArg?.status === 'installed' &&
+      argManifest?.dataDir === customArgDir &&
+      Array.isArray(argManifest?.launch?.args) &&
+      argManifest.launch.args[0] === 'main.js' &&
+      argManifest.launch.args.slice(1).join(' ') === '--data-dir ${DATA}' &&
+      fs.existsSync(path.join(customArgDir, 'data.txt')) &&
+      !fs.existsSync(path.join(root, 'apps', 'draft-arg-data', 'data', 'data.txt')),
+    `status=${installedArg?.status} args=${JSON.stringify(argManifest?.launch?.args)} wrote=${fs.existsSync(path.join(customArgDir, 'data.txt'))}`,
+  )
+
+  const customArgArrayDir = path.join(root, 'custom-data', 'arg-array-tool')
+  const draftArgArray = (
+    await must('POST', '/api/install/drafts', {
+      open: false,
+      plan: { id: 'draft-arg-array', type: 'script', name: '外迁数据目录（参数数组）', source: { kind: 'local', path: path.join(sources, 'data-arg') } },
+      dataDir: {
+        mode: 'custom',
+        path: customArgArrayDir,
+        support: { supported: true, via: 'arg', evidence: '支持 --data-dir 参数' },
+        wiring: { arg: ['--data-dir', '', '${DATA}'] },
+      },
+    })
+  ).draft
+  record(
+    'dataDir wiring.arg 传 string[] 时原样使用并丢掉空串',
+    Array.isArray(draftArgArray.dataDir?.wiring?.arg) &&
+      draftArgArray.dataDir.wiring.arg.length === 2 &&
+      draftArgArray.dataDir.wiring.arg[0] === '--data-dir' &&
+      draftArgArray.dataDir.wiring.arg[1] === '${DATA}',
+    JSON.stringify(draftArgArray.dataDir?.wiring?.arg),
+  )
+  await must('POST', `/api/install/drafts/${draftArgArray.draftId}/confirm`, {})
+  const installedArgArray = await waitDraft(draftArgArray.draftId, ['installed', 'failed'])
+  record(
+    'dataDir wiring.arg 数组形式同样完成安装并写到笼外目录',
+    installedArgArray?.status === 'installed' && fs.existsSync(path.join(customArgArrayDir, 'data.txt')),
+    `status=${installedArgArray?.status} wrote=${fs.existsSync(path.join(customArgArrayDir, 'data.txt'))}`,
+  )
+
+  // 不支持外迁：创建时 custom 直接 400；PUT 改成 custom 也 400
+  const unsupportedCreate = await api('POST', '/api/install/drafts', {
+    open: false,
+    plan: { id: 'draft-nosupport', type: 'script', source: { kind: 'local', path: path.join(sources, 'cli-script') } },
+    dataDir: { mode: 'custom', path: path.join(root, 'custom-data', 'nope'), support: { supported: false, via: 'none', evidence: '软件把数据写死在 ./data' } },
+  })
+  record(
+    'dataDir custom 但软件不支持：创建草稿返回 400 DATA_DIR_UNSUPPORTED',
+    unsupportedCreate.status === 400 && unsupportedCreate.error?.code === 'DATA_DIR_UNSUPPORTED',
+    `${unsupportedCreate.status} ${unsupportedCreate.error?.code}`,
+  )
+  const draftRules = (
+    await must('POST', '/api/install/drafts', {
+      open: false,
+      plan: { id: 'draft-data-rules', type: 'script', name: '数据目录规则测试', source: { kind: 'local', path: path.join(sources, 'data-env') } },
+      dataDir: {
+        mode: 'default',
+        support: { supported: true, via: 'env', evidence: '读取 DEMO_DATA_DIR' },
+        wiring: { envKey: 'DEMO_DATA_DIR' },
+      },
+    })
+  ).draft
+  const putUnsupported = await api('PUT', `/api/install/drafts/${draftRules.draftId}`, {
+    dataDir: { mode: 'custom', path: path.join(root, 'custom-data', 'rule-tool') },
+  })
+  record(
+    'PUT 把支持外迁的草稿切到 custom 成功并校验路径',
+    putUnsupported.status === 200 &&
+      putUnsupported.data?.draft?.dataDir?.mode === 'custom' &&
+      putUnsupported.data.draft.targets?.dataDir === path.join(root, 'custom-data', 'rule-tool'),
+    `${putUnsupported.status} path=${putUnsupported.data?.draft?.dataDir?.path}`,
+  )
+  const putInsideCage = await api('PUT', `/api/install/drafts/${draftRules.draftId}`, {
+    dataDir: { mode: 'custom', path: path.join(root, 'apps', 'draft-data-rules', 'data') },
+  })
+  const putRelative = await api('PUT', `/api/install/drafts/${draftRules.draftId}`, {
+    dataDir: { mode: 'custom', path: 'relative/data' },
+  })
+  const putBackDefault = await api('PUT', `/api/install/drafts/${draftRules.draftId}`, { dataDir: { mode: 'default' } })
+  record(
+    'PUT 自定义数据目录拒绝笼内路径与相对路径，可切回 default',
+    putInsideCage.status === 400 &&
+      putInsideCage.error?.code === 'DATA_DIR_INSIDE_CAGE' &&
+      putRelative.status === 400 &&
+      putRelative.error?.code === 'DATA_DIR_INVALID' &&
+      putBackDefault.status === 200 &&
+      putBackDefault.data?.draft?.dataDir?.mode === 'default' &&
+      putBackDefault.data.draft.dataDir.path === path.join(root, 'apps', 'draft-data-rules', 'data'),
+    `inside=${putInsideCage.status}/${putInsideCage.error?.code} relative=${putRelative.status}/${putRelative.error?.code} back=${putBackDefault.status}`,
+  )
+  await must('POST', `/api/install/drafts/${draftRules.draftId}/cancel`, {})
+
+  // 不支持的草稿尝试 PUT custom：用不支持外迁的 default 草稿验证
+  const draftNoSupportDefault = (
+    await must('POST', '/api/install/drafts', {
+      open: false,
+      plan: { id: 'draft-nosupport-default', type: 'script', name: '不支持外迁的默认草稿', source: { kind: 'local', path: path.join(sources, 'cli-script') } },
+      dataDir: { mode: 'default', support: { supported: false, via: 'none', evidence: '写死 ./data' } },
+    })
+  ).draft
+  const putNoSupport = await api('PUT', `/api/install/drafts/${draftNoSupportDefault.draftId}`, {
+    dataDir: { mode: 'custom', path: path.join(root, 'custom-data', 'nope2') },
+  })
+  record(
+    'PUT 不能凭空把不支持外迁的草稿改成 custom',
+    putNoSupport.status === 400 && putNoSupport.error?.code === 'DATA_DIR_UNSUPPORTED',
+    `${putNoSupport.status} ${putNoSupport.error?.code}`,
+  )
+  await must('POST', `/api/install/drafts/${draftNoSupportDefault.draftId}/cancel`, {})
+
+  const badWiringEnv = await api('POST', '/api/install/drafts', {
+    open: false,
+    plan: { id: 'draft-bad-wiring-env', type: 'script', source: { kind: 'local', path: path.join(sources, 'data-env') } },
+    dataDir: { mode: 'default', support: { supported: true, via: 'env', evidence: 'x' }, wiring: { envKey: 'bad-key' } },
+  })
+  const badWiringArg = await api('POST', '/api/install/drafts', {
+    open: false,
+    plan: { id: 'draft-bad-wiring-arg', type: 'script', source: { kind: 'local', path: path.join(sources, 'data-arg') } },
+    dataDir: { mode: 'default', support: { supported: true, via: 'arg', evidence: 'x' }, wiring: { arg: '--data-dir /fixed/path' } },
+  })
+  record(
+    'dataDir 接线不合法（envKey 非法 / arg 不含 ${DATA}）返回 400 DATA_DIR_NOT_WIRED',
+    badWiringEnv.status === 400 &&
+      badWiringEnv.error?.code === 'DATA_DIR_NOT_WIRED' &&
+      badWiringArg.status === 400 &&
+      badWiringArg.error?.code === 'DATA_DIR_NOT_WIRED',
+    `env=${badWiringEnv.status}/${badWiringEnv.error?.code} arg=${badWiringArg.status}/${badWiringArg.error?.code}`,
+  )
+
+  // 8.10 卸载回执含 customDataDir 且目录永不删除
+  const uninstallEnvBlocked = await api('POST', '/api/apps/draft-env-data/uninstall', {
+    keepData: true,
+    deleteExternalPaths: [customEnvDir],
+  })
+  const uninstallEnv = await must('POST', '/api/apps/draft-env-data/uninstall', { keepData: true })
+  const customStep = uninstallEnv.steps.find((step) => step.step === 'customDataDir')
+  record(
+    '卸载：不接受把笼外数据目录当 externalPaths 删除，回执如实保留 customDataDir',
+    uninstallEnvBlocked.status === 400 &&
+      uninstallEnvBlocked.error?.code === 'INVALID_EXTERNAL_PATH' &&
+      customStep?.path === customEnvDir &&
+      customStep?.kept === true &&
+      customStep?.exists === true &&
+      customStep?.bytes > 0 &&
+      String(customStep?.note).includes('保留') &&
+      fs.existsSync(path.join(customEnvDir, 'data.txt')) &&
+      uninstallEnv.backup?.customDataDir?.copied === false &&
+      uninstallEnv.backup.entries.every((entry) => !String(entry.source).includes('custom-data')) &&
+      !fs.existsSync(path.join(root, 'apps', 'draft-env-data')),
+    `blocked=${uninstallEnvBlocked.status}/${uninstallEnvBlocked.error?.code} kept=${customStep?.kept} dirExists=${fs.existsSync(path.join(customEnvDir, 'data.txt'))} backupCopied=${uninstallEnv.backup?.customDataDir?.copied}`,
+  )
+  const uninstallArg = await must('POST', '/api/apps/draft-arg-data/uninstall', { keepData: false })
+  record(
+    '卸载 custom+arg 应用后笼外数据目录仍在',
+    uninstallArg.steps.some((step) => step.step === 'customDataDir' && step.kept === true && step.path === customArgDir) &&
+      fs.existsSync(path.join(customArgDir, 'data.txt')),
+    `kept=${fs.existsSync(path.join(customArgDir, 'data.txt'))}`,
   )
 
   const finalApps = await must('GET', '/api/apps')

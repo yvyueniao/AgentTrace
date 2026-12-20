@@ -205,7 +205,14 @@ export function AppDetail({
 
       <section className="detailSection">
         <div className="detailHero">
-          <TypeIcon type={detail.type} name={detail.name} id={detail.id} size="lg" />
+          <TypeIcon
+            type={detail.type}
+            name={detail.name}
+            id={detail.id}
+            size="lg"
+            icon={detail.icon}
+            iconUrl={repository.iconUrl({ kind: 'app', id: detail.id })}
+          />
           <div className="detailHeroBody">
             <div className="detailHeroMeta">
               <Status tone={view.tone}>{view.label}</Status>
@@ -312,6 +319,14 @@ export function AppDetail({
               打开
             </Pill>
           </div>
+          {detail.dataDir?.custom === true && (
+            <div className="cageRow">
+              <span>数据目录</span>
+              <strong className="mono">
+                {detail.dataDir.path}（{formatBytes(detail.dataDir.bytes)}，默认保留不动）
+              </strong>
+            </div>
+          )}
           <ul className="isolationList">
             <li>
               <span className="fileLabel">

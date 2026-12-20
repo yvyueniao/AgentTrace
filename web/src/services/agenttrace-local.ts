@@ -1,20 +1,23 @@
-import { createApiClient } from './agenttrace-api'
+import { ApiError, createApiClient } from './agenttrace-api'
 import type {
   AgentTraceEvent,
   AgentTraceRepository,
-  Approval,
-  ApprovalDecision,
-  ApprovalResolved,
   AppDetail,
+  AppIconSpec,
   AppLogs,
   AppParam,
   AppParamsPayload,
   AppSummary,
+  Approval,
+  ApprovalDecision,
+  ApprovalResolved,
   CheckupResult,
   ConfigPatch,
   ConfigUpdateResult,
   DaemonConfig,
   Health,
+  InstallDraft,
+  InstallDraftPatch,
   LauncherShortcut,
   LaunchPreview,
   McpConfig,
@@ -38,7 +41,22 @@ import type {
 // 守护进程只监听回环地址，公网部署时这里必然连不通，页面会自动落到演示仓库。
 export const DEFAULT_API_BASE = 'http://127.0.0.1:4399'
 const PROBE_TIMEOUT_MS = 1200
-const EVENT_TYPES: AgentTraceEvent['type'][] = ['pending_approval', 'approval_resolved', 'system_log', 'app_state']
+const EVENT_TYPES: AgentTraceEvent['type'][] = [
+  'pending_approval',
+  'approval_resolved',
+  'system_log',
+  'app_state',
+  'install_draft',
+  'install_progress',
+]
+// 浏览器给 .ico 的类型可能为空，按扩展名补齐，避免后端按 Content-Type 拒收。
+const ICON_TYPES: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+}
 
 function query(values: Record<string, string | number | undefined>) {
   const search = new URLSearchParams()
@@ -52,18 +70,80 @@ function query(values: Record<string, string | number | undefined>) {
 export function createLocalRepository(baseUrl = DEFAULT_API_BASE): AgentTraceRepository {
   const call = createApiClient(baseUrl)
   const app = (id: string) => '/api/apps/' + encodeURIComponent(id)
+  const draft = (id: string) => '/api/install/drafts/' + encodeURIComponent(id)
+  // 只在真实见过自定义图标时给出图标地址，避免前端渲染会 404 的 <img>；拼版本号防换图缓存。
+  const customIcons = new Set<string>()
+  const iconVersions = new Map<string, number>()
+  function trackIcon(kind: 'draft' | 'app', id: string, icon: AppIconSpec | null | undefined, bump = false) {
+    const key = kind + ':' + id
+    if (icon?.kind === 'custom') {
+      customIcons.add(key)
+      if (bump || !iconVersions.has(key)) iconVersions.set(key, (iconVersions.get(key) ?? 0) + 1)
+    } else {
+      customIcons.delete(key)
+      iconVersions.delete(key)
+    }
+  }
+  function trackDraft(item: InstallDraft, bump = false) {
+    trackIcon('draft', item.draftId, item.icon, bump)
+    return item
+  }
+  // 图标上传走裸二进制：不能塞进 JSON 客户端（会 base64 膨胀并丢掉流式体积上限）。
+  async function uploadIcon(draftId: string, file: File): Promise<InstallDraft> {
+    const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase()
+    const rawType = file.type === 'image/vnd.microsoft.icon' ? 'image/x-icon' : file.type
+    const response = await fetch(baseUrl + draft(draftId) + '/icon', {
+      method: 'POST',
+      headers: { 'Content-Type': rawType || ICON_TYPES[extension] || 'application/octet-stream' },
+      body: file,
+    })
+    const text = await response.text()
+    let payload: {
+      ok?: boolean
+      data?: { draft?: InstallDraft }
+      error?: { code?: string; message?: string; details?: unknown }
+    }
+    try {
+      payload = text.trim() ? JSON.parse(text) : {}
+    } catch {
+      throw new ApiError('INVALID_RESPONSE', '守护进程返回了无法解析的内容', response.status)
+    }
+    const uploaded = payload.data?.draft
+    if (!response.ok || payload.ok === false || !uploaded) {
+      const error = payload.error
+      throw new ApiError(
+        error?.code ?? 'HTTP_' + response.status,
+        error?.message ?? '请求失败（HTTP ' + response.status + '）',
+        response.status,
+        error?.details,
+      )
+    }
+    return trackDraft(uploaded, true)
+  }
   return {
     mode: 'local',
     health: (signal) => call<Health>('/api/health', { signal, timeoutMs: PROBE_TIMEOUT_MS }),
-    listApps: (options = {}, signal) =>
-      call<AppSummary[]>('/api/apps' + query({ fresh: options.fresh ? '1' : undefined }), { signal }),
-    appDetail: (id, options = {}, signal) =>
-      call<AppDetail>(app(id) + query({ fresh: options.fresh ? '1' : undefined, hours: options.hours }), { signal }),
+    listApps: async (options = {}, signal) => {
+      const rows = await call<AppSummary[]>('/api/apps' + query({ fresh: options.fresh ? '1' : undefined }), { signal })
+      for (const row of rows) trackIcon('app', row.id, row.icon)
+      return rows
+    },
+    appDetail: async (id, options = {}, signal) => {
+      const detail = await call<AppDetail>(
+        app(id) + query({ fresh: options.fresh ? '1' : undefined, hours: options.hours }),
+        { signal },
+      )
+      trackIcon('app', detail.id, detail.icon)
+      return detail
+    },
     appLogs: (id, tail = 200, signal) => call<AppLogs>(app(id) + '/logs' + query({ tail }), { signal }),
     startApp: (id) => call<StartResult>(app(id) + '/start', { method: 'POST', body: {} }),
     stopApp: (id) => call<StopResult>(app(id) + '/stop', { method: 'POST', body: {} }),
     runOnce: (id, options = {}) =>
-      call<RunResult>(app(id) + '/run', { method: 'POST', body: { params: options.params, timeoutMs: options.timeoutMs } }),
+      call<RunResult>(app(id) + '/run', {
+        method: 'POST',
+        body: { params: options.params, timeoutMs: options.timeoutMs },
+      }),
     appParams: (id, signal) => call<AppParamsPayload>(app(id) + '/params', { signal }),
     updateAppParams: (id, params: AppParam[]) =>
       call<AppParamsPayload>(app(id) + '/params', { method: 'PUT', body: { params } }),
@@ -103,6 +183,38 @@ export function createLocalRepository(baseUrl = DEFAULT_API_BASE): AgentTraceRep
           }),
         { signal },
       ),
+    installDrafts: async (signal) => {
+      const data = await call<{ drafts: InstallDraft[] }>('/api/install/drafts', { signal })
+      return data.drafts.map((item) => trackDraft(item))
+    },
+    installDraft: async (draftId, signal) => {
+      const data = await call<{ draft: InstallDraft }>(draft(draftId), { signal })
+      return trackDraft(data.draft)
+    },
+    updateInstallDraft: async (draftId, patch: InstallDraftPatch) => {
+      const data = await call<{ draft: InstallDraft }>(draft(draftId), { method: 'PUT', body: patch })
+      return trackDraft(data.draft)
+    },
+    confirmInstallDraft: async (draftId, body = {}) => {
+      const data = await call<{ draft: InstallDraft }>(draft(draftId) + '/confirm', { method: 'POST', body })
+      return trackDraft(data.draft)
+    },
+    cancelInstallDraft: async (draftId) => {
+      const data = await call<{ draft: InstallDraft }>(draft(draftId) + '/cancel', { method: 'POST', body: {} })
+      return trackDraft(data.draft)
+    },
+    uploadDraftIcon: (draftId, file) => uploadIcon(draftId, file),
+    clearDraftIcon: async (draftId) => {
+      const data = await call<{ draft: InstallDraft }>(draft(draftId) + '/icon', { method: 'DELETE' })
+      return trackDraft(data.draft)
+    },
+    iconUrl: ({ kind, id }) => {
+      const key = kind + ':' + id
+      if (!customIcons.has(key)) return null
+      const ver = iconVersions.get(key)
+      const path = kind === 'draft' ? draft(id) + '/icon' : app(id) + '/icon'
+      return baseUrl + path + (ver ? '?v=' + ver : '')
+    },
     mcpConfig: () => call<McpConfig>('/api/mcp/config'),
     config: () => call<DaemonConfig>('/api/config'),
     updateConfig: (patch: ConfigPatch) => call<ConfigUpdateResult>('/api/config', { method: 'PUT', body: patch }),

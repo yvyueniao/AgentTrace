@@ -17,8 +17,10 @@ const DAEMON_DOWN =
   ' 可访问后再调用本工具。'
 
 const INSTRUCTIONS =
-  'AgentTrace 管理用户本机通过它安装的小工具。标准流程优先：preflight_install → scaffold_app → finalize_install；' +
-  '卸载必须由用户人工审批；越界动作只能走 request_custom_action，并如实转述风险。'
+  'AgentTrace 管理用户本机通过它安装的小工具。标准流程：先侦察来源并如实判断形态与数据目录外迁能力 → 调用 prepare_install_wizard 提交装机草稿并拉起图形化确认页 → ' +
+  '等待用户在界面核对并点击「确认安装」→ 用 get_install_draft 读取结果。' +
+  'AI 不能代替用户确认、不能代选文件夹、不能代上传图标；卸载必须由用户人工审批；越界动作只能走 request_custom_action，并如实转述风险。' +
+  'preflight_install / scaffold_app / finalize_install 为兼容路径，优先走向导。'
 
 const TOOLS = [
   {
@@ -51,7 +53,7 @@ const TOOLS = [
   },
   {
     name: 'preflight_install',
-    description: '安装前预检：形态准入、电脑适配、静态安全初筛（红/黄/绿）与端口分配。',
+    description: '【兼容路径，优先走向导】安装前预检：形态准入、电脑适配、静态安全初筛（红/黄/绿）与端口分配。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -69,7 +71,7 @@ const TOOLS = [
   },
   {
     name: 'scaffold_app',
-    description: '建标准化笼子并把程序放进 app/。安全初筛为红色时，必须先向用户说明并取得明确同意，才能传 acceptRisk。',
+    description: '【兼容路径，优先走向导】建标准化笼子并把程序放进 app/。安全初筛为红色时，必须先向用户说明并取得明确同意，才能传 acceptRisk。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -84,8 +86,84 @@ const TOOLS = [
     },
   },
   {
+    name: 'prepare_install_wizard',
+    description:
+      '首选装机入口：提交装机草稿（plan / dataDir / icon），守护进程会真实执行预检并拉起图形化装机确认页；用户确认前不会写入托管目录。返回 draftId 与 wizardUrl 后请等待用户操作，再用 get_install_draft 读取结果。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        plan: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', description: '小写字母、数字与 . _ -' },
+            type: { type: 'string', enum: ['web_service', 'static_web', 'script', 'portable_exe'] },
+            name: { type: 'string' },
+            description: { type: 'string' },
+            source: {
+              type: 'object',
+              properties: { kind: { type: 'string', enum: ['local', 'zip', 'git'] }, path: { type: 'string' }, url: { type: 'string' }, ref: { type: 'string' } },
+              required: ['kind'],
+            },
+            port: { type: 'number' },
+            requirements: { type: 'object', properties: { node: { type: 'string' }, python: { type: 'string' }, diskMB: { type: 'number' }, gpu: { type: 'boolean' } } },
+            shortcut: { type: 'boolean' },
+            envKeyNames: { type: 'array', items: { type: 'string' }, description: '只写键名，严禁写值' },
+            params: { type: 'array', description: '可选：可调参数声明；secret 只写 envKey，严禁写值' },
+            manifest: { type: 'object' },
+            dataPaths: { type: 'array', items: { type: 'string' } },
+            outputPaths: { type: 'array', items: { type: 'string' } },
+            externalPaths: { type: 'array', items: { type: 'string' } },
+            verifyTimeoutMs: { type: 'number' },
+          },
+          required: ['id', 'type', 'source'],
+        },
+        dataDir: {
+          type: 'object',
+          properties: {
+            mode: { type: 'string', enum: ['default', 'custom'] },
+            path: { type: 'string', description: '仅 custom 时使用：笼外绝对路径' },
+            support: {
+              type: 'object',
+              properties: {
+                supported: { type: 'boolean' },
+                via: { type: 'string', enum: ['env', 'arg', 'none'] },
+                evidence: { type: 'string', description: '判断依据，例如软件读取了哪个环境变量或参数' },
+              },
+            },
+            wiring: {
+              type: 'object',
+              properties: {
+                envKey: { type: 'string', description: 'via=env 时必填' },
+                arg: {
+                  description: 'via=arg 时必填，值必须含 ${DATA}；可为字符串（按空白拆分）或字符串数组',
+                  oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }],
+                },
+              },
+            },
+          },
+        },
+        icon: {
+          type: 'object',
+          properties: { kind: { type: 'string', enum: ['builtin'] }, name: { type: 'string' }, base: { type: 'string' } },
+          description: '预填内置图标；自定义图标只能由用户在界面里上传',
+        },
+        open: { type: 'boolean', description: '是否自动打开浏览器向导，默认 true' },
+      },
+      required: ['plan'],
+    },
+  },
+  {
+    name: 'get_install_draft',
+    description: '读取装机草稿的当前状态、进度（progress）、安装结果（result）或失败原因（error）。只读，不会替用户确认安装。',
+    inputSchema: {
+      type: 'object',
+      properties: { draftId: { type: 'string', description: 'prepare_install_wizard 返回的 draftId' } },
+      required: ['draftId'],
+    },
+  },
+  {
     name: 'finalize_install',
-    description: '安装依赖并真机验收、写说明书（失败自动回滚）。step 可选 deps / finalize / all（默认 all）。密钥只写键名到 envKeyNames。',
+    description: '【兼容路径，优先走向导】安装依赖并真机验收、写说明书（失败自动回滚）。step 可选 deps / finalize / all（默认 all）。密钥只写键名到 envKeyNames。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -192,6 +270,39 @@ const HANDLERS = {
   run_checkup: (args) => callDaemon('POST', '/api/checkup', args.appId ? { id: args.appId } : {}, 'run_checkup'),
   preflight_install: (args) =>
     callDaemon('POST', '/api/install/preflight', { type: args.type, source: args.source, port: args.port, requirements: args.requirements }, 'preflight_install'),
+  prepare_install_wizard: async (args) => {
+    const body = { plan: args.plan }
+    if (args.dataDir !== undefined) body.dataDir = args.dataDir
+    if (args.icon !== undefined) body.icon = args.icon
+    if (args.open !== undefined) body.open = args.open
+    const payload = await callDaemon('POST', '/api/install/drafts', body, 'prepare_install_wizard')
+    if (payload.ok === true && payload.data?.draft) {
+      const draft = payload.data.draft
+      return {
+        ok: true,
+        data: {
+          draftId: draft.draftId,
+          status: draft.status,
+          wizardUrl: draft.wizardUrl,
+          expiresAt: draft.expiresAt,
+          preflight: {
+            ok: draft.preflight?.ok === true,
+            securityLevel: draft.preflight?.security?.level ?? 'unknown',
+            requiresUserConsent: draft.preflight?.requiresUserConsent === true,
+            blockers: draft.preflight?.blockers ?? [],
+          },
+          next: '已为用户拉起图形化装机确认页，请等待用户在界面点击「确认安装」；在用户确认前不要调用任何安装工具。确认后用 get_install_draft 读取结果。',
+        },
+      }
+    }
+    return payload
+  },
+  get_install_draft: async (args) => {
+    const draftId = requireString(args.draftId, 'draftId')
+    const payload = await callDaemon('GET', `/api/install/drafts/${encodeURIComponent(draftId)}`, undefined, 'get_install_draft')
+    if (payload.ok === true && payload.data?.draft) return { ok: true, data: payload.data.draft }
+    return payload
+  },
   scaffold_app: (args) =>
     callDaemon(
       'POST',

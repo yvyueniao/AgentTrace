@@ -277,3 +277,74 @@ describe('plain-language helpers', () => {
     expect(daemonStateText({ pid: 1, node: 'v22', uptimeSec: 120 })).toBe('后台服务已运行 2 分钟')
   })
 })
+
+describe('demo install draft', () => {
+  it('ships one fictional pending draft and refuses unknown draft ids', async () => {
+    const repository = createDemoRepository()
+    const drafts = await repository.installDrafts()
+    expect(drafts).toHaveLength(1)
+    expect(drafts[0].draftId).toBe('demo-sample')
+    expect(drafts[0].status).toBe('pending')
+    expect(JSON.stringify(drafts[0])).not.toMatch(/token|password|secret/i)
+    await expect(repository.installDraft('nope')).rejects.toMatchObject({ code: 'DRAFT_NOT_FOUND', status: 404 })
+  })
+
+  it('keeps edits in memory and refuses a data directory inside the cage or an empty one', async () => {
+    const repository = createDemoRepository()
+    const edited = await repository.updateInstallDraft('demo-sample', {
+      name: '论文改名器',
+      description: '改个名字',
+      icon: { kind: 'builtin', name: 'pen', base: 'orange' },
+    })
+    expect(edited.plan.name).toBe('论文改名器')
+    expect(edited.icon).toEqual({ kind: 'builtin', name: 'pen', base: 'orange' })
+    await expect(
+      repository.updateInstallDraft('demo-sample', { dataDir: { mode: 'custom', path: '  ' } }),
+    ).rejects.toMatchObject({ code: 'DATA_DIR_INVALID' })
+    const cage = edited.targets.cage
+    await expect(
+      repository.updateInstallDraft('demo-sample', { dataDir: { mode: 'custom', path: cage + '\\data' } }),
+    ).rejects.toMatchObject({ code: 'DATA_DIR_INSIDE_CAGE' })
+    const custom = await repository.updateInstallDraft('demo-sample', {
+      dataDir: { mode: 'custom', path: 'D:\\DemoData\\papers' },
+    })
+    expect(custom.dataDir.mode).toBe('custom')
+    expect(custom.targets.dataDir).toBe('D:\\DemoData\\papers')
+    expect(await repository.installDraft('demo-sample')).toMatchObject({ dataDir: { mode: 'custom' } })
+  })
+
+  it('finishes a confirmed draft at once with handover paths and a sandbox app', async () => {
+    const repository = createDemoRepository()
+    await repository.updateInstallDraft('demo-sample', { dataDir: { mode: 'custom', path: 'D:\\DemoData\\papers' } })
+    const installed = await repository.confirmInstallDraft('demo-sample')
+    expect(installed.status).toBe('installed')
+    expect(installed.progress.phase).toBe('done')
+    expect(installed.result?.handover.dataDir).toBe('D:\\DemoData\\papers')
+    expect(installed.result?.handover.logFile).toContain('install.log')
+    const app = (await repository.listApps()).find((item) => item.id === installed.result?.appId)
+    expect(app?.dataDir).toEqual({ custom: true, path: 'D:\\DemoData\\papers', exists: true, bytes: 12582912 })
+    expect(app?.disk.customDataDir?.path).toBe('D:\\DemoData\\papers')
+    const receipt = await repository.uninstall(installed.result?.appId ?? '', {
+      keepData: true,
+      deleteExternalPaths: [],
+    })
+    const step = receipt.steps.find((item) => item.step === 'customDataDir')
+    expect(step).toMatchObject({ path: 'D:\\DemoData\\papers', kept: true })
+    await expect(repository.updateInstallDraft('demo-sample', { name: '再改' })).rejects.toMatchObject({
+      code: 'DRAFT_NOT_PENDING',
+    })
+  })
+
+  it('cancels once and never uploads icons in the demo sandbox', async () => {
+    const repository = createDemoRepository()
+    const cancelled = await repository.cancelInstallDraft('demo-sample')
+    expect(cancelled.status).toBe('cancelled')
+    await expect(repository.confirmInstallDraft('demo-sample')).rejects.toMatchObject({ code: 'DRAFT_NOT_PENDING' })
+    await expect(repository.uploadDraftIcon('demo-sample', new File([], 'a.png'))).rejects.toMatchObject({
+      code: 'DEMO_ONLY',
+    })
+    await expect(repository.clearDraftIcon('demo-sample')).rejects.toMatchObject({ code: 'DEMO_ONLY' })
+    expect(repository.iconUrl({ kind: 'draft', id: 'demo-sample' })).toBeNull()
+    expect(repository.iconUrl({ kind: 'app', id: 'paper-renamer' })).toBeNull()
+  })
+})

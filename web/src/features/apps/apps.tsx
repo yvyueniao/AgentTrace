@@ -95,6 +95,7 @@ function AppCard({
   busy,
   writable,
   demo,
+  iconUrl,
   onOpen,
   onAction,
   onMenu,
@@ -104,6 +105,7 @@ function AppCard({
   busy: boolean
   writable: boolean
   demo: boolean
+  iconUrl: string | null
   onOpen: () => void
   onAction: (action: 'start' | 'stop' | 'run') => void
   onMenu: (key: string) => void
@@ -168,7 +170,7 @@ function AppCard({
       }}
     >
       <header className="cardTop">
-        <TypeIcon type={app.type} name={app.name} id={app.id} size="lg" />
+        <TypeIcon type={app.type} name={app.name} id={app.id} size="lg" icon={app.icon} iconUrl={iconUrl} />
         <div className="cardTitle">
           <button className="appName" onClick={onOpen} title={app.name}>
             {app.name}
@@ -607,6 +609,7 @@ export function AppsPage() {
                   busy={busyId === app.id}
                   writable={writable}
                   demo={demo}
+                  iconUrl={repository?.iconUrl({ kind: 'app', id: app.id }) ?? null}
                   onOpen={() => open(app.id)}
                   onAction={(action) => void act(action, app)}
                   onMenu={(key) => void menu(key, app)}

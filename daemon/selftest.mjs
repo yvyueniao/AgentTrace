@@ -197,6 +197,39 @@ async function run() {
   const cfg = await must('GET', '/api/config')
   record('配置读取（根目录/桌面目录已被隔离）', cfg.root === root && cfg.desktopDir === desktop, `appsDir=${cfg.appsDir} desktop=${cfg.desktopDir}`)
 
+  // ---- A1: desktop path resolution priority ----
+  const { loadConfig } = await import('./core/paths.mjs')
+  const desktopRoot = path.join(root, 'desktop-priority')
+  fs.mkdirSync(desktopRoot, { recursive: true })
+  const envDesktop = path.join(root, 'env-desktop')
+  const cfgDesktop = path.join(root, 'config-desktop')
+  const envOverride = loadConfig({ AGENTTRACE_ROOT: desktopRoot, AGENTTRACE_DESKTOP_DIR: envDesktop })
+  record('A1：AGENTTRACE_DESKTOP_DIR 优先于配置文件与系统桌面', envOverride.desktopDir === path.resolve(envDesktop), envOverride.desktopDir)
+  write(path.join(desktopRoot, 'config.json'), JSON.stringify({ desktopDir: cfgDesktop }, null, 2))
+  const configOverride = loadConfig({ AGENTTRACE_ROOT: desktopRoot })
+  record('A1：config.json 的 desktopDir 优先于系统桌面', configOverride.desktopDir === path.resolve(cfgDesktop), configOverride.desktopDir)
+  if (process.platform === 'win32') {
+    const { execFileSync } = await import('node:child_process')
+    let realDesktop = ''
+    try {
+      realDesktop = execFileSync(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-Command', "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; [Environment]::GetFolderPath('Desktop')"],
+        { windowsHide: true, timeout: 5000, encoding: 'utf8' },
+      ).trim()
+    } catch {
+      realDesktop = ''
+    }
+    const fallbackRoot = path.join(root, 'desktop-real')
+    fs.mkdirSync(fallbackRoot, { recursive: true })
+    const realConfig = loadConfig({ AGENTTRACE_ROOT: fallbackRoot })
+    record(
+      'A1：未显式指定时使用 Windows 真实桌面路径',
+      realDesktop !== '' && path.resolve(realDesktop) === realConfig.desktopDir,
+      `system=${realDesktop} config=${realConfig.desktopDir}`,
+    )
+  }
+
   // ---- manifest safety ----
   const badKey = await api('POST', '/api/apps', {
     id: 'bad-secret',
@@ -211,6 +244,66 @@ async function run() {
     launch: { command: 'node', args: ['x.js'] },
   })
   record('拒绝写入含凭据形态明文的说明书', badValue.status === 400 && badValue.error?.code === 'SENSITIVE_CONTENT', `${badValue.status} ${badValue.error?.code}`)
+
+  // ---- manifest: icon & dataDir validation ----
+  const badIcon = await api('POST', '/api/apps', {
+    id: 'bad-icon',
+    type: 'script',
+    icon: { kind: 'builtin', name: 'unknown-icon', base: 'teal' },
+    launch: { command: 'node', args: ['x.js'] },
+  })
+  record('manifest：icon 不在内置白名单被拒', badIcon.status === 400 && badIcon.error?.code === 'INVALID_ICON', `${badIcon.status} ${badIcon.error?.code}`)
+  const badIconBase = await api('POST', '/api/apps', {
+    id: 'bad-icon-base',
+    type: 'script',
+    icon: { kind: 'builtin', name: 'notebook', base: 'pink' },
+    launch: { command: 'node', args: ['x.js'] },
+  })
+  record('manifest：icon 底座不在白名单被拒', badIconBase.status === 400 && badIconBase.error?.code === 'INVALID_ICON', `${badIconBase.status} ${badIconBase.error?.code}`)
+  const badIconTraversal = await api('POST', '/api/apps', {
+    id: 'bad-icon-path',
+    type: 'script',
+    icon: { kind: 'custom', file: '../evil.png', bytes: 10, mime: 'image/png' },
+    launch: { command: 'node', args: ['x.js'] },
+  })
+  record('manifest：自定义图标文件名带路径穿越被拒', badIconTraversal.status === 400 && badIconTraversal.error?.code === 'INVALID_ICON', `${badIconTraversal.status} ${badIconTraversal.error?.code}`)
+  const badDataRel = await api('POST', '/api/apps', {
+    id: 'bad-data-rel',
+    type: 'script',
+    dataDir: 'relative/data',
+    launch: { command: 'node', args: ['x.js'] },
+  })
+  record('manifest：dataDir 必须是绝对路径', badDataRel.status === 400 && badDataRel.error?.code === 'DATA_DIR_INVALID', `${badDataRel.status} ${badDataRel.error?.code}`)
+  const badDataRoot = await api('POST', '/api/apps', {
+    id: 'bad-data-root',
+    type: 'script',
+    dataDir: path.parse(root).root,
+    launch: { command: 'node', args: ['x.js'] },
+  })
+  record('manifest：dataDir 不能是磁盘根目录', badDataRoot.status === 400 && badDataRoot.error?.code === 'DATA_DIR_INVALID', `${badDataRoot.status} ${badDataRoot.error?.code}`)
+  const badDataCage = await api('POST', '/api/apps', {
+    id: 'bad-data-cage',
+    type: 'script',
+    dataDir: path.join(root, 'apps', 'bad-data-cage', 'data'),
+    launch: { command: 'node', args: ['x.js'] },
+  })
+  record('manifest：dataDir 不能位于笼子内（含自身）', badDataCage.status === 400 && badDataCage.error?.code === 'DATA_DIR_INSIDE_CAGE', `${badDataCage.status} ${badDataCage.error?.code}`)
+  const badDataBackups = await api('POST', '/api/apps', {
+    id: 'bad-data-backups',
+    type: 'script',
+    dataDir: path.join(root, 'backups', 'x'),
+    launch: { command: 'node', args: ['x.js'] },
+  })
+  record('manifest：dataDir 不能位于备份目录内', badDataBackups.status === 400 && badDataBackups.error?.code === 'DATA_DIR_INVALID', `${badDataBackups.status} ${badDataBackups.error?.code}`)
+  if (process.platform === 'win32') {
+    const badDataSystem = await api('POST', '/api/apps', {
+      id: 'bad-data-system',
+      type: 'script',
+      dataDir: path.join(process.env.SystemRoot ?? 'C:\\Windows', 'agenttrace-data'),
+      launch: { command: 'node', args: ['x.js'] },
+    })
+    record('manifest：dataDir 不能位于系统目录内', badDataSystem.status === 400 && badDataSystem.error?.code === 'DATA_DIR_INVALID', `${badDataSystem.status} ${badDataSystem.error?.code}`)
+  }
 
   // ---- params: manifest contract, cage .env, preview and temporary overrides ----
   const secretValue = 'super-secret-param-value-9f3a'
@@ -435,6 +528,98 @@ async function run() {
   record('script 一键运行返回退出码与输出', run1.exitCode === 0 && run1.output.includes('demo-script: done'), `exit=${run1.exitCode} 输出 ${run1.output.split('\n').length} 行`)
   record('第一档隔离：脚本通过环境变量写到 outputs/', fs.existsSync(outputsFile), outputsFile)
 
+  // ---- dataDir: ${DATA} expands to the custom directory outside the cage ----
+  const customDataDir = path.join(root, 'custom-data-demo')
+  await must('POST', '/api/apps', {
+    id: 'demo-datadir',
+    name: '演示外迁数据目录',
+    type: 'script',
+    dataDir: customDataDir,
+    launch: { command: 'node', args: ['main.js', '--out', '${DATA}'], cwd: 'app', env: { DEMO_OUT: '${DATA}' } },
+  })
+  write(path.join(root, 'apps', 'demo-datadir', 'app', 'main.js'), MAIN_JS)
+  const runDataDir = await must('POST', '/api/apps/demo-datadir/run')
+  record(
+    'dataDir：${DATA} 展开到笼外自定义数据目录',
+    runDataDir.exitCode === 0 &&
+      fs.existsSync(path.join(customDataDir, 'run-result.txt')) &&
+      !fs.existsSync(path.join(root, 'apps', 'demo-datadir', 'data', 'run-result.txt')),
+    `out=${path.join(customDataDir, 'run-result.txt')}`,
+  )
+  const previewDataDir = await must('POST', '/api/apps/demo-datadir/params/preview', { values: {} })
+  record('dataDir：参数预览使用笼外数据目录展开 ${DATA}', previewDataDir.command.includes(customDataDir), previewDataDir.command)
+
+  // ---- icon: builtin manifest + custom file route, traversal and extension whitelist ----
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
+  const outsideIcon = path.join(root, 'outside-secret.png')
+  fs.writeFileSync(outsideIcon, Buffer.from('OUTSIDE-SECRET-CONTENT'))
+  await must('POST', '/api/apps', {
+    id: 'demo-icon',
+    name: '演示图标',
+    type: 'script',
+    icon: { kind: 'builtin', name: 'notebook', base: 'teal' },
+    launch: { command: 'node', args: ['noop.js'], cwd: 'app' },
+  })
+  write(path.join(root, 'apps', 'demo-icon', 'app', 'noop.js'), NOOP_JS)
+  const builtinDetail = await must('GET', '/api/apps/demo-icon')
+  record(
+    'icon：内置图标写入说明书并随应用详情返回',
+    builtinDetail.icon?.kind === 'builtin' && builtinDetail.icon.name === 'notebook' && builtinDetail.icon.base === 'teal',
+    JSON.stringify(builtinDetail.icon),
+  )
+  const builtinIconRoute = await api('GET', '/api/apps/demo-icon/icon')
+  record(
+    'GET /api/apps/:id/icon 无自定义图标返回 404 ICON_NOT_FOUND',
+    builtinIconRoute.status === 404 && builtinIconRoute.error?.code === 'ICON_NOT_FOUND',
+    `${builtinIconRoute.status} ${builtinIconRoute.error?.code}`,
+  )
+  const customUpdated = await must('PUT', '/api/apps/demo-icon', {
+    icon: { kind: 'custom', file: 'icon.png', bytes: pngBytes.length, mime: 'image/png' },
+  })
+  fs.writeFileSync(path.join(root, 'apps', 'demo-icon', 'icon.png'), pngBytes)
+  const iconResponse = await fetch(`${base}/api/apps/demo-icon/icon`)
+  const iconBody = Buffer.from(await iconResponse.arrayBuffer())
+  record(
+    'GET /api/apps/:id/icon 读取笼内自定义图标并带 nosniff / no-store',
+    iconResponse.status === 200 &&
+      iconResponse.headers.get('content-type') === 'image/png' &&
+      iconResponse.headers.get('x-content-type-options') === 'nosniff' &&
+      iconResponse.headers.get('cache-control') === 'no-store' &&
+      iconBody.equals(pngBytes) &&
+      customUpdated.app?.icon?.kind === 'custom',
+    `status=${iconResponse.status} type=${iconResponse.headers.get('content-type')} bytes=${iconBody.length}`,
+  )
+  const iconManifestFile = path.join(root, 'apps', 'demo-icon', 'agenttrace.app.json')
+  const iconManifest = JSON.parse(fs.readFileSync(iconManifestFile, 'utf8'))
+  iconManifest.icon = { kind: 'custom', file: 'icon.svg', bytes: 20, mime: 'image/svg+xml' }
+  fs.writeFileSync(iconManifestFile, JSON.stringify(iconManifest, null, 2))
+  fs.writeFileSync(path.join(root, 'apps', 'demo-icon', 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>')
+  const svgResponse = await fetch(`${base}/api/apps/demo-icon/icon`)
+  record(
+    'GET /api/apps/:id/icon SVG 额外带 CSP 头',
+    svgResponse.status === 200 &&
+      svgResponse.headers.get('content-type') === 'image/svg+xml' &&
+      (svgResponse.headers.get('content-security-policy') ?? '').includes("default-src 'none'"),
+    `status=${svgResponse.status} csp=${svgResponse.headers.get('content-security-policy')}`,
+  )
+  iconManifest.icon = { kind: 'custom', file: '../../outside-secret.png', bytes: 10, mime: 'image/png' }
+  fs.writeFileSync(iconManifestFile, JSON.stringify(iconManifest, null, 2))
+  const traversalResponse = await fetch(`${base}/api/apps/demo-icon/icon`)
+  const traversalText = await traversalResponse.text()
+  record(
+    'GET /api/apps/:id/icon 拒绝路径穿越且不泄露笼外文件',
+    traversalResponse.status === 404 && traversalText.includes('ICON_NOT_FOUND') && !traversalText.includes('OUTSIDE-SECRET-CONTENT'),
+    `${traversalResponse.status}`,
+  )
+  iconManifest.icon = { kind: 'custom', file: 'secret.txt', bytes: 10, mime: 'text/plain' }
+  fs.writeFileSync(iconManifestFile, JSON.stringify(iconManifest, null, 2))
+  const badExtResponse = await fetch(`${base}/api/apps/demo-icon/icon`)
+  record(
+    'GET /api/apps/:id/icon 扩展名白名单拒绝非图标文件',
+    badExtResponse.status === 404 && (await badExtResponse.text()).includes('ICON_NOT_FOUND'),
+    `${badExtResponse.status}`,
+  )
+
   // ---- worker: managed start, tree, logs, metrics ----
   const workerStart = await must('POST', '/api/apps/demo-worker/start')
   const workerInfo = await waitFor(async () => {
@@ -551,7 +736,7 @@ async function run() {
   const uninstallExternal = await must('POST', '/api/apps/demo-external/uninstall', { keepData: false, deleteExternalPaths: [externalDemo] })
   record('externalPaths 勾选后移入回收站', uninstallExternal.externalPaths[0].removed === true && !fs.existsSync(externalDemo), `path=${externalDemo}`)
 
-  for (const id of ['demo-script', 'demo-tier2', 'demo-idle', 'demo-broken', 'demo-params']) {
+  for (const id of ['demo-script', 'demo-tier2', 'demo-idle', 'demo-broken', 'demo-params', 'demo-datadir', 'demo-icon']) {
     await must('POST', `/api/apps/${id}/uninstall`, { keepData: false })
   }
   const remainingApps = await must('GET', '/api/apps')

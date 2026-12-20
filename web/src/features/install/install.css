@@ -1,0 +1,859 @@
+:where([data-astra-page="/install"]) {
+  .installShell {
+    max-width: calc(var(--space-16) * 11.25);
+    margin: 0 auto;
+    padding: var(--space-2) 0 var(--space-6);
+    min-width: 0;
+  }
+  .installWizard {
+    display: grid;
+    gap: var(--space-4);
+    padding: var(--space-6);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-card);
+    background: var(--card-bg);
+    box-shadow: var(--shadow-card);
+    min-width: 0;
+  }
+  .installHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--line-subtle);
+  }
+  .installHeaderMeta {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .installTag {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font: var(--font-text-control);
+  }
+  .installStepper {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .installStepBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-pill);
+    background: var(--paper-sunken);
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+    cursor: pointer;
+    transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+  }
+  .installStepBtn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .installStepBtn[data-state='active'] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--ink-1);
+  }
+  .installStepBtn[data-state='done'] {
+    border-color: color-mix(in srgb, var(--status-success) 32%, transparent);
+    background: var(--tone-success-soft);
+    color: var(--status-success);
+  }
+  .installStepIdx {
+    display: inline-grid;
+    place-items: center;
+    width: var(--tile-small);
+    height: var(--tile-small);
+    border-radius: var(--radius-pill);
+    background: var(--paper);
+    color: inherit;
+  }
+  .installBody {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .installSecurityHero {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border-radius: var(--radius-card);
+    border: 1px solid var(--line-subtle);
+    background: var(--paper-sunken);
+  }
+  .installSecurityHero[data-tone='success'] {
+    border-color: color-mix(in srgb, var(--status-success) 30%, transparent);
+    background: linear-gradient(135deg, var(--tone-success-soft), var(--paper));
+  }
+  .installSecurityHero[data-tone='warning'] {
+    border-color: color-mix(in srgb, var(--status-warning) 35%, transparent);
+    background: linear-gradient(135deg, var(--tone-warning-soft), var(--paper));
+  }
+  .installSecurityHero[data-tone='error'] {
+    border-color: color-mix(in srgb, var(--status-error) 35%, transparent);
+    background: linear-gradient(135deg, var(--tone-error-soft), var(--paper));
+  }
+  .installHeroIcon {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: var(--tile-medium);
+    height: var(--tile-medium);
+    border-radius: var(--radius-control);
+    background: var(--paper);
+    color: var(--ink-1);
+    box-shadow: var(--shadow-soft);
+  }
+  .installSecurityHero[data-tone='success'] .installHeroIcon {
+    color: var(--status-success);
+  }
+  .installSecurityHero[data-tone='warning'] .installHeroIcon {
+    color: var(--status-warning);
+  }
+  .installSecurityHero[data-tone='error'] .installHeroIcon {
+    color: var(--status-error);
+  }
+  .installHeroText {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .installHeroTitleRow {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .installHeroTitleRow strong,
+  .installHeroText strong {
+    color: var(--ink-1);
+    font: var(--font-title-card);
+  }
+  .installHelpBtn {
+    display: inline-grid;
+    place-items: center;
+    padding: 0;
+    width: var(--tile-small);
+    height: var(--tile-small);
+    border: none;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--ink-3);
+    cursor: pointer;
+  }
+  .installHelpBtn:hover {
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .installHoverHint {
+    display: grid;
+    gap: var(--space-1);
+    max-width: calc(var(--space-16) * 4.5);
+  }
+  .installHoverHint strong {
+    color: var(--ink-1);
+    font: var(--font-text-control);
+  }
+  .installHoverHint p {
+    margin: 0;
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+  }
+  .installCheckGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+  .installCheckCard {
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-control);
+    background: var(--paper);
+    transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+  }
+  .installCheckCard[data-tone='warning'] {
+    border-color: color-mix(in srgb, var(--status-warning) 35%, transparent);
+    background: color-mix(in srgb, var(--tone-warning-soft) 55%, var(--paper));
+  }
+  .installCheckCard[data-tone='error'] {
+    border-color: color-mix(in srgb, var(--status-error) 35%, transparent);
+    background: color-mix(in srgb, var(--tone-error-soft) 55%, var(--paper));
+  }
+  .installCheckHead {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3);
+  }
+  .installCheckIcon {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: var(--tile-medium);
+    height: var(--tile-medium);
+    border-radius: var(--radius-control);
+    background: var(--paper-sunken);
+    color: var(--ink-2);
+  }
+  .installCheckInfo {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+    flex: 1;
+  }
+  .installCheckTitleRow {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+  .installCheckTitleRow strong {
+    color: var(--ink-1);
+    font: var(--font-text-control);
+  }
+  .installCheckBottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .installCheckBadge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    font: var(--font-text-meta);
+    color: var(--ink-3);
+  }
+  .installCheckBadge[data-tone='success'] {
+    color: var(--status-success);
+  }
+  .installCheckBadge[data-tone='warning'] {
+    color: var(--status-warning);
+  }
+  .installCheckBadge[data-tone='error'] {
+    color: var(--status-error);
+  }
+  .installDetailLink {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0 var(--space-2);
+    height: var(--tile-small);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-pill);
+    background: var(--paper);
+    color: var(--ink-1);
+    font: var(--font-text-meta);
+    cursor: pointer;
+  }
+  .installDetailLink:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .installModalBackdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: grid;
+    place-items: center;
+    padding: var(--space-4);
+    background: var(--shadow-popup-ink);
+  }
+  .installModalCard {
+    width: min(100%, calc(var(--space-16) * 8.5));
+    max-height: calc(100vh - var(--space-8));
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border-radius: var(--radius-card);
+    border: 1px solid var(--card-border);
+    background: var(--float-bg);
+    box-shadow: var(--shadow-popover);
+  }
+  .installModalHead {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding-bottom: var(--space-2);
+    border-bottom: 1px solid var(--line-subtle);
+  }
+  .installModalTitle {
+    display: grid;
+    gap: var(--space-1);
+  }
+  .installModalTitle strong {
+    color: var(--ink-1);
+    font: var(--font-title-card);
+  }
+  .installModalTitle p {
+    margin: 0;
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .installModalBody {
+    overflow: auto;
+    min-height: 0;
+  }
+  .installModalFoot {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--line-subtle);
+  }
+  .installFindingList {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: var(--space-2);
+  }
+  .installFindingList li {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-3);
+    border-radius: var(--radius-control);
+    background: var(--paper);
+    border: 1px solid var(--line-subtle);
+    font: var(--font-text-meta);
+    color: var(--ink-2);
+  }
+  .installFindingList strong {
+    color: var(--ink-1);
+  }
+  .installEditGuide {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-control);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font: var(--font-text-meta);
+  }
+  .installNameplate {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-4);
+    padding: var(--space-4);
+    border-radius: var(--radius-card);
+    border: 1px solid var(--line-subtle);
+    background: linear-gradient(135deg, color-mix(in srgb, var(--accent-soft) 55%, var(--paper)), var(--paper));
+  }
+  .installIconPickerWrap {
+    position: relative;
+    flex-shrink: 0;
+    display: grid;
+    justify-items: center;
+    gap: var(--space-1);
+  }
+  .installIconTrigger {
+    position: relative;
+    display: inline-flex;
+    padding: 0;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    border-radius: var(--radius-card);
+    transition: transform var(--duration-fast) var(--ease-standard);
+  }
+  .installIconTrigger:hover {
+    transform: scale(1.04);
+  }
+  .installIconEditBadge {
+    position: absolute;
+    right: calc(var(--space-1) * -1);
+    bottom: calc(var(--space-1) * -1);
+    display: inline-grid;
+    place-items: center;
+    width: var(--tile-small);
+    height: var(--tile-small);
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    border: 2px solid var(--paper);
+    color: var(--color-onAccent);
+    box-shadow: var(--shadow-soft);
+  }
+  .installIconHint {
+    color: var(--accent);
+    font: var(--font-text-meta);
+  }
+  .installIconPopover {
+    position: absolute;
+    top: calc(100% + var(--space-2));
+    left: 0;
+    z-index: 30;
+    width: calc(var(--space-16) * 5.2);
+    max-width: calc(100vw - var(--space-8));
+    padding: var(--space-3);
+    border-radius: var(--radius-card);
+    border: 1px solid var(--card-border);
+    background: var(--float-bg);
+    box-shadow: var(--shadow-popover);
+    display: grid;
+    gap: var(--space-3);
+  }
+  .installPopoverHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .installPopoverTabs {
+    display: inline-flex;
+    padding: var(--space-1);
+    border-radius: var(--radius-pill);
+    background: var(--paper-sunken);
+    gap: var(--space-1);
+  }
+  .installPopoverTabs button {
+    padding: var(--space-1) var(--space-3);
+    border: none;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+    cursor: pointer;
+  }
+  .installPopoverTabs button[data-active='true'] {
+    background: var(--paper);
+    color: var(--ink-1);
+    box-shadow: var(--shadow-soft);
+  }
+  .installPopoverBody {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .installBaseDots {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .installBaseDot {
+    width: var(--tile-small);
+    height: var(--tile-small);
+    border-radius: var(--radius-pill);
+    border: 2px solid var(--paper);
+    box-shadow: var(--shadow-soft);
+    cursor: pointer;
+  }
+  .installBaseDot[data-base='blue'] {
+    background: var(--type-web-grad);
+  }
+  .installBaseDot[data-base='teal'] {
+    background: var(--type-static-grad);
+  }
+  .installBaseDot[data-base='orange'] {
+    background: var(--type-script-grad);
+  }
+  .installBaseDot[data-base='purple'] {
+    background: var(--type-portable-grad);
+  }
+  .installBaseDot[data-base='emerald'] {
+    background: var(--base-emerald-grad);
+  }
+  .installBaseDot[data-base='rose'] {
+    background: var(--base-rose-grad);
+  }
+  .installBaseDot[data-base='indigo'] {
+    background: var(--base-indigo-grad);
+  }
+  .installBaseDot[data-base='slate'] {
+    background: var(--base-slate-grad);
+  }
+  .installBaseDot[data-selected='true'] {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .installIconGrid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: var(--space-1);
+    max-height: calc(var(--space-16) * 3.6);
+    overflow-y: auto;
+  }
+  .installIconOption {
+    display: grid;
+    place-items: center;
+    padding: var(--space-1);
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    background: transparent;
+    cursor: pointer;
+  }
+  .installIconOption:hover {
+    background: var(--paper-sunken);
+  }
+  .installIconOption[data-selected='true'] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .installNameplateInfo {
+    display: grid;
+    gap: var(--space-2);
+    flex: 1;
+    min-width: 0;
+  }
+  .installFieldTagRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .installFieldTag {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .installEditableWrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .installEditableTitle,
+  .installEditableDesc {
+    width: 100%;
+    min-width: 0;
+    padding: var(--space-2) var(--space-6) var(--space-2) var(--space-3);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-control);
+    background: var(--paper);
+    color: var(--ink-1);
+    transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+  }
+  .installEditableTitle {
+    font: var(--font-title-card);
+  }
+  .installEditableDesc {
+    font: var(--font-text-body);
+    color: var(--ink-2);
+    resize: none;
+  }
+  .installEditableTitle:hover,
+  .installEditableDesc:hover {
+    border-color: var(--accent-line);
+  }
+  .installEditableTitle:focus,
+  .installEditableDesc:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+  .installEditPen {
+    position: absolute;
+    right: var(--space-2);
+    color: var(--ink-3);
+    pointer-events: none;
+  }
+  .installTypePill {
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--paper);
+    border: 1px solid var(--line-subtle);
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+  }
+  .installLocationList {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .installLocationCard {
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-control);
+    background: var(--paper);
+  }
+  .installLocationCard[data-readonly='true'],
+  .installLocationCard[data-muted='true'] {
+    background: var(--paper-sunken);
+  }
+  .installLocHead {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .installLocIcon {
+    display: inline-grid;
+    place-items: center;
+    width: var(--tile-small);
+    height: var(--tile-small);
+    border-radius: var(--radius-control);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .installLocIcon[data-tone='teal'] {
+    background: var(--tone-success-soft);
+    color: var(--status-success);
+  }
+  .installLocTitle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex: 1;
+    min-width: 0;
+  }
+  .installLocTitle strong {
+    color: var(--ink-1);
+    font: var(--font-text-control);
+  }
+  .installLocTag {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .installLocActions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .installSwitchRow {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--ink-1);
+    font: var(--font-text-body);
+    cursor: pointer;
+  }
+  .installSwitchRow input {
+    accent-color: var(--accent);
+  }
+  .installSummaryCard {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-control);
+    background: var(--paper-sunken);
+  }
+  .installSummaryMeta {
+    display: grid;
+    gap: var(--space-1);
+    flex: 1;
+    min-width: 0;
+  }
+  .installSummaryMeta strong {
+    color: var(--ink-1);
+    font: var(--font-title-card);
+  }
+  .installSummaryMeta span {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .installConfirmFacts {
+    margin: 0;
+    display: grid;
+    gap: var(--space-2);
+  }
+  .installConfirmFacts > div {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-control);
+    background: var(--paper-sunken);
+  }
+  .installConfirmFacts dt {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .installConfirmFacts dd {
+    margin: 0;
+  }
+  .installDepsBox {
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-control);
+    background: var(--paper);
+  }
+  .installDepsTitle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--ink-1);
+    font: var(--font-text-control);
+  }
+  .installDepsList {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: var(--space-2);
+  }
+  .installDepsList li {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-2);
+    border-radius: var(--radius-control);
+    background: var(--paper-sunken);
+  }
+  .installFooter {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line-subtle);
+  }
+  .installNote {
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+    overflow-wrap: anywhere;
+  }
+  .installMono {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: var(--text-meta-size);
+    color: var(--ink-2);
+    overflow-wrap: anywhere;
+  }
+  .installInput {
+    width: 100%;
+    min-width: 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-control);
+    background: var(--paper);
+    color: var(--ink-1);
+    font: var(--font-text-body);
+  }
+  .installInput:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+  .installCheck {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    color: var(--ink-1);
+    font: var(--font-text-body);
+    cursor: pointer;
+  }
+  .installCheck input {
+    margin: var(--space-1) 0 0;
+    accent-color: var(--accent);
+  }
+  .installError {
+    margin: 0;
+    color: var(--status-error);
+    font: var(--font-text-meta);
+    overflow-wrap: anywhere;
+  }
+  .installEmpty {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-2);
+    padding: var(--space-8) var(--space-4);
+    text-align: center;
+    color: var(--ink-3);
+  }
+  .installEmpty strong {
+    color: var(--ink-1);
+    font: var(--font-title-card);
+  }
+  .installEmpty p {
+    margin: 0;
+  }
+  .installSteps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .installSteps li {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-pill);
+    background: var(--paper-sunken);
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .installSteps li[data-state='active'] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--ink-1);
+  }
+  .installSteps li[data-state='done'] {
+    border-color: color-mix(in srgb, var(--status-success) 30%, transparent);
+    background: var(--tone-success-soft);
+    color: var(--status-success);
+  }
+  .installStepNum {
+    display: inline-grid;
+    place-items: center;
+    width: var(--tile-small);
+    height: var(--tile-small);
+    border-radius: var(--radius-pill);
+    background: var(--paper);
+    color: inherit;
+  }
+  .installActions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .installFile {
+    display: none;
+  }
+  .installNotice {
+    padding: var(--space-3);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--line-subtle);
+    background: var(--paper-sunken);
+    display: grid;
+    gap: var(--space-2);
+  }
+  .installNotice[data-tone='warning'] {
+    border-color: color-mix(in srgb, var(--status-warning) 35%, transparent);
+    background: var(--tone-warning-soft);
+  }
+  .installNotice[data-tone='error'] {
+    border-color: color-mix(in srgb, var(--status-error) 35%, transparent);
+    background: var(--tone-error-soft);
+  }
+  .installNotice p,
+  .installNotice ul {
+    margin: 0;
+  }
+  .installNotice ul {
+    padding-left: var(--space-4);
+  }
+  @media (max-width: 640px) {
+    .installWizard {
+      padding: var(--space-4);
+    }
+    .installCheckGrid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .installNameplate {
+      flex-direction: column;
+    }
+    .installIconGrid {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+  }
+}

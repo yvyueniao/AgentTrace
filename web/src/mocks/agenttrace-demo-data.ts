@@ -1,7 +1,9 @@
 import type {
+  AppIconSpec,
   AppStatus,
   AppType,
   ApprovalRequest,
+  InstallDraft,
   LogCategory,
   LogStatus,
   MetricPoint,
@@ -16,6 +18,7 @@ export const DEMO_ROOT = 'C:\\AgentTraceDemo'
 export const DEMO_APPS_DIR = DEMO_ROOT + '\\apps'
 export const DEMO_BACKUPS_DIR = DEMO_ROOT + '\\backups'
 export const DEMO_DESKTOP_DIR = 'C:\\Users\\DemoUser\\Desktop'
+export const DEMO_DRAFT_ID = 'demo-sample'
 
 export type DemoApp = {
   id: string
@@ -51,6 +54,8 @@ export type DemoApp = {
   removed: boolean
   createdAt: string
   updatedAt: string
+  icon: AppIconSpec | null
+  customDataDir: { path: string; bytes: number } | null
 }
 
 type MetricSpec = {
@@ -181,6 +186,8 @@ export function buildDemoApps(now: number): DemoApp[] {
       removed: false,
       createdAt: stamp(now, 60 * 24 * 46),
       updatedAt: stamp(now, 41),
+      icon: null,
+      customDataDir: null,
     },
     {
       id: 'lab-charts',
@@ -220,6 +227,8 @@ export function buildDemoApps(now: number): DemoApp[] {
       removed: false,
       createdAt: stamp(now, 60 * 24 * 120),
       updatedAt: stamp(now, 60 * 24 * 23),
+      icon: null,
+      customDataDir: null,
     },
     {
       id: 'thesis-renamer',
@@ -274,6 +283,8 @@ export function buildDemoApps(now: number): DemoApp[] {
       removed: false,
       createdAt: stamp(now, 60 * 24 * 9),
       updatedAt: stamp(now, 25),
+      icon: null,
+      customDataDir: null,
     },
     {
       id: 'offline-dict',
@@ -336,6 +347,8 @@ export function buildDemoApps(now: number): DemoApp[] {
       removed: false,
       createdAt: stamp(now, 60 * 24 * 200),
       updatedAt: stamp(now, 60 * 31),
+      icon: null,
+      customDataDir: null,
     },
   ]
 }
@@ -560,3 +573,146 @@ export const DEMO_ESCALATIONS: { kind: string; appId: string; title: string; req
     request: { keepData: true, deleteExternalPaths: [] },
   },
 ]
+
+// 示例装机方案：全部虚构，来源目录、笼子、桌面快捷方式都用演示根目录，不含真实路径与凭据。
+export function buildDemoDraft(now: number): InstallDraft {
+  const cage = DEMO_APPS_DIR + '\\paper-renamer'
+  const created = stamp(now, 3)
+  return {
+    draftId: DEMO_DRAFT_ID,
+    status: 'pending',
+    createdAt: created,
+    updatedAt: created,
+    expiresAt: stamp(now, -27),
+    createdBy: 'mcp',
+    wizardUrl: 'http://127.0.0.1:4399/#/install/' + DEMO_DRAFT_ID,
+    plan: {
+      id: 'paper-renamer',
+      type: 'script',
+      name: '论文批量改名器',
+      description: '按「学号-姓名-题目」规则批量重命名 PDF 论文，跑完即退出。',
+      source: { kind: 'local', path: 'C:\\Users\\DemoUser\\Downloads\\paper-renamer' },
+      port: null,
+      requirements: { node: '>=20', diskMB: 120 },
+      shortcut: true,
+      envKeyNames: ['RENAMER_API_KEY'],
+      params: [],
+      manifest: {},
+      dataPaths: [],
+      outputPaths: [],
+      externalPaths: [],
+      verifyTimeoutMs: 30000,
+    },
+    dataDir: {
+      mode: 'default',
+      path: cage + '\\data',
+      support: {
+        supported: true,
+        via: 'env',
+        evidence: '软件读取环境变量 PAPER_DATA_DIR 来决定数据存放位置',
+      },
+      wiring: { envKey: 'PAPER_DATA_DIR', arg: null },
+    },
+    icon: { kind: 'builtin', name: 'notebook', base: 'teal' },
+    acceptRisk: false,
+    preflight: {
+      ok: true,
+      environment: { node: 'v22.20.0', platform: 'win32' },
+      security: {
+        level: 'yellow',
+        findings: [
+          {
+            severity: 'yellow',
+            rule: 'network-call',
+            title: '存在联网调用',
+            message: '首次运行会联网下载词库文件',
+            file: 'app/rename.mjs',
+            line: 18,
+          },
+          {
+            severity: 'yellow',
+            rule: 'outside-write',
+            title: '可能写到笼子之外的路径',
+            message: '会读取指定论文文件夹里的 PDF 文件名',
+            file: 'app/rename.mjs',
+            line: 42,
+          },
+          {
+            severity: 'yellow',
+            rule: 'env-file',
+            title: '存在 .env 配置文件',
+            message: '声明了一个外部接口变量名，值不会写进说明书',
+            file: '.env.example',
+            line: 1,
+          },
+        ],
+        findingCount: 3,
+        scannedFiles: 12,
+        truncated: false,
+        blocked: false,
+      },
+      port: null,
+      requiresUserConsent: false,
+      blockers: [],
+      warnings: ['这个软件会在自己的文件夹里联网下载词库，请确认来源可靠'],
+    },
+    dependencyPreview: {
+      available: true,
+      plans: [{ kind: 'npm', command: 'npm install --no-audit --no-fund', cwd: cage + '\\app' }],
+    },
+    targets: {
+      cage,
+      appDir: cage + '\\app',
+      dataDir: cage + '\\data',
+      outputsDir: cage + '\\outputs',
+      logsDir: cage + '\\logs',
+      manifest: cage + '\\agenttrace.app.json',
+      shortcut: DEMO_DESKTOP_DIR + '\\AgentTrace - 论文批量改名器.lnk',
+    },
+    progress: { phase: 'idle', message: '', at: created },
+    result: null,
+    error: null,
+  }
+}
+
+// 演示沙盒里「确认安装」后出现的虚拟软件：只存在于内存，不会碰用户电脑。
+export function buildDemoAppFromDraft(draft: InstallDraft, now: number): DemoApp {
+  const at = stamp(now, 0)
+  return {
+    id: draft.plan.id,
+    name: draft.plan.name,
+    type: draft.plan.type,
+    version: '1.0.0',
+    description: draft.plan.description,
+    cage: draft.targets.cage,
+    status: 'stopped',
+    mode: null,
+    errorReason: null,
+    note: null,
+    static: false,
+    pids: [],
+    ports: [],
+    port: draft.plan.port,
+    portOwner: null,
+    url: null,
+    memMB: null,
+    establishedExternal: 0,
+    runningSince: null,
+    lastUsedAt: at,
+    lastExitCode: null,
+    dataPaths: [...draft.plan.dataPaths],
+    outputPaths: [...draft.plan.outputPaths],
+    externalPaths: [],
+    envKeyNames: [...draft.plan.envKeyNames],
+    disk: { programBytes: Math.round(18 * MB), dataBytes: 0, logBytes: Math.round(0.2 * MB) },
+    processes: [],
+    metrics: [],
+    logs: [log(now, 0, 'info', '演示模式：虚拟沙盒里的安装记录，未在你电脑安装任何东西')],
+    shortcut: draft.plan.shortcut,
+    removed: false,
+    createdAt: at,
+    updatedAt: at,
+    icon: draft.icon,
+    customDataDir: draft.dataDir.mode === 'custom' ? { path: draft.dataDir.path, bytes: Math.round(12 * MB) } : null,
+  }
+}

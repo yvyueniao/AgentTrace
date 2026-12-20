@@ -18,7 +18,7 @@ export function metricsFile(ctx, app) {
 
 // Three honest buckets. Declared tier 2 paths are moved out of the program bucket so they are never counted twice.
 export function diskUsage(ctx, app, { cache = true } = {}) {
-  const cacheKey = `${ctx.config.appsDir}|${app.id}`
+  const cacheKey = `${ctx.config.appsDir}|${app.id}|${app.dataDir ?? ''}`
   const cached = diskCache.get(cacheKey)
   if (cache && cached && Date.now() - cached.at < 30000) return cached.value
   const cage = ctx.registry.cageDir(app.id)
@@ -64,6 +64,12 @@ export function diskUsage(ctx, app, { cache = true } = {}) {
   for (const abs of app.externalPaths ?? []) {
     externalPaths.push({ path: abs, kind: 'external', exists: fs.existsSync(abs), bytes: pathSize(abs) })
   }
+  // 笼外自定义数据目录单独分桶，不并进 dataBytes / totalBytes（诚实分桶）。
+  let customDataDir = null
+  if (app.dataDir) {
+    const exists = fs.existsSync(app.dataDir)
+    customDataDir = { path: app.dataDir, exists, bytes: exists ? pathSize(app.dataDir) : 0 }
+  }
   const value = {
     programBytes: sizes.program,
     dataBytes: sizes.data,
@@ -71,6 +77,7 @@ export function diskUsage(ctx, app, { cache = true } = {}) {
     totalBytes: sizes.program + sizes.data + sizes.logs,
     declaredPaths: declared,
     externalPaths,
+    customDataDir,
   }
   diskCache.set(cacheKey, { at: Date.now(), value })
   return value
@@ -172,19 +179,25 @@ export function describeApp(ctx, scan, app) {
   const info = inspectApp(ctx, scan, app)
   const point = latestPoint(ctx, app)
   const writeMBpm = typeof point?.writeMBpm === 'number' ? point.writeMBpm : null
+  const disk = diskUsage(ctx, app)
   return {
     ...info,
     writeMBpm,
     writeAlert: writeMBpm !== null && writeMBpm > ctx.config.writeRateWarnMBPerMin,
     cage: ctx.registry.cageDir(app.id),
     description: app.description ?? '',
+    icon: app.icon ?? null,
+    dataDir:
+      app.dataDir && disk.customDataDir
+        ? { custom: true, path: app.dataDir, exists: disk.customDataDir.exists, bytes: disk.customDataDir.bytes }
+        : null,
     envKeyNames: app.envKeyNames ?? [],
     dataPaths: app.dataPaths ?? [],
     outputPaths: app.outputPaths ?? [],
     externalPaths: app.externalPaths ?? [],
     createdAt: app.createdAt ?? null,
     updatedAt: app.updatedAt ?? null,
-    disk: diskUsage(ctx, app),
+    disk,
   }
 }
 

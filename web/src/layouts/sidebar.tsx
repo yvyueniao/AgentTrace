@@ -40,7 +40,17 @@ type SidebarProps = {
   // 底座只接收一个 ReactNode，业务入口由 main.tsx 传入。
   footerExtra?: ReactNode
 }
-export function Sidebar({ app, variant, active, compact, toggle, expanded, onNavigate, drawer, footerExtra }: SidebarProps) {
+export function Sidebar({
+  app,
+  variant,
+  active,
+  compact,
+  toggle,
+  expanded,
+  onNavigate,
+  drawer,
+  footerExtra,
+}: SidebarProps) {
   const Brand = app.mark ?? app.logo
   const Fold = variant === 'A' ? (compact ? ChevronsRight : ChevronsLeft) : compact ? PanelLeftOpen : PanelLeftClose
   function entry(item: Item) {

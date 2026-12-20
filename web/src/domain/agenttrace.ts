@@ -1,6 +1,81 @@
 // AgentTrace 数据契约：本机真实仓库（HTTP + SSE）与公网演示仓库共用同一组类型与接口。
 export type AppType = 'web_service' | 'static_web' | 'script' | 'portable_exe'
 export type AppStatus = 'running' | 'stopped' | 'error'
+// 图标：内置 28 个图形 + 8 套渐变底座，或装机时上传的一张自定义图片。
+export type IconBase = 'blue' | 'teal' | 'orange' | 'purple' | 'emerald' | 'rose' | 'indigo' | 'slate'
+export type BuiltinIconName =
+  | 'notebook'
+  | 'book'
+  | 'pen'
+  | 'chart'
+  | 'sync'
+  | 'search'
+  | 'translate'
+  | 'graduation'
+  | 'microscope'
+  | 'calculator'
+  | 'image'
+  | 'sheet'
+  | 'terminal'
+  | 'globe'
+  | 'bot'
+  | 'sparkles'
+  | 'brain'
+  | 'code'
+  | 'database'
+  | 'file-text'
+  | 'folder'
+  | 'music'
+  | 'video'
+  | 'camera'
+  | 'clock'
+  | 'calendar'
+  | 'wrench'
+  | 'rocket'
+export type AppIconSpec =
+  | { kind: 'builtin'; name: BuiltinIconName; base: IconBase }
+  | { kind: 'custom'; file: string; bytes?: number; mime?: string }
+// 展示顺序即后端白名单顺序：向导按这个顺序铺 28 个内置图标与 8 套底座。
+export const BUILTIN_ICON_NAMES: readonly BuiltinIconName[] = [
+  'notebook',
+  'book',
+  'pen',
+  'chart',
+  'sync',
+  'search',
+  'translate',
+  'graduation',
+  'microscope',
+  'calculator',
+  'image',
+  'sheet',
+  'terminal',
+  'globe',
+  'bot',
+  'sparkles',
+  'brain',
+  'code',
+  'database',
+  'file-text',
+  'folder',
+  'music',
+  'video',
+  'camera',
+  'clock',
+  'calendar',
+  'wrench',
+  'rocket',
+]
+export const ICON_BASES: readonly IconBase[] = [
+  'blue',
+  'teal',
+  'orange',
+  'purple',
+  'emerald',
+  'rose',
+  'indigo',
+  'slate',
+]
 export type RunMode = 'managed' | 'external'
 export type RepositoryMode = 'local' | 'demo'
 export type PolicyMode = 'deny' | 'ask' | 'allow'
@@ -24,6 +99,8 @@ export type DiskUsage = {
   totalBytes: number
   declaredPaths: string[]
   externalPaths: ExternalPath[]
+  // 笼外自定义数据目录：单独分桶，不并进 dataBytes / totalBytes。
+  customDataDir: { path: string; exists: boolean; bytes: number } | null
 }
 export type AppSummary = {
   id: string
@@ -60,6 +137,8 @@ export type AppSummary = {
   createdAt: string | null
   updatedAt: string | null
   disk: DiskUsage
+  icon: AppIconSpec | null
+  dataDir: { custom: boolean; path: string; exists: boolean; bytes: number } | null
 }
 export type ProcessInfo = {
   pid: number
@@ -131,7 +210,7 @@ export type UninstallExternalItem = {
   removed: boolean
 }
 export type UninstallStep = {
-  step: 'stop' | 'backup' | 'shortcut' | 'recycle' | 'externalPaths'
+  step: 'stop' | 'backup' | 'shortcut' | 'recycle' | 'externalPaths' | 'customDataDir'
   stoppedPids?: number[]
   killed?: unknown[]
   staticClosed?: boolean
@@ -146,6 +225,11 @@ export type UninstallStep = {
   cage?: string
   recycled?: boolean
   items?: UninstallExternalItem[]
+  path?: string
+  exists?: boolean
+  bytes?: number
+  kept?: boolean
+  note?: string
 }
 export type UninstallReceipt = {
   id: string
@@ -234,7 +318,13 @@ export type SystemLogQuery = {
   limit?: number
   offset?: number
 }
-export type SystemLogPage = { file: string; total: number; offset: number; truncated: boolean; entries: SystemLogEntry[] }
+export type SystemLogPage = {
+  file: string
+  total: number
+  offset: number
+  truncated: boolean
+  entries: SystemLogEntry[]
+}
 
 // 可调参数：普通值落盘在说明书里，密钥只写笼内 .env，接口只回传是否已配置。
 export type ParamValue = string | number | boolean
@@ -259,8 +349,8 @@ export type AppParam = {
 }
 export type AppParamsPayload = { id: string; params: AppParam[]; secrets: Record<string, boolean> }
 export type LaunchPreview = { command: string; args: string[]; program: string; cwd: string }
-export type PickDirKey = 'appsDir' | 'desktopDir' | 'backupsDir' | 'param'
-export type PickDirTarget = { appId: string; paramKey: string; initialDir?: string }
+export type PickDirKey = 'appsDir' | 'desktopDir' | 'backupsDir' | 'param' | 'draftDataDir'
+export type PickDirTarget = { appId: string; paramKey: string; initialDir?: string } | { draftId: string }
 export type McpConfig = {
   config: { mcpServers: { agenttrace: { command: string; args: string[]; env: Record<string, string> } } }
   nodePath: string
@@ -322,8 +412,94 @@ export type Health = {
   extensions: Record<string, boolean>
 }
 export type AgentTraceEvent = {
-  type: 'pending_approval' | 'approval_resolved' | 'system_log' | 'app_state'
+  type: 'pending_approval' | 'approval_resolved' | 'system_log' | 'app_state' | 'install_draft' | 'install_progress'
   payload: unknown
+}
+
+// 装机草稿：AI 只能提方案，落盘必须由人在图形化向导里点「确认安装」。
+export type InstallDraftStatus = 'pending' | 'installing' | 'installed' | 'failed' | 'cancelled' | 'expired'
+export type InstallPhase = 'idle' | 'scaffold' | 'deps' | 'finalize' | 'done' | 'failed'
+export type InstallDraft = {
+  draftId: string
+  status: InstallDraftStatus
+  createdAt: string
+  updatedAt: string
+  expiresAt: string
+  createdBy: 'mcp' | 'user'
+  wizardUrl: string
+  plan: {
+    id: string
+    type: AppType
+    name: string
+    description: string
+    source: { kind: 'local' | 'zip' | 'git'; path?: string; url?: string; ref?: string }
+    port: number | null
+    requirements?: { node?: string; python?: string; diskMB?: number; gpu?: boolean }
+    shortcut: boolean
+    envKeyNames: string[]
+    params: AppParam[]
+    manifest?: Record<string, unknown>
+    dataPaths: string[]
+    outputPaths: string[]
+    externalPaths: string[]
+    verifyTimeoutMs?: number
+  }
+  dataDir: {
+    mode: 'default' | 'custom'
+    path: string
+    support: { supported: boolean; via: 'env' | 'arg' | 'none'; evidence: string }
+    wiring: { envKey: string | null; arg: string[] | null }
+  }
+  icon: AppIconSpec | null
+  acceptRisk: boolean
+  preflight: {
+    ok: boolean
+    environment?: unknown
+    security: {
+      level: 'green' | 'yellow' | 'red' | 'unknown'
+      findings: unknown[]
+      findingCount: number
+      scannedFiles: number
+      truncated: boolean
+      blocked: boolean
+      reason?: string
+    }
+    port: number | null
+    requiresUserConsent: boolean
+    blockers: string[]
+    warnings: string[]
+  }
+  dependencyPreview: {
+    available: boolean
+    reason?: string
+    plans: { kind: 'npm' | 'pip'; command: string; cwd: string }[]
+  }
+  targets: {
+    cage: string
+    appDir: string
+    dataDir: string
+    outputsDir: string
+    logsDir: string
+    manifest: string
+    shortcut: string | null
+  }
+  progress: { phase: InstallPhase; message: string; at: string }
+  result: null | {
+    appId: string
+    app: unknown
+    verification: unknown
+    shortcut: unknown
+    handover: { manifest: string; logFile: string; dataDir: string; outputsDir: string; url: string | null }
+  }
+  error: null | { code: string; message: string; details?: unknown }
+}
+export type InstallDraftPatch = {
+  name?: string
+  description?: string
+  shortcut?: boolean
+  acceptRisk?: boolean
+  icon?: { kind: 'builtin'; name: BuiltinIconName; base: IconBase } | null
+  dataDir?: { mode: 'default' | 'custom'; path?: string }
 }
 
 // 双模仓库：页面只依赖这个接口，不关心数据来自本机守护进程还是公网演示。
@@ -350,6 +526,16 @@ export interface AgentTraceRepository {
   approvals(): Promise<Approval[]>
   decide(id: string, decision: ApprovalDecision, note?: string): Promise<ApprovalResolved>
   systemLogs(query: SystemLogQuery, signal?: AbortSignal): Promise<SystemLogPage>
+  // 装机草稿：AI 提方案，人在向导里核对后确认；两种模式都必须提供。
+  installDrafts(signal?: AbortSignal): Promise<InstallDraft[]>
+  installDraft(draftId: string, signal?: AbortSignal): Promise<InstallDraft>
+  updateInstallDraft(draftId: string, patch: InstallDraftPatch): Promise<InstallDraft>
+  confirmInstallDraft(draftId: string, body?: { acceptRisk?: boolean }): Promise<InstallDraft>
+  cancelInstallDraft(draftId: string): Promise<InstallDraft>
+  uploadDraftIcon(draftId: string, file: File): Promise<InstallDraft>
+  clearDraftIcon(draftId: string): Promise<InstallDraft>
+  // 只有确认存在自定义图标时才给出地址，否则返回 null（不返回会 404 的地址）。
+  iconUrl(target: { kind: 'draft' | 'app'; id: string }): string | null
   mcpConfig(): Promise<McpConfig>
   config(): Promise<DaemonConfig>
   updateConfig(patch: ConfigPatch): Promise<ConfigUpdateResult>

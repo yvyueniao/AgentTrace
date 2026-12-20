@@ -24,9 +24,15 @@ export function createWallScreen() {
   mesh.position.set(-0.6, 3.4, -ROOM.D / 2 + 0.13)
   let last = ''
 
-  function draw(data: { apps: readonly AppSummary[]; states: Map<string, AppStateView>; palette: ScenePalette; key: string }) {
+  function draw(data: {
+    apps: readonly AppSummary[]
+    states: Map<string, AppStateView>
+    palette: ScenePalette
+    key: string
+  }) {
     const { apps, states, palette } = data
-    const signature = data.key + '|' + apps.map((app) => `${app.id}:${states.get(app.id)?.kind}:${app.memMB}:${app.name}`).join('|')
+    const signature =
+      data.key + '|' + apps.map((app) => `${app.id}:${states.get(app.id)?.kind}:${app.memMB}:${app.name}`).join('|')
     if (signature === last) return
     last = signature
     const canvas = texture.image as HTMLCanvasElement

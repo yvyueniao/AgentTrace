@@ -337,7 +337,7 @@ function isAllowedGitUrl(url) {
   return true
 }
 
-function normalizeSource(source) {
+export function normalizeSource(source) {
   if (!source || typeof source !== 'object') throw new AppError('INVALID_SOURCE', 'source 必须是 { kind, path | url }', 400)
   const kind = source.kind
   if (!['local', 'zip', 'git'].includes(kind)) throw new AppError('INVALID_SOURCE', 'source.kind 只能是 local / zip / git', 400)
@@ -562,7 +562,10 @@ export async function scaffold(ctx, input = {}) {
     }
   } catch (error) {
     if (error.code !== 'RISK_NOT_ACCEPTED' && input.keepOnError !== true) {
-      await rollback(ctx, id, 'scaffold-error').catch(() => {})
+      const rolled = await rollback(ctx, id, 'scaffold-error').catch(() => null)
+      if (rolled && !error.details?.rollback) {
+        error.details = { ...(error.details && typeof error.details === 'object' ? error.details : {}), rollback: rolled }
+      }
     }
     throw error
   }
@@ -797,6 +800,15 @@ async function verify(ctx, app, timeoutMs) {
   }
 }
 
+// 给装机草稿流水线用：只读地拿到当前安装会话自动识别出的启动方式，不改动会话或笼子。
+export function detectLaunchFor(ctx, id) {
+  ctx.registry.assertId(id)
+  const session = sessions.get(id)
+  if (!session) throw new AppError('NO_INSTALL_SESSION', `没有 ${id} 的安装会话，请先执行 scaffold`, 409)
+  const appDir = path.join(ctx.registry.cageDir(id), 'app')
+  return detectLaunch(appDir, session)
+}
+
 export async function finalize(ctx, input = {}) {
   const id = input.id
   ctx.registry.assertId(id)
@@ -842,13 +854,18 @@ export async function finalize(ctx, input = {}) {
       handover: {
         manifest: path.join(cage, 'agenttrace.app.json'),
         logFile: path.join(cage, 'logs', 'runtime.log'),
-        dataDir: path.join(cage, 'data'),
+        dataDir: app.dataDir ?? path.join(cage, 'data'),
         outputsDir: path.join(cage, 'outputs'),
         url: app.type === 'web_service' ? `http://127.0.0.1:${app.port}${app.openPath ?? '/'}` : null,
       },
     }
   } catch (error) {
-    if (error.code !== 'VERIFY_FAILED') await rollback(ctx, id, 'finalize-error').catch(() => {})
+    if (error.code !== 'VERIFY_FAILED') {
+      const rolled = await rollback(ctx, id, 'finalize-error').catch(() => null)
+      if (rolled && !error.details?.rollback) {
+        error.details = { ...(error.details && typeof error.details === 'object' ? error.details : {}), rollback: rolled }
+      }
+    }
     throw error
   }
 }

@@ -178,7 +178,9 @@ function DirCard({
                   type="button"
                   className="atLink"
                   onClick={() =>
-                    void copyText(path).then((ok) => toast(ok ? 'success' : 'error', ok ? '路径已复制' : '复制没有成功'))
+                    void copyText(path).then((ok) =>
+                      toast(ok ? 'success' : 'error', ok ? '路径已复制' : '复制没有成功'),
+                    )
                   }
                 >
                   复制路径
@@ -704,7 +706,9 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
                 </span>
                 <div className="mcpStatusBody">
                   <strong>{hasCopied ? '接入配置已复制' : '配置还没复制'}</strong>
-                  <span>{hasCopied ? '现在去 TRAE 的 MCP 设置里粘贴保存。' : '复制的是一段接入配置，粘到 TRAE 才会生效。'}</span>
+                  <span>
+                    {hasCopied ? '现在去 TRAE 的 MCP 设置里粘贴保存。' : '复制的是一段接入配置，粘到 TRAE 才会生效。'}
+                  </span>
                 </div>
               </div>
 
@@ -767,9 +771,7 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
                     {installedTargets.map((item) => item.label).join('、')}
                   </span>
                 ) : detectedTargets.length > 0 ? (
-                  <span>
-                    检测到 {detectedTargets.map((item) => item.label).join('、')}，点上方按钮一键安装装机技能
-                  </span>
+                  <span>检测到 {detectedTargets.map((item) => item.label).join('、')}，点上方按钮一键安装装机技能</span>
                 ) : (
                   <span>点上方按钮把装机技能安装到通用技能目录</span>
                 )}

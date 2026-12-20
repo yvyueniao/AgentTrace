@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { iconFileFor } from './appIcons.mjs'
 import { AppError } from './errors.mjs'
 import { isInside } from './fsx.mjs'
 import { buildParamArgs, envFileFor, readEnvFile, validateParamValues } from './params.mjs'
@@ -38,13 +39,13 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-export function cageContext(config, cage) {
+export function cageContext(config, cage, manifest) {
   return {
     cage,
     root: config.root,
     app: path.join(cage, 'app'),
     env: path.join(cage, 'env'),
-    data: path.join(cage, 'data'),
+    data: manifest?.dataDir ? manifest.dataDir : path.join(cage, 'data'),
     outputs: path.join(cage, 'outputs'),
     logs: path.join(cage, 'logs'),
   }
@@ -152,7 +153,7 @@ export function serveSite(root, index, req, res) {
 async function startStatic(ctx, app, source) {
   if (ctx.statics.has(app.id)) throw new AppError('ALREADY_RUNNING', `应用 ${app.id} 的静态服务已在运行`, 409)
   const cage = ctx.registry.cageDir(app.id)
-  const context = cageContext(ctx.config, cage)
+  const context = cageContext(ctx.config, cage, app)
   const root = path.resolve(context.cage, app.static?.dir ?? 'app')
   if (!isInside(context.cage, root)) throw new AppError('INVALID_MANIFEST', 'static.dir 必须位于笼子内', 400)
   const index = app.static?.index ?? 'index.html'
@@ -186,7 +187,7 @@ async function startStatic(ctx, app, source) {
 
 function spawnManaged(ctx, app, source) {
   const cage = ctx.registry.cageDir(app.id)
-  const context = cageContext(ctx.config, cage)
+  const context = cageContext(ctx.config, cage, app)
   const { program, args, cwd, env } = resolveLaunch(app, context)
   const logFile = logFileFor(ctx, app)
   const child = spawn(program, args, { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -323,7 +324,7 @@ export async function runOnce(ctx, id, { timeoutMs = 120000, params } = {}) {
   const app = ctx.registry.get(id)
   if (app.type !== 'script') throw new AppError('NOT_RUNNABLE', '只有 script 形态支持「运行一次」', 400)
   const cage = ctx.registry.cageDir(id)
-  const context = cageContext(ctx.config, cage)
+  const context = cageContext(ctx.config, cage, app)
   const { program, args, cwd, env } = resolveLaunch(app, context, params === undefined ? {} : { params })
   const logFile = logFileFor(ctx, app)
   const startedAt = Date.now()
@@ -400,7 +401,18 @@ export async function writeShortcut(file, { args, icon, description }) {
 export async function createShortcut(ctx, id) {
   const app = ctx.registry.get(id)
   const file = shortcutFile(ctx.config, app)
-  const icon = app.type === 'portable_exe' ? path.resolve(ctx.registry.cageDir(id), app.launch.command) : process.execPath
+  const cage = ctx.registry.cageDir(id)
+  // 自定义 .ico 图标直接用笼子里的文件；其他格式没有转码依赖，一律保持默认图标。
+  let icon = null
+  if (app.icon?.kind === 'custom' && /\.ico$/i.test(app.icon.file)) {
+    try {
+      const custom = iconFileFor(cage, app.icon.file)
+      if (fs.existsSync(custom)) icon = custom
+    } catch {
+      icon = null
+    }
+  }
+  if (!icon) icon = app.type === 'portable_exe' ? path.resolve(cage, app.launch.command) : process.execPath
   const args = `"${CLI_PATH}" start "${app.id}" --root "${ctx.config.root}" --port ${ctx.config.port}`
   await writeShortcut(file, { args, icon, description: `由 AgentTrace 托管启动：${app.name}` })
   return { id, file, target: process.execPath, args }

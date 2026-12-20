@@ -367,6 +367,77 @@
     background: var(--type-portable-grad);
     border-color: var(--type-portable-ring);
   }
+  /* 说明书指定了内置图标底座时以 data-base 为准：复用四套类型色，不新增任何色值。 */
+  .appIcon[data-base='blue'] {
+    color: var(--type-web);
+    background: var(--type-web-soft);
+  }
+  .appIcon--lg[data-base='blue'] {
+    background: var(--type-web-grad);
+    border-color: var(--type-web-ring);
+  }
+  .appIcon[data-base='teal'] {
+    color: var(--type-static);
+    background: var(--type-static-soft);
+  }
+  .appIcon--lg[data-base='teal'] {
+    background: var(--type-static-grad);
+    border-color: var(--type-static-ring);
+  }
+  .appIcon[data-base='orange'] {
+    color: var(--type-script);
+    background: var(--type-script-soft);
+  }
+  .appIcon--lg[data-base='orange'] {
+    background: var(--type-script-grad);
+    border-color: var(--type-script-ring);
+  }
+  .appIcon[data-base='purple'] {
+    color: var(--type-portable);
+    background: var(--type-portable-soft);
+  }
+  .appIcon--lg[data-base='purple'] {
+    background: var(--type-portable-grad);
+    border-color: var(--type-portable-ring);
+  }
+  .appIcon[data-base='emerald'] {
+    color: var(--base-emerald);
+    background: var(--base-emerald-soft);
+  }
+  .appIcon--lg[data-base='emerald'] {
+    background: var(--base-emerald-grad);
+    border-color: var(--base-emerald-ring);
+  }
+  .appIcon[data-base='rose'] {
+    color: var(--base-rose);
+    background: var(--base-rose-soft);
+  }
+  .appIcon--lg[data-base='rose'] {
+    background: var(--base-rose-grad);
+    border-color: var(--base-rose-ring);
+  }
+  .appIcon[data-base='indigo'] {
+    color: var(--base-indigo);
+    background: var(--base-indigo-soft);
+  }
+  .appIcon--lg[data-base='indigo'] {
+    background: var(--base-indigo-grad);
+    border-color: var(--base-indigo-ring);
+  }
+  .appIcon[data-base='slate'] {
+    color: var(--base-slate);
+    background: var(--base-slate-soft);
+  }
+  .appIcon--lg[data-base='slate'] {
+    background: var(--base-slate-grad);
+    border-color: var(--base-slate-ring);
+  }
+  .appIconImg {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: inherit;
+  }
   .appMore,
   .rowMore {
     display: inline-flex;

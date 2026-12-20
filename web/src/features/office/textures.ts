@@ -2,7 +2,11 @@ import { CanvasTexture, SRGBColorSpace } from 'three'
 import { sceneFont, sceneInk, type ScenePalette } from './scene-palette'
 
 // 全部贴图都用 2D 画布现画，没有任何外部图片；颜色统一取自 scene-palette。
-export function canvasTexture(width: number, height: number, draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void) {
+export function canvasTexture(
+  width: number,
+  height: number,
+  draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
+) {
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height

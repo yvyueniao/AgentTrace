@@ -2,7 +2,7 @@ import './style.css'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createHashRouter, Navigate, Outlet, RouterProvider, useMatches, useOutletContext } from 'react-router'
-import { AppWindow, Layers3, ScrollText, Settings, Stethoscope } from 'lucide-react'
+import { AppWindow, Layers3, PackagePlus, ScrollText, Settings, Stethoscope } from 'lucide-react'
 import { usePreferences, Controls } from './theme/appearance'
 import { loadPage } from './app/router/page-loader'
 import { Shell } from './layouts/shell'
@@ -12,7 +12,7 @@ import { pages } from './app/page-map'
 import { PageBoundary, WorkspaceFailure } from './app/router/errors'
 import { readConfig } from './app/config'
 import { createAccess, type Capability } from './domain/access'
-import { agentTrace, ApprovalBanner } from './app/bootstrap/agenttrace'
+import { agentTrace, ApprovalBanner, InstallDraftBanner } from './app/bootstrap/agenttrace'
 import { ModeEntry } from './features/mode/mode-console'
 
 const config = readConfig({ name: import.meta.env.VITE_APP_NAME, role: import.meta.env.VITE_DEMO_ROLE })
@@ -21,7 +21,10 @@ const AppsPage = loadPage('我的软件', async () => (await import('./app/boots
 const CheckupPage = loadPage('一键体检', async () => (await import('./app/bootstrap/checkup')).CheckupPage)
 const LogsPage = loadPage('系统日志', async () => (await import('./app/bootstrap/logs')).LogsPage)
 const SettingsPage = loadPage('设置', async () => (await import('./features/settings/settings')).SettingsPage)
+const InstallPage = loadPage('装机确认', async () => (await import('./features/install/install')).InstallPage)
 const settings = { path: pages.settings.path, title: '设置', icon: Settings }
+// 装机确认是深链页：只在被 AI 拉起或从演示控制台点进来时出现，不进侧栏。
+const installPage = { path: '/install', title: '装机确认', icon: PackagePlus }
 // The navigation is deliberately limited to four pages: 我的软件 / 一键体检 / 系统日志 / 设置.
 const routes = [
   {
@@ -77,7 +80,7 @@ function Workspace() {
       page.path === pages.logs.path ? { ...page, badge: trace.approvals.length || undefined } : page,
     ),
   }
-  const page = [...view.pages, settings].find((p) => p.path === pageId) ?? view.pages[0]
+  const page = [...view.pages, settings, installPage].find((p) => p.path === pageId) ?? view.pages[0]
   useEffect(() => {
     document.title = page.title + ' · ' + app.name
   }, [page])
@@ -85,6 +88,7 @@ function Workspace() {
     <Controls state={state}>
       <Shell app={view} state={state} page={page} footerExtra={<ModeEntry />}>
         <ApprovalBanner />
+        <InstallDraftBanner />
         <PageBoundary key={page.path} name={page.title}>
           <Outlet context={{ ...context, state }} />
         </PageBoundary>
@@ -102,6 +106,7 @@ const router = createHashRouter([
       // Only allowed routes are registered. Unknown or denied deep links go to the first allowed page.
       ...app.pages.map(({ path, Component }) => ({ id: path, path, Component })),
       { id: settings.path, path: settings.path, Component: SettingsPage },
+      { id: '/install', path: '/install/:draftId', Component: InstallPage },
       { path: '*', element: <Navigate replace to={app.pages[0].path} /> },
     ],
   },

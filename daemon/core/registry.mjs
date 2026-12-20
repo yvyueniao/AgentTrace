@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { validateIconSpec } from './appIcons.mjs'
 import { AppError } from './errors.mjs'
 import { isInside, readJson, writeJsonAtomic } from './fsx.mjs'
 import { normalizeParams } from './params.mjs'
@@ -65,7 +66,38 @@ function scanSensitive(value, where = '$') {
   }
 }
 
-function normalizeManifest(input) {
+function systemDirs() {
+  if (process.platform !== 'win32') return []
+  const candidates = [
+    process.env.SystemRoot || 'C:\\Windows',
+    process.env.ProgramFiles || 'C:\\Program Files',
+    process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)',
+    'C:\\Windows',
+    'C:\\Program Files',
+    'C:\\Program Files (x86)',
+  ]
+  return [...new Set(candidates.filter(Boolean).map((item) => path.normalize(item)))]
+}
+
+// 自定义数据目录（笼外）：必须是绝对路径，不能是磁盘根、不能在任何笼子内、不能在备份目录或系统目录内。
+export function normalizeDataDir(value, config) {
+  const raw = text(value)
+  if (!raw || !path.isAbsolute(raw)) throw new AppError('DATA_DIR_INVALID', '数据目录必须是绝对路径', 400)
+  const dir = path.normalize(raw)
+  if (path.parse(dir).root === dir) throw new AppError('DATA_DIR_INVALID', '数据目录不能是磁盘根目录', 400)
+  if (config?.appsDir && isInside(config.appsDir, dir)) {
+    throw new AppError('DATA_DIR_INSIDE_CAGE', '数据目录不能放在托管软件目录（笼子）内', 400)
+  }
+  if (config?.backupsDir && isInside(config.backupsDir, dir)) {
+    throw new AppError('DATA_DIR_INVALID', '数据目录不能放在备份目录内', 400)
+  }
+  for (const sysDir of systemDirs()) {
+    if (isInside(sysDir, dir)) throw new AppError('DATA_DIR_INVALID', `数据目录不能放在系统目录内：${sysDir}`, 400)
+  }
+  return dir
+}
+
+function normalizeManifest(input, config) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new AppError('INVALID_MANIFEST', '说明书必须是 JSON 对象', 400)
   }
@@ -84,6 +116,7 @@ function normalizeManifest(input) {
     type,
     version: text(input.version) ?? '0.0.0',
     description: text(input.description) ?? '',
+    icon: validateIconSpec(input.icon),
     envKeyNames: list(input.envKeyNames).map((key) => {
       const name = text(key)
       if (!name || !ENV_NAME.test(name)) throw new AppError('INVALID_MANIFEST', `envKeyNames 只能登记环境变量键名：${key}`, 400)
@@ -98,6 +131,10 @@ function normalizeManifest(input) {
     }),
     createdAt: text(input.createdAt) ?? new Date().toISOString(),
     updatedAt: new Date().toISOString(),
+  }
+  if (input.dataDir !== undefined && input.dataDir !== null && input.dataDir !== '') {
+    if (typeof input.dataDir !== 'string') throw new AppError('DATA_DIR_INVALID', '数据目录必须是绝对路径', 400)
+    manifest.dataDir = normalizeDataDir(input.dataDir, config)
   }
   if (input.params !== undefined) manifest.params = normalizeParams(input.params, type)
   if (type === 'static_web') {
@@ -210,7 +247,7 @@ export class Registry {
   }
 
   create(input) {
-    const manifest = normalizeManifest(input)
+    const manifest = normalizeManifest(input, this.config)
     if (this.exists(manifest.id)) throw new AppError('APP_EXISTS', `应用 ${manifest.id} 已存在，请改用更新接口`, 409)
     this.assertInsideCage(manifest)
     this.ensureCage(manifest.id)
@@ -220,7 +257,7 @@ export class Registry {
 
   update(id, patch) {
     const current = this.get(id)
-    const merged = normalizeManifest({ ...current, ...patch, id, createdAt: current.createdAt })
+    const merged = normalizeManifest({ ...current, ...patch, id, createdAt: current.createdAt }, this.config)
     this.assertInsideCage(merged)
     this.ensureCage(id)
     writeJsonAtomic(this.manifestFile(id), merged)

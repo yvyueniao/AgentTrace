@@ -112,5 +112,6 @@ export function applyPose(ch: Character, kind: AppStateKind, t: number, hover: b
     ch.head.rotation.y += (look * 0.8 - ch.head.rotation.y) * 0.12
     ch.upper.rotation.y += (look * 0.2 - ch.upper.rotation.y) * 0.12
   }
-  ch.head.rotation.x = p.head + (kind === 'failed' ? Math.sin(t * 6) * 0.05 : 0) + (work ? Math.sin(t * 2.1 + ch.seed) * 0.02 : 0)
+  ch.head.rotation.x =
+    p.head + (kind === 'failed' ? Math.sin(t * 6) * 0.05 : 0) + (work ? Math.sin(t * 2.1 + ch.seed) * 0.02 : 0)
 }

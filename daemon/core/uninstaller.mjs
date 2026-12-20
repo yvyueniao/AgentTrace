@@ -55,6 +55,7 @@ function backupData(ctx, app, cage) {
     entries,
     failures,
     totalBytes: entries.reduce((sum, item) => sum + item.bytes, 0),
+    ...(app.dataDir ? { customDataDir: { path: app.dataDir, copied: false, note: '数据仍在原目录，未改动' } } : {}),
   }
 }
 
@@ -104,6 +105,19 @@ export async function uninstall(ctx, id, { keepData = false, deleteExternalPaths
     }
   } else {
     steps.push({ step: 'backup', skipped: true })
+  }
+
+  // 笼外自定义数据目录永不删除，也不复制进备份，只如实登记回执。
+  if (app.dataDir) {
+    const exists = fs.existsSync(app.dataDir)
+    steps.push({
+      step: 'customDataDir',
+      path: app.dataDir,
+      exists,
+      bytes: exists ? pathSize(app.dataDir) : 0,
+      kept: true,
+      note: '你的数据位于该目录，默认完整保留不动',
+    })
   }
 
   // Step 3: drop the managed desktop shortcut, then move the whole cage to the Recycle Bin.

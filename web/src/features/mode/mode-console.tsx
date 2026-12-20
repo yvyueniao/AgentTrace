@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeftRight, RotateCcw, ShieldAlert, Trash2 } from 'lucide-react'
+import { useNavigate } from 'react-router'
+import { ArrowLeftRight, PackagePlus, RotateCcw, ShieldAlert, Trash2 } from 'lucide-react'
 import { Tooltip } from '../../components/primitives/base'
 import { Pill, PillStatus } from '../../components/patterns/kit'
 import { agentTrace, modeLabel, useTrace } from '../../app/bootstrap/agenttrace'
@@ -66,6 +67,7 @@ export function ModeConsole({
   onClose: () => void
 }) {
   const trace = useTrace()
+  const navigate = useNavigate()
   const panel = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState('')
@@ -138,7 +140,12 @@ export function ModeConsole({
               <span className="modeDot" data-mode={trace.mode} aria-hidden="true" />
               <span>{modeLabel(trace.mode)}</span>
             </div>
-            <Pill kind="soft" icon={<ArrowLeftRight size={13} />} loading={busy === 'switch'} onClick={() => void switchMode()}>
+            <Pill
+              kind="soft"
+              icon={<ArrowLeftRight size={13} />}
+              loading={busy === 'switch'}
+              onClick={() => void switchMode()}
+            >
               {target === 'demo' ? '切到演示' : '切到本机'}
             </Pill>
           </div>
@@ -176,9 +183,24 @@ export function ModeConsole({
                 >
                   模拟 AI 申请卸载
                 </Pill>
+                <Pill
+                  kind="outline"
+                  icon={<PackagePlus size={14} />}
+                  onClick={() => {
+                    onClose()
+                    void navigate('/install/demo-sample')
+                  }}
+                >
+                  查看示例装机向导
+                </Pill>
               </div>
               <div className="modeResetRow">
-                <Pill kind="ghost" icon={<RotateCcw size={13} />} loading={busy === 'reset'} onClick={() => void run('reset', () => agentTrace.resetDemo())}>
+                <Pill
+                  kind="ghost"
+                  icon={<RotateCcw size={13} />}
+                  loading={busy === 'reset'}
+                  onClick={() => void run('reset', () => agentTrace.resetDemo())}
+                >
                   重置演示数据
                 </Pill>
               </div>

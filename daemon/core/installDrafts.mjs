@@ -1,0 +1,877 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import {
+  assertSafeSvg,
+  iconFileFor,
+  iconMimeFor,
+  MAX_ICON_BYTES,
+  sniffIcon,
+  SUPPORTED_ICON_MIMES,
+  validateIconSpec,
+} from './appIcons.mjs'
+import { AppError } from './errors.mjs'
+import { readJson, writeJsonAtomic } from './fsx.mjs'
+import { detectLaunchFor, finalize, installDeps, normalizeSource, preflight, rollback, scaffold } from './installer.mjs'
+import { openBrowser } from './launch.mjs'
+import { shortcutFile } from './lifecycle.mjs'
+import { APP_TYPES } from './paths.mjs'
+import { normalizeDataDir } from './registry.mjs'
+
+// 装机草稿：AI 只能提草稿和读取结果，确认 / 编辑 / 上传图标只能由本人在界面里完成。
+// 草稿只写 <root>/install-drafts/，用户确认前绝不触碰 appsDir。
+const DRAFT_ID = /^draft-[a-z0-9]{6,12}-[a-z0-9]{4}$/
+const DRAFT_TTL_MS = 30 * 60 * 1000
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+const SUPPORTED_VIA = ['env', 'arg', 'none']
+const ICON_FILE = /^icon\.(png|jpg|svg|ico)$/
+const SKIP_DIRS = new Set(['node_modules', '.git', '.venv', '__pycache__', 'dist', 'build'])
+
+function draftsDir(ctx) {
+  return path.join(ctx.config.root, 'install-drafts')
+}
+
+function draftFile(ctx, draftId) {
+  return path.join(draftsDir(ctx), `${draftId}.json`)
+}
+
+function stageDir(ctx, draftId) {
+  return path.join(draftsDir(ctx), draftId)
+}
+
+function audit(ctx, { action, draftId, appId = null, actor = 'system', status = 'ok', summary, detail, startedAt }) {
+  ctx.systemLog?.append({
+    category: 'system',
+    action,
+    appId,
+    status,
+    actor,
+    summary,
+    detail: { draftId, ...(detail ?? {}) },
+    durationMs: startedAt ? Date.now() - startedAt : null,
+  })
+}
+
+function emitDraft(ctx, action, draft) {
+  ctx.events?.emit('install_draft', {
+    action,
+    draftId: draft.draftId,
+    name: draft.plan?.name ?? '',
+    status: draft.status,
+    wizardUrl: draft.wizardUrl,
+    at: new Date().toISOString(),
+  })
+}
+
+function emitProgress(ctx, draft, phase, message, at) {
+  ctx.events?.emit('install_progress', {
+    draftId: draft.draftId,
+    appId: draft.plan?.id ?? null,
+    phase,
+    message,
+    at,
+  })
+}
+
+function removeStageDir(ctx, draftId) {
+  try {
+    fs.rmSync(stageDir(ctx, draftId), { recursive: true, force: true })
+  } catch {
+    /* 暂存目录不存在或被占用时忽略 */
+  }
+}
+
+function newDraftId(ctx) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const stamp = Date.now().toString(36).slice(0, 12)
+    const rand = Math.random().toString(36).slice(2, 6).padEnd(4, '0')
+    const id = `draft-${stamp}-${rand}`
+    if (DRAFT_ID.test(id) && !fs.existsSync(draftFile(ctx, id))) return id
+  }
+  throw new AppError('DRAFT_ID_FAILED', '生成装机草稿编号失败，请重试', 500)
+}
+
+function saveDraft(ctx, draft) {
+  writeJsonAtomic(draftFile(ctx, draft.draftId), draft)
+  return draft
+}
+
+function expireIfNeeded(ctx, draft) {
+  if (!draft || draft.status !== 'pending') return draft
+  const expiresAt = Date.parse(draft.expiresAt)
+  if (Number.isFinite(expiresAt) && Date.now() <= expiresAt) return draft
+  const at = new Date().toISOString()
+  draft.status = 'expired'
+  draft.updatedAt = at
+  draft.progress = { phase: 'idle', message: '草稿超过 30 分钟未确认，已自动过期', at }
+  removeStageDir(ctx, draft.draftId)
+  saveDraft(ctx, draft)
+  emitDraft(ctx, 'expired', draft)
+  return draft
+}
+
+function loadDraft(ctx, draftId) {
+  let draft = null
+  if (typeof draftId === 'string' && DRAFT_ID.test(draftId)) {
+    try {
+      draft = readJson(draftFile(ctx, draftId))
+    } catch {
+      draft = null
+    }
+  }
+  if (!draft || typeof draft !== 'object' || draft.draftId !== draftId) {
+    throw new AppError('DRAFT_NOT_FOUND', `未找到装机草稿：${draftId ?? ''}`, 404)
+  }
+  return expireIfNeeded(ctx, draft)
+}
+
+function listDrafts(ctx) {
+  let entries = []
+  try {
+    entries = fs.readdirSync(draftsDir(ctx), { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const drafts = []
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith('.json')) continue
+    const draftId = entry.name.slice(0, -5)
+    if (!DRAFT_ID.test(draftId)) continue
+    try {
+      const draft = readJson(path.join(draftsDir(ctx), entry.name))
+      if (!draft || draft.draftId !== draftId) continue
+      drafts.push(expireIfNeeded(ctx, draft))
+    } catch {
+      /* 跳过损坏的草稿文件 */
+    }
+  }
+  drafts.sort((a, b) => {
+    const ap = a.status === 'pending' ? 0 : 1
+    const bp = b.status === 'pending' ? 0 : 1
+    if (ap !== bp) return ap - bp
+    return String(b.createdAt).localeCompare(String(a.createdAt))
+  })
+  return drafts
+}
+
+export function requirePendingDraft(ctx, draftId) {
+  const draft = loadDraft(ctx, draftId)
+  if (draft.status !== 'pending') {
+    throw new AppError('DRAFT_NOT_PENDING', '这张装机草稿已经不在待确认状态', 409)
+  }
+  return draft
+}
+
+function normalizeWiringArg(input) {
+  let tokens
+  if (typeof input === 'string') {
+    const trimmed = input.trim()
+    tokens = trimmed === '' ? [] : trimmed.split(/\s+/)
+  } else if (Array.isArray(input)) {
+    tokens = input.filter((item) => typeof item === 'string' && item.trim() !== '')
+  } else {
+    tokens = []
+  }
+  if (tokens.length === 0) throw new AppError('DATA_DIR_NOT_WIRED', 'via=arg 时必须给出含 ${DATA} 的启动参数 wiring.arg', 400)
+  if (!tokens.some((token) => token.includes('${DATA}'))) {
+    throw new AppError('DATA_DIR_NOT_WIRED', 'wiring.arg 至少有一个参数要包含 ${DATA}', 400)
+  }
+  if (tokens.some((token) => token.length > 200)) {
+    throw new AppError('DATA_DIR_NOT_WIRED', 'wiring.arg 的每个参数不能超过 200 个字符', 400)
+  }
+  return tokens
+}
+
+function normalizePlan(ctx, input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AppError('INVALID_PLAN', '缺少装机方案 plan', 400)
+  const id = typeof input.id === 'string' ? input.id.trim() : ''
+  ctx.registry.assertId(id)
+  const type = input.type
+  if (!APP_TYPES.includes(type)) {
+    throw new AppError('UNSUPPORTED_FORM', `AgentTrace 只托管 4 类轻量 PC 形态（${APP_TYPES.join(' / ')}）`, 400)
+  }
+  const name = typeof input.name === 'string' && input.name.trim() !== '' ? input.name.trim().slice(0, 80) : id
+  const description = typeof input.description === 'string' ? input.description.trim().slice(0, 500) : ''
+  const source = normalizeSource(input.source)
+  const envKeyNames = Array.isArray(input.envKeyNames)
+    ? input.envKeyNames.map((key) => String(key ?? '').trim()).filter(Boolean)
+    : []
+  for (const key of envKeyNames) {
+    if (!ENV_NAME.test(key)) throw new AppError('INVALID_MANIFEST', `envKeyNames 只能登记环境变量键名：${key}`, 400)
+  }
+  const stringList = (value) =>
+    Array.isArray(value) ? value.map((item) => String(item ?? '')).filter((item) => item.trim() !== '') : []
+  const requirements =
+    input.requirements && typeof input.requirements === 'object' && !Array.isArray(input.requirements) ? input.requirements : {}
+  const manifest =
+    input.manifest && typeof input.manifest === 'object' && !Array.isArray(input.manifest) ? input.manifest : {}
+  const verifyTimeoutMs = Number(input.verifyTimeoutMs)
+  return {
+    id,
+    type,
+    name,
+    description,
+    source,
+    port: type === 'web_service' && Number.isInteger(Number(input.port)) && Number(input.port) > 0 ? Number(input.port) : null,
+    requirements,
+    shortcut: input.shortcut === true,
+    envKeyNames,
+    params: Array.isArray(input.params) ? input.params : [],
+    manifest,
+    dataPaths: stringList(input.dataPaths),
+    outputPaths: stringList(input.outputPaths),
+    externalPaths: stringList(input.externalPaths),
+    verifyTimeoutMs: Number.isFinite(verifyTimeoutMs) && verifyTimeoutMs > 0 ? verifyTimeoutMs : 30000,
+  }
+}
+
+function normalizeDraftDataDir(ctx, plan, input) {
+  const payload = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
+  const mode = payload.mode === undefined || payload.mode === 'default' ? 'default' : payload.mode === 'custom' ? 'custom' : null
+  if (!mode) throw new AppError('DATA_DIR_INVALID', 'dataDir.mode 只能是 default 或 custom', 400)
+  const rawSupport = payload.support && typeof payload.support === 'object' && !Array.isArray(payload.support) ? payload.support : {}
+  const supported = rawSupport.supported === true
+  const via = supported && SUPPORTED_VIA.includes(rawSupport.via) ? rawSupport.via : 'none'
+  const evidence = typeof rawSupport.evidence === 'string' ? rawSupport.evidence.trim().slice(0, 300) : ''
+  const rawWiring = payload.wiring && typeof payload.wiring === 'object' && !Array.isArray(payload.wiring) ? payload.wiring : {}
+  let envKey = null
+  let arg = null
+  if (supported && via === 'env') {
+    const candidate = typeof rawWiring.envKey === 'string' ? rawWiring.envKey.trim() : ''
+    if (!ENV_NAME.test(candidate)) throw new AppError('DATA_DIR_NOT_WIRED', 'via=env 时必须给出合法的环境变量名 wiring.envKey', 400)
+    envKey = candidate
+  } else if (supported && via === 'arg') {
+    arg = normalizeWiringArg(rawWiring.arg)
+  }
+  const support = { supported, via, evidence }
+  const wiring = { envKey, arg }
+  const cageData = path.join(ctx.config.appsDir, plan.id, 'data')
+  if (mode === 'custom') {
+    if (!supported) {
+      throw new AppError('DATA_DIR_UNSUPPORTED', '这个软件没有提供可用的数据目录外迁方式，不能选择自定义数据目录', 400)
+    }
+    const rawPath = typeof payload.path === 'string' && payload.path.trim() !== '' ? payload.path.trim() : null
+    if (!rawPath) throw new AppError('DATA_DIR_INVALID', '自定义数据目录必须给出绝对路径', 400)
+    return { mode, path: normalizeDataDir(rawPath, ctx.config), support, wiring }
+  }
+  return { mode: 'default', path: cageData, support, wiring }
+}
+
+function normalizeDraftIcon(input) {
+  if (input === null || input === undefined) return null
+  const spec = validateIconSpec(input)
+  if (spec.kind !== 'builtin') throw new AppError('INVALID_ICON', '自定义图标只能通过上传接口设置', 400)
+  return spec
+}
+
+function computeTargets(ctx, plan, dataDirPath) {
+  const cage = path.join(ctx.config.appsDir, plan.id)
+  return {
+    cage,
+    appDir: path.join(cage, 'app'),
+    dataDir: dataDirPath ?? path.join(cage, 'data'),
+    outputsDir: path.join(cage, 'outputs'),
+    logsDir: path.join(cage, 'logs'),
+    manifest: path.join(cage, 'agenttrace.app.json'),
+    shortcut: plan.shortcut === true ? shortcutFile(ctx.config, { name: plan.name }) : null,
+  }
+}
+
+function contentRoot(dir) {
+  let entries = []
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return dir
+  }
+  const visible = entries.filter((entry) => !SKIP_DIRS.has(entry.name))
+  if (visible.length === 1 && visible[0].isDirectory()) return path.join(dir, visible[0].name)
+  return dir
+}
+
+function dependencyPreviewFor(ctx, plan) {
+  if (plan.source.kind !== 'local') {
+    return {
+      available: false,
+      reason: '压缩包/仓库要解包后才能确定依赖命令，安装时会重新扫描并写进安装日志',
+      plans: [],
+    }
+  }
+  const cageApp = path.join(ctx.config.appsDir, plan.id, 'app')
+  const root = contentRoot(plan.source.path)
+  const rel = path.relative(plan.source.path, root)
+  const cwd = rel && !rel.startsWith('..') ? path.join(cageApp, rel) : cageApp
+  const plans = []
+  if (fs.existsSync(path.join(root, 'package.json'))) {
+    plans.push({ kind: 'npm', command: 'npm install --no-audit --no-fund', cwd })
+  }
+  if (fs.existsSync(path.join(root, 'requirements.txt'))) {
+    plans.push({ kind: 'pip', command: 'pip install -r requirements.txt', cwd })
+  }
+  return { available: true, plans }
+}
+
+function summarizePreflight(result) {
+  const port = result.port && typeof result.port === 'object' ? result.port.port : null
+  return {
+    ok: result.ok === true,
+    environment: result.environment ?? {},
+    security: result.security ?? {
+      level: 'unknown',
+      findings: [],
+      findingCount: 0,
+      scannedFiles: 0,
+      truncated: false,
+      blocked: false,
+    },
+    port: Number.isInteger(port) ? port : null,
+    requiresUserConsent: result.requiresUserConsent === true,
+    blockers: Array.isArray(result.blockers) ? result.blockers : [],
+    warnings: Array.isArray(result.warnings) ? result.warnings : [],
+  }
+}
+
+async function createDraft(ctx, body, actor) {
+  const startedAt = Date.now()
+  const payload = body && typeof body === 'object' && !Array.isArray(body) ? body : {}
+  const plan = normalizePlan(ctx, payload.plan)
+  if (ctx.registry.exists(plan.id)) throw new AppError('APP_EXISTS', `应用 ${plan.id} 已存在，不能重复安装`, 409)
+  const existing = listDrafts(ctx)
+  if (existing.some((item) => item.status === 'pending' && item.plan?.id === plan.id)) {
+    throw new AppError('DRAFT_EXISTS', `应用 ${plan.id} 已经有一张待确认的装机草稿，请先在向导里确认或取消`, 409)
+  }
+  const dataDir = normalizeDraftDataDir(ctx, plan, payload.dataDir)
+  const icon = normalizeDraftIcon(payload.icon)
+  const result = await preflight(ctx, {
+    type: plan.type,
+    source: plan.source,
+    port: plan.port ?? undefined,
+    requirements: plan.requirements,
+  })
+  if (result.rejected?.code === 'UNSUPPORTED_FORM') throw new AppError('UNSUPPORTED_FORM', result.rejected.message, 400)
+  if (result.ok !== true) {
+    throw new AppError('PREFLIGHT_BLOCKED', `环境预检未通过：${(result.blockers ?? []).join('；') || '存在阻断项'}`, 422, {
+      blockers: result.blockers ?? [],
+      warnings: result.warnings ?? [],
+      environment: result.environment ?? {},
+    })
+  }
+  const preflightSummary = summarizePreflight(result)
+  plan.port = plan.type === 'web_service' ? (preflightSummary.port ?? plan.port) : null
+  const draftId = newDraftId(ctx)
+  const now = new Date()
+  const at = now.toISOString()
+  const draft = {
+    schemaVersion: 1,
+    draftId,
+    status: 'pending',
+    createdAt: at,
+    updatedAt: at,
+    expiresAt: new Date(now.getTime() + DRAFT_TTL_MS).toISOString(),
+    createdBy: actor === 'mcp' ? 'mcp' : 'user',
+    wizardUrl: `http://127.0.0.1:${ctx.config.port}/#/install/${draftId}`,
+    plan,
+    dataDir,
+    fallbackIcon: icon,
+    icon,
+    acceptRisk: false,
+    preflight: preflightSummary,
+    dependencyPreview: dependencyPreviewFor(ctx, plan),
+    targets: computeTargets(ctx, plan, dataDir.path),
+    progress: { phase: 'idle', message: '', at },
+    result: null,
+    error: null,
+  }
+  saveDraft(ctx, draft)
+  emitDraft(ctx, 'created', draft)
+  audit(ctx, {
+    action: 'install.draft.create',
+    draftId,
+    appId: plan.id,
+    actor,
+    summary: `创建装机草稿：${plan.name}（${plan.id}）`,
+    detail: { status: 'pending', securityLevel: preflightSummary.security.level },
+    startedAt,
+  })
+  let opened = { ok: false, message: '未请求自动打开浏览器' }
+  if (payload.open !== false) {
+    const browser = await openBrowser(draft.wizardUrl)
+    opened = {
+      ok: browser.ok === true,
+      message: browser.message ?? (browser.ok ? '已在默认浏览器打开装机确认页' : '无法自动打开浏览器，请手动复制向导链接'),
+    }
+  }
+  return { draft, opened }
+}
+
+function updateDraft(ctx, draftId, body, actor) {
+  const startedAt = Date.now()
+  if (actor === 'mcp') throw new AppError('DRAFT_EDIT_USER_ONLY', '修改装机草稿只能由你本人在界面里操作，AI 不能代改', 403)
+  const draft = loadDraft(ctx, draftId)
+  if (draft.status === 'expired') throw new AppError('DRAFT_EXPIRED', '这张装机草稿已过期，请让 AI 重新提交', 409)
+  if (draft.status !== 'pending') throw new AppError('DRAFT_NOT_PENDING', '只有待确认的草稿可以修改', 409)
+  const patch = body && typeof body === 'object' && !Array.isArray(body) ? body : {}
+  const plan = { ...draft.plan }
+  if (patch.name !== undefined) {
+    if (typeof patch.name !== 'string' || patch.name.trim() === '') throw new AppError('INVALID_DRAFT_EDIT', '软件名不能为空', 400)
+    if (patch.name.trim().length > 80) throw new AppError('INVALID_DRAFT_EDIT', '软件名最多 80 个字', 400)
+    plan.name = patch.name.trim()
+  }
+  if (patch.description !== undefined) {
+    if (typeof patch.description !== 'string') throw new AppError('INVALID_DRAFT_EDIT', '简介必须是文字', 400)
+    if (patch.description.trim().length > 500) throw new AppError('INVALID_DRAFT_EDIT', '简介最多 500 个字', 400)
+    plan.description = patch.description.trim()
+  }
+  if (patch.shortcut !== undefined) {
+    if (typeof patch.shortcut !== 'boolean') throw new AppError('INVALID_DRAFT_EDIT', 'shortcut 只能是 true 或 false', 400)
+    plan.shortcut = patch.shortcut
+  }
+  let acceptRisk = draft.acceptRisk
+  if (patch.acceptRisk !== undefined) {
+    if (typeof patch.acceptRisk !== 'boolean') throw new AppError('INVALID_DRAFT_EDIT', 'acceptRisk 只能是 true 或 false', 400)
+    acceptRisk = patch.acceptRisk
+  }
+  let icon = draft.icon
+  if (patch.icon !== undefined) icon = normalizeDraftIcon(patch.icon)
+  let dataDir = draft.dataDir
+  if (patch.dataDir !== undefined) {
+    const input = patch.dataDir
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AppError('DATA_DIR_INVALID', 'dataDir 格式不正确', 400)
+    const cageData = path.join(ctx.config.appsDir, plan.id, 'data')
+    if (input.mode === 'default') {
+      dataDir = { ...dataDir, mode: 'default', path: cageData }
+    } else if (input.mode === 'custom') {
+      if (dataDir.support?.supported !== true) {
+        throw new AppError('DATA_DIR_UNSUPPORTED', '这个软件没有提供可用的数据目录外迁方式，不能选择自定义数据目录', 400)
+      }
+      const rawPath = typeof input.path === 'string' && input.path.trim() !== '' ? input.path.trim() : dataDir.path
+      dataDir = { ...dataDir, mode: 'custom', path: normalizeDataDir(rawPath, ctx.config) }
+    } else {
+      throw new AppError('DATA_DIR_INVALID', 'dataDir.mode 只能是 default 或 custom', 400)
+    }
+  }
+  const updated = {
+    ...draft,
+    plan,
+    dataDir,
+    icon,
+    acceptRisk,
+    targets: computeTargets(ctx, plan, dataDir.path),
+    updatedAt: new Date().toISOString(),
+  }
+  saveDraft(ctx, updated)
+  emitDraft(ctx, 'updated', updated)
+  audit(ctx, {
+    action: 'install.draft.update',
+    draftId,
+    appId: plan.id,
+    actor,
+    summary: `修改装机草稿：${plan.name}（${plan.id}）`,
+    detail: { status: updated.status },
+    startedAt,
+  })
+  return { draft: updated }
+}
+
+function sendJson(res, status, payload) {
+  const body = JSON.stringify(payload)
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body) })
+  res.end(body)
+}
+
+function sendIconFile(res, abs, file) {
+  const mime = iconMimeFor(file)
+  if (!mime) throw new AppError('ICON_NOT_FOUND', '图标文件不存在', 404)
+  let stat
+  try {
+    stat = fs.statSync(abs)
+  } catch {
+    throw new AppError('ICON_NOT_FOUND', '图标文件不存在', 404)
+  }
+  if (!stat.isFile()) throw new AppError('ICON_NOT_FOUND', '图标文件不存在', 404)
+  let buffer
+  try {
+    buffer = fs.readFileSync(abs)
+  } catch {
+    throw new AppError('ICON_NOT_FOUND', '图标文件不存在', 404)
+  }
+  const headers = {
+    'Content-Type': mime,
+    'Content-Length': buffer.length,
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
+  }
+  if (mime === 'image/svg+xml') headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'"
+  res.writeHead(200, headers)
+  res.end(buffer)
+}
+
+async function uploadDraftIcon(ctx, { req, res, params, actor }) {
+  const startedAt = Date.now()
+  const draftId = params.draftId
+  if (actor === 'mcp') throw new AppError('ICON_UPLOAD_USER_ONLY', '上传图标只能由你本人在界面里操作，AI 不能代传', 403)
+  const draft = loadDraft(ctx, draftId)
+  if (draft.status === 'expired') throw new AppError('DRAFT_EXPIRED', '这张装机草稿已过期，请让 AI 重新提交', 409)
+  if (draft.status !== 'pending') throw new AppError('DRAFT_NOT_PENDING', '只有待确认的草稿可以更换图标', 409)
+  const mime = String(req.headers['content-type'] ?? '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase()
+  if (!SUPPORTED_ICON_MIMES.includes(mime)) {
+    throw new AppError('ICON_FORMAT_UNSUPPORTED', '只支持 PNG、JPG、SVG、ICO 四种图标格式', 415)
+  }
+  const chunks = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > MAX_ICON_BYTES) throw new AppError('ICON_TOO_LARGE', '图标文件不能超过 512KB', 413)
+    chunks.push(chunk)
+  }
+  const buffer = Buffer.concat(chunks)
+  if (buffer.length === 0) throw new AppError('ICON_FORMAT_UNSUPPORTED', '图标文件是空的', 415)
+  const sniffed = sniffIcon(buffer, mime)
+  if (sniffed.ext === 'svg') assertSafeSvg(sniffed.text)
+  const dir = stageDir(ctx, draftId)
+  fs.mkdirSync(dir, { recursive: true })
+  const file = `icon.${sniffed.ext}`
+  for (const entry of fs.readdirSync(dir)) {
+    if (ICON_FILE.test(entry) && entry !== file) fs.rmSync(path.join(dir, entry), { force: true })
+  }
+  fs.writeFileSync(path.join(dir, file), buffer)
+  const updated = {
+    ...draft,
+    icon: { kind: 'custom', file, bytes: buffer.length, mime: sniffed.mime },
+    updatedAt: new Date().toISOString(),
+  }
+  saveDraft(ctx, updated)
+  emitDraft(ctx, 'updated', updated)
+  audit(ctx, {
+    action: 'install.draft.icon',
+    draftId,
+    appId: draft.plan.id,
+    actor,
+    summary: `上传自定义图标：${file}（${buffer.length} 字节）`,
+    detail: { file, bytes: buffer.length },
+    startedAt,
+  })
+  sendJson(res, 200, { ok: true, data: { draft: updated } })
+}
+
+function clearDraftIcon(ctx, draftId, actor) {
+  const startedAt = Date.now()
+  const draft = loadDraft(ctx, draftId)
+  if (draft.status === 'expired') throw new AppError('DRAFT_EXPIRED', '这张装机草稿已过期，请让 AI 重新提交', 409)
+  if (draft.status !== 'pending') throw new AppError('DRAFT_NOT_PENDING', '只有待确认的草稿可以更换图标', 409)
+  removeStageDir(ctx, draftId)
+  const updated = {
+    ...draft,
+    icon: draft.fallbackIcon ?? null,
+    updatedAt: new Date().toISOString(),
+  }
+  saveDraft(ctx, updated)
+  emitDraft(ctx, 'updated', updated)
+  audit(ctx, {
+    action: 'install.draft.icon',
+    draftId,
+    appId: draft.plan.id,
+    actor,
+    summary: '删除暂存自定义图标',
+    detail: { cleared: true },
+    startedAt,
+  })
+  return { draft: updated }
+}
+
+function validateCustomDataDirForConfirm(ctx, draft) {
+  const dataDir = draft.dataDir ?? { mode: 'default' }
+  if (dataDir.mode !== 'custom') return null
+  const support = dataDir.support ?? {}
+  if (support.supported !== true) {
+    throw new AppError('DATA_DIR_UNSUPPORTED', '这个软件没有提供可用的数据目录外迁方式，不能选择自定义数据目录', 400)
+  }
+  if (draft.plan.type === 'static_web') {
+    throw new AppError('DATA_DIR_NOT_WIRED', '静态网页没有启动进程，无法把数据目录接进去', 400)
+  }
+  const wiring = dataDir.wiring ?? {}
+  const via = support.via
+  if (via === 'env') {
+    if (typeof wiring.envKey !== 'string' || !ENV_NAME.test(wiring.envKey)) {
+      throw new AppError('DATA_DIR_NOT_WIRED', 'via=env 时必须给出合法的环境变量名 wiring.envKey', 400)
+    }
+    return {
+      ...dataDir,
+      path: normalizeDataDir(dataDir.path, ctx.config),
+      wiring: { envKey: wiring.envKey, arg: null },
+    }
+  }
+  if (via === 'arg') {
+    return {
+      ...dataDir,
+      path: normalizeDataDir(dataDir.path, ctx.config),
+      wiring: { envKey: null, arg: normalizeWiringArg(wiring.arg) },
+    }
+  }
+  throw new AppError('DATA_DIR_NOT_WIRED', '这个软件没有说明可用的数据目录接线方式，不能选择自定义数据目录', 400)
+}
+
+function confirmDraft(ctx, draftId, body, actor) {
+  const startedAt = Date.now()
+  if (actor === 'mcp') throw new AppError('DRAFT_CONFIRM_USER_ONLY', '确认安装只能由你本人在界面里操作，AI 不能代你确认', 403)
+  const draft = loadDraft(ctx, draftId)
+  if (draft.status === 'expired') throw new AppError('DRAFT_EXPIRED', '这张装机草稿已过期，请让 AI 重新提交', 409)
+  if (draft.status === 'installing' || draft.status === 'installed') {
+    throw new AppError('DRAFT_ALREADY_CONFIRMED', '这张装机草稿已经确认过，不能重复确认', 409)
+  }
+  if (draft.status !== 'pending') throw new AppError('DRAFT_NOT_PENDING', '只有待确认的草稿可以确认安装', 409)
+  if (ctx.registry.exists(draft.plan.id)) throw new AppError('APP_EXISTS', `应用 ${draft.plan.id} 已存在，不能重复安装`, 409)
+  let acceptRisk = draft.acceptRisk === true
+  if (body && typeof body === 'object' && !Array.isArray(body) && body.acceptRisk !== undefined) acceptRisk = body.acceptRisk === true
+  if (draft.preflight?.security?.level === 'red' && !acceptRisk) {
+    throw new AppError('RISK_NOT_ACCEPTED', '静态安全初筛为红色，必须由你在界面里明确勾选已知风险后才能安装', 409)
+  }
+  const customDataDir = validateCustomDataDirForConfirm(ctx, draft)
+  const finalDataDir = customDataDir ?? draft.dataDir
+  const at = new Date().toISOString()
+  const updated = {
+    ...draft,
+    acceptRisk,
+    dataDir: finalDataDir,
+    targets: computeTargets(ctx, draft.plan, finalDataDir.path),
+    status: 'installing',
+    progress: { phase: 'scaffold', message: '正在准备安装文件夹…', at },
+    updatedAt: at,
+    error: null,
+    result: null,
+  }
+  saveDraft(ctx, updated)
+  audit(ctx, {
+    action: 'install.draft.confirm',
+    draftId,
+    appId: draft.plan.id,
+    actor,
+    summary: `用户确认安装：${draft.plan.name}（${draft.plan.id}）`,
+    detail: { status: 'installing' },
+    startedAt,
+  })
+  emitDraft(ctx, 'updated', updated)
+  emitProgress(ctx, updated, 'scaffold', updated.progress.message, at)
+  setImmediate(() => {
+    runPipeline(ctx, draftId).catch((error) => ctx.onError?.(error))
+  })
+  return { draft: updated }
+}
+
+async function runPipeline(ctx, draftId) {
+  let draft
+  try {
+    draft = readJson(draftFile(ctx, draftId))
+  } catch {
+    return
+  }
+  if (!draft || draft.status !== 'installing') return
+  const plan = draft.plan
+  const id = plan.id
+  const cage = path.join(ctx.config.appsDir, id)
+  const setPhase = (phase, message) => {
+    const at = new Date().toISOString()
+    draft.progress = { phase, message, at }
+    draft.updatedAt = at
+    saveDraft(ctx, draft)
+    emitProgress(ctx, draft, phase, message, at)
+  }
+  let finalized = null
+  try {
+    const scaffolded = await scaffold(ctx, {
+      id,
+      type: plan.type,
+      name: plan.name,
+      source: plan.source,
+      port: plan.port ?? undefined,
+      acceptRisk: draft.acceptRisk === true,
+    })
+    if (plan.type === 'web_service' && scaffolded.port) {
+      plan.port = scaffolded.port
+      draft.plan = plan
+    }
+    let finalIcon = draft.icon ?? null
+    if (finalIcon?.kind === 'custom') {
+      const sourceFile = iconFileFor(stageDir(ctx, draftId), finalIcon.file)
+      if (!fs.existsSync(sourceFile)) {
+        throw new AppError('ICON_NOT_FOUND', '暂存图标文件已丢失，请重新上传或删除图标后再确认安装', 404)
+      }
+      const targetFile = path.join(cage, finalIcon.file)
+      try {
+        fs.renameSync(sourceFile, targetFile)
+      } catch {
+        fs.copyFileSync(sourceFile, targetFile)
+        fs.rmSync(sourceFile, { force: true })
+      }
+      finalIcon = { kind: 'custom', file: finalIcon.file, bytes: finalIcon.bytes ?? 0, mime: finalIcon.mime }
+    }
+    let finalDataDir = null
+    if (draft.dataDir?.mode === 'custom') {
+      finalDataDir = normalizeDataDir(draft.dataDir.path, ctx.config)
+      fs.mkdirSync(finalDataDir, { recursive: true })
+    }
+    setPhase('deps', '正在安装依赖…')
+    await installDeps(ctx, { id, rollbackOnFailure: true })
+    setPhase('finalize', '正在真机验收并写入说明书…')
+    const detected = detectLaunchFor(ctx, id)
+    const launchOverride = {}
+    if (finalDataDir && draft.dataDir.support?.via === 'env') {
+      launchOverride.env = { ...(detected.launch?.env ?? {}), [draft.dataDir.wiring.envKey]: '${DATA}' }
+    }
+    if (finalDataDir && draft.dataDir.support?.via === 'arg') {
+      const tokens = normalizeWiringArg(draft.dataDir.wiring.arg)
+      launchOverride.args = [...(detected.launch?.args ?? []), ...tokens]
+    }
+    const manifestOverride = {
+      description: plan.description ?? '',
+      icon: finalIcon,
+      ...(finalDataDir ? { dataDir: finalDataDir } : {}),
+      ...(Object.keys(launchOverride).length > 0 ? { launch: launchOverride } : {}),
+    }
+    finalized = await finalize(ctx, {
+      id,
+      shortcut: plan.shortcut === true,
+      manifest: manifestOverride,
+      envKeyNames: plan.envKeyNames ?? [],
+      params: Array.isArray(plan.params) && plan.params.length > 0 ? plan.params : undefined,
+      dataPaths: plan.dataPaths ?? [],
+      outputPaths: plan.outputPaths ?? [],
+      externalPaths: plan.externalPaths ?? [],
+      verifyTimeoutMs: plan.verifyTimeoutMs ?? 30000,
+    })
+  } catch (error) {
+    let rollbackInfo = error?.details?.rollback ?? null
+    if (!rollbackInfo && fs.existsSync(cage)) {
+      try {
+        rollbackInfo = await rollback(ctx, id, 'draft-confirm-error')
+      } catch (rollbackError) {
+        rollbackInfo = { rolledBack: false, reason: 'rollback-error', error: rollbackError.message }
+      }
+    }
+    const details = {
+      ...(error?.details && typeof error.details === 'object' ? error.details : {}),
+      ...(rollbackInfo ? { rollback: rollbackInfo } : {}),
+    }
+    const at = new Date().toISOString()
+    draft.status = 'failed'
+    draft.error = { code: error?.code ?? 'INSTALL_FAILED', message: error?.message ?? '安装失败', details }
+    draft.progress = { phase: 'failed', message: `安装失败：${error?.message ?? '未知错误'}`, at }
+    draft.updatedAt = at
+    removeStageDir(ctx, draftId)
+    saveDraft(ctx, draft)
+    emitProgress(ctx, draft, 'failed', draft.progress.message, at)
+    audit(ctx, {
+      action: 'install.draft.confirm',
+      draftId,
+      appId: id,
+      actor: 'system',
+      status: 'failed',
+      summary: `装机失败：${error?.message ?? '未知错误'}`,
+      detail: { code: draft.error.code, rolledBack: rollbackInfo?.rolledBack ?? null },
+    })
+    return
+  }
+  const at = new Date().toISOString()
+  draft.status = 'installed'
+  draft.result = {
+    appId: id,
+    app: finalized.app,
+    verification: finalized.verification,
+    shortcut: finalized.shortcut,
+    handover: finalized.handover,
+  }
+  draft.error = null
+  draft.progress = { phase: 'done', message: '安装完成，已写入台账', at }
+  draft.updatedAt = at
+  removeStageDir(ctx, draftId)
+  saveDraft(ctx, draft)
+  emitProgress(ctx, draft, 'done', draft.progress.message, at)
+  ctx.events?.emit('app_state', { appId: id, action: 'installed', at })
+  audit(ctx, {
+    action: 'install.draft.confirm',
+    draftId,
+    appId: id,
+    actor: 'system',
+    summary: `装机完成：${plan.name}（${id}）`,
+    detail: { status: 'installed' },
+  })
+}
+
+function cancelDraft(ctx, draftId, actor) {
+  const draft = loadDraft(ctx, draftId)
+  if (draft.status === 'expired') throw new AppError('DRAFT_EXPIRED', '这张装机草稿已过期，请让 AI 重新提交', 409)
+  if (draft.status !== 'pending') throw new AppError('DRAFT_NOT_PENDING', '只有待确认的草稿可以取消', 409)
+  const at = new Date().toISOString()
+  const updated = { ...draft, status: 'cancelled', updatedAt: at, progress: { phase: 'idle', message: '用户已取消装机', at } }
+  removeStageDir(ctx, draftId)
+  saveDraft(ctx, updated)
+  emitDraft(ctx, 'cancelled', updated)
+  audit(ctx, {
+    action: 'install.draft.cancel',
+    draftId,
+    appId: draft.plan.id,
+    actor,
+    summary: `取消装机草稿：${draft.plan.name}（${draft.plan.id}）`,
+    detail: { status: 'cancelled' },
+  })
+  return { draft: updated }
+}
+
+export function registerInstallDraftRoutes(ctx, route) {
+  route('POST', '/api/install/drafts', async ({ body, actor }) => createDraft(ctx, body, actor))
+  route('GET', '/api/install/drafts', () => ({ drafts: listDrafts(ctx) }))
+  route('GET', '/api/install/drafts/:draftId', ({ params }) => ({ draft: loadDraft(ctx, params.draftId) }))
+  route('PUT', '/api/install/drafts/:draftId', ({ params, body, actor }) => updateDraft(ctx, params.draftId, body, actor))
+  route(
+    'POST',
+    '/api/install/drafts/:draftId/icon',
+    async (args) => {
+      try {
+        await uploadDraftIcon(ctx, args)
+      } catch (error) {
+        if (!args.res.headersSent) {
+          audit(ctx, {
+            action: 'install.draft.icon',
+            draftId: args.params.draftId,
+            actor: args.actor,
+            status: 'failed',
+            summary: error?.message ?? '上传图标失败',
+            detail: { code: error?.code ?? null },
+          })
+        }
+        throw error
+      }
+    },
+    { raw: true },
+  )
+  route('DELETE', '/api/install/drafts/:draftId/icon', ({ params, actor }) => {
+    if (actor === 'mcp') throw new AppError('ICON_UPLOAD_USER_ONLY', '更换图标只能由你本人在界面里操作，AI 不能代改', 403)
+    return clearDraftIcon(ctx, params.draftId, actor)
+  })
+  route(
+    'GET',
+    '/api/install/drafts/:draftId/icon',
+    ({ res, params }) => {
+      const draft = loadDraft(ctx, params.draftId)
+      if (draft.icon?.kind !== 'custom') throw new AppError('ICON_NOT_FOUND', '这张草稿没有自定义图标', 404)
+      const abs = iconFileFor(stageDir(ctx, params.draftId), draft.icon.file)
+      sendIconFile(res, abs, draft.icon.file)
+    },
+    { raw: true },
+  )
+  route('POST', '/api/install/drafts/:draftId/confirm', ({ params, body, actor }) => confirmDraft(ctx, params.draftId, body, actor))
+  route('POST', '/api/install/drafts/:draftId/cancel', ({ params, actor }) => cancelDraft(ctx, params.draftId, actor))
+  route(
+    'GET',
+    '/api/apps/:id/icon',
+    ({ res, params }) => {
+      const app = ctx.registry.get(params.id)
+      if (app.icon?.kind !== 'custom') throw new AppError('ICON_NOT_FOUND', '这个应用没有自定义图标', 404)
+      const abs = iconFileFor(ctx.registry.cageDir(app.id), app.icon.file)
+      sendIconFile(res, abs, app.icon.file)
+    },
+    { raw: true },
+  )
+}

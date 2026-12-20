@@ -262,7 +262,14 @@ async function run() {
   )
   const toolList = await mcp.request('tools/list', {})
   const toolNames = (toolList.result?.tools ?? []).map((tool) => tool.name)
-  record('MCP tools/list 暴露 11 个工具', toolNames.length === 11 && toolNames.includes('request_custom_action'), toolNames.join(','))
+  record(
+    'MCP tools/list 暴露 13 个工具（新增 prepare_install_wizard / get_install_draft）',
+    toolNames.length === 13 &&
+      toolNames.includes('request_custom_action') &&
+      toolNames.includes('prepare_install_wizard') &&
+      toolNames.includes('get_install_draft'),
+    toolNames.join(','),
+  )
 
   const listCall = await mcp.request('tools/call', { name: 'list_apps', arguments: {} })
   const listText = listCall.result?.content?.[0]?.text ?? ''
@@ -305,6 +312,88 @@ async function run() {
       (item) => item.status === 403 && item.error?.code === 'PARAMS_USER_ONLY',
     ),
     `${mcpWriteParams.status}/${mcpWriteSecret.status}/${mcpRunWithParams.status}`,
+  )
+
+  // ---- 2.5 MCP 装机向导：提草稿 + 读草稿，确认前不落盘 ----
+  const draftSource = path.join(root, 'sources', 'mcp-tool')
+  write(path.join(draftSource, 'main.js'), "console.log('mcp-tool ok')\nprocess.exit(0)\n")
+  const draftMark = sse.events.length
+  const wizardCall = await mcp.request('tools/call', {
+    name: 'prepare_install_wizard',
+    arguments: {
+      open: false,
+      plan: {
+        id: 'mcp-draft',
+        type: 'script',
+        name: 'MCP 草稿小工具',
+        description: '由 MCP 提草稿、等用户在界面确认',
+        source: { kind: 'local', path: draftSource },
+        shortcut: false,
+      },
+      dataDir: { mode: 'default' },
+      icon: { kind: 'builtin', name: 'globe', base: 'blue' },
+    },
+  })
+  const wizardText = wizardCall.result?.content?.[0]?.text ?? '{}'
+  // MCP 工具成功时直接把 data 作为文本返回（没有外层 ok/data 包装）。
+  const wizardData = JSON.parse(wizardText)
+  record(
+    'MCP prepare_install_wizard 返回 draftId / wizardUrl / 预检摘要 / next',
+    wizardCall.result?.isError !== true &&
+      /^draft-[a-z0-9]+-[a-z0-9]{4}$/.test(wizardData.draftId ?? '') &&
+      wizardData.status === 'pending' &&
+      String(wizardData.wizardUrl).includes(`/#/install/${wizardData.draftId}`) &&
+      typeof wizardData.expiresAt === 'string' &&
+      wizardData.preflight?.ok === true &&
+      ['green', 'yellow', 'red'].includes(wizardData.preflight?.securityLevel) &&
+      Array.isArray(wizardData.preflight?.blockers) &&
+      String(wizardData.next).includes('确认安装'),
+    `draftId=${wizardData.draftId} security=${wizardData.preflight?.securityLevel} next=${String(wizardData.next).slice(0, 18)}…`,
+  )
+  const draftEvent = await waitEvent('install_draft', (data) => data.action === 'created' && data.draftId === wizardData.draftId, { from: draftMark })
+  const appsAfterDraft = await must('GET', '/api/apps')
+  record(
+    '草稿创建后 appsDir 无任何落盘，并推送 install_draft 事件',
+    Boolean(draftEvent) &&
+      draftEvent.data?.status === 'pending' &&
+      !fs.existsSync(path.join(root, 'apps', 'mcp-draft')) &&
+      !appsAfterDraft.some((app) => app.id === 'mcp-draft'),
+    `event=${draftEvent?.data?.action} cageExists=${fs.existsSync(path.join(root, 'apps', 'mcp-draft'))}`,
+  )
+  const readDraftCall = await mcp.request('tools/call', { name: 'get_install_draft', arguments: { draftId: wizardData.draftId } })
+  const readDraftText = readDraftCall.result?.content?.[0]?.text ?? '{}'
+  const readDraft = JSON.parse(readDraftText)
+  record(
+    'MCP get_install_draft 读回草稿（status / progress / result / error）',
+    readDraftCall.result?.isError !== true &&
+      readDraft.draftId === wizardData.draftId &&
+      readDraft.status === 'pending' &&
+      readDraft.plan?.id === 'mcp-draft' &&
+      readDraft.progress?.phase === 'idle' &&
+      readDraft.result === null &&
+      readDraft.error === null,
+    `status=${readDraft.status} phase=${readDraft.progress?.phase}`,
+  )
+  const badWizardCall = await mcp.request('tools/call', {
+    name: 'prepare_install_wizard',
+    arguments: { open: false, plan: { id: 'mcp-bad-form', type: 'docker', source: { kind: 'local', path: draftSource } } },
+  })
+  const badWizardPayload = JSON.parse(badWizardCall.result?.content?.[0]?.text ?? '{}')
+  record(
+    'MCP prepare_install_wizard 对非 4 类形态如实返回 UNSUPPORTED_FORM',
+    badWizardCall.result?.isError === true && badWizardPayload.error?.code === 'UNSUPPORTED_FORM',
+    `isError=${badWizardCall.result?.isError} code=${badWizardPayload.error?.code}`,
+  )
+  const cancelMark = sse.events.length
+  const cancelledDraft = await api('POST', `/api/install/drafts/${wizardData.draftId}/cancel`, {})
+  const cancelledEvent = await waitEvent('install_draft', (data) => data.action === 'cancelled' && data.draftId === wizardData.draftId, { from: cancelMark })
+  record(
+    '取消 MCP 草稿后推送 install_draft cancelled 且仍未落盘',
+    cancelledDraft.ok === true &&
+      cancelledDraft.data?.draft?.status === 'cancelled' &&
+      Boolean(cancelledEvent) &&
+      !fs.existsSync(path.join(root, 'apps', 'mcp-draft')),
+    `status=${cancelledDraft.data?.draft?.status} event=${cancelledEvent?.data?.action}`,
   )
 
   // ---- 3. policy modes ----

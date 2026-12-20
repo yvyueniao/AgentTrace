@@ -1,10 +1,13 @@
 import { ApiError } from '../services/agenttrace-api'
 import {
+  buildDemoAppFromDraft,
   buildDemoApps,
+  buildDemoDraft,
   buildDemoLedger,
   DEMO_APPS_DIR,
   DEMO_BACKUPS_DIR,
   DEMO_DESKTOP_DIR,
+  DEMO_DRAFT_ID,
   DEMO_ESCALATIONS,
   DEMO_ROOT,
   type DemoApp,
@@ -27,6 +30,8 @@ import type {
   DaemonConfig,
   DiskUsage,
   Health,
+  InstallDraft,
+  InstallDraftPatch,
   LaunchPreview,
   McpConfig,
   ParamValue,
@@ -42,6 +47,7 @@ import type {
   UninstallReceipt,
   UninstallStep,
 } from '../domain/agenttrace'
+import { BUILTIN_ICON_NAMES, ICON_BASES } from '../domain/agenttrace'
 
 const MB = 1024 * 1024
 const IDLE_DAYS = 14
@@ -62,8 +68,26 @@ const round1 = (value: number) => Math.round(value * 10) / 10
 // 演示用的可调参数：全部存在内存里，密钥只记「是否已配置」，永远不回传值。
 const DEMO_PARAMS: Record<string, AppParam[]> = {
   'thesis-renamer': [
-    { key: 'outDir', label: '输出文件夹', desc: '改名后的文件放这里', type: 'path', value: '', arg: '--out', quote: true },
-    { key: 'batch', label: '每批处理数量', type: 'number', value: 200, min: 1, max: 5000, step: 50, unit: '个', arg: '--batch' },
+    {
+      key: 'outDir',
+      label: '输出文件夹',
+      desc: '改名后的文件放这里',
+      type: 'path',
+      value: '',
+      arg: '--out',
+      quote: true,
+    },
+    {
+      key: 'batch',
+      label: '每批处理数量',
+      type: 'number',
+      value: 200,
+      min: 1,
+      max: 5000,
+      step: 50,
+      unit: '个',
+      arg: '--batch',
+    },
     { key: 'dryRun', label: '只预览不落盘', type: 'switch', value: false, flag: '--dry-run' },
     {
       key: 'rule',
@@ -92,6 +116,7 @@ export function createDemoRepository(): AgentTraceRepository {
   const createdAt = Date.now()
   let apps = buildDemoApps(createdAt)
   let ledger = buildDemoLedger(createdAt)
+  let draftState = buildDemoDraft(createdAt)
   const listeners = new Set<(event: AgentTraceEvent) => void>()
   const pending = new Map<string, { record: Approval; timer: ReturnType<typeof setTimeout> }>()
   let params = new Map(Object.entries(DEMO_PARAMS).map(([id, list]) => [id, list.map((param) => ({ ...param }))]))
@@ -160,6 +185,9 @@ export function createDemoRepository(): AgentTraceRepository {
         exists: true,
         bytes: item.bytes,
       })),
+      customDataDir: app.customDataDir
+        ? { path: app.customDataDir.path, exists: true, bytes: app.customDataDir.bytes }
+        : null,
     }
   }
   function daysIdle(app: DemoApp) {
@@ -202,6 +230,10 @@ export function createDemoRepository(): AgentTraceRepository {
       createdAt: app.createdAt,
       updatedAt: app.updatedAt,
       disk: diskUsage(app),
+      icon: app.icon,
+      dataDir: app.customDataDir
+        ? { custom: true, path: app.customDataDir.path, exists: true, bytes: app.customDataDir.bytes }
+        : null,
     }
   }
   function describePolicy(): Policy {
@@ -285,6 +317,17 @@ export function createDemoRepository(): AgentTraceRepository {
       removed: options.deleteExternalPaths.includes(item.path),
     }))
     steps.push({ step: 'externalPaths', items: externalPaths })
+    if (app.customDataDir) {
+      // 笼外自定义数据目录永不删除：回执里如实写「保留不动」。
+      steps.push({
+        step: 'customDataDir',
+        path: app.customDataDir.path,
+        exists: true,
+        bytes: app.customDataDir.bytes,
+        kept: true,
+        note: '你的数据位于该目录，默认完整保留不动',
+      })
+    }
     app.removed = true
     append({
       category: 'system',
@@ -371,6 +414,59 @@ export function createDemoRepository(): AgentTraceRepository {
       summary: record.title,
       detail: { id, request: record.request },
     })
+  }
+
+  // 装机草稿：演示沙盒里的内存副本，规则与本机一致（不支持外迁就拒绝，不放行假能力）。
+  function requireDraft(id: string) {
+    if (id !== DEMO_DRAFT_ID) throw new ApiError('DRAFT_NOT_FOUND', `没有找到这个装机方案：${id}`, 404)
+    return draftState
+  }
+  function requirePending() {
+    if (draftState.status !== 'pending') {
+      throw new ApiError('DRAFT_NOT_PENDING', '这个装机方案已经处理过了，不能再修改', 409)
+    }
+  }
+  function applyPatch(next: InstallDraft, patch: InstallDraftPatch) {
+    if (patch.name !== undefined) next.plan.name = patch.name
+    if (patch.description !== undefined) next.plan.description = patch.description
+    if (patch.acceptRisk !== undefined) next.acceptRisk = patch.acceptRisk
+    if (patch.shortcut !== undefined) {
+      next.plan.shortcut = patch.shortcut
+      next.targets.shortcut = patch.shortcut ? DEMO_DESKTOP_DIR + '\\AgentTrace - ' + next.plan.name + '.lnk' : null
+    }
+    if (patch.icon !== undefined) {
+      if (patch.icon && (!BUILTIN_ICON_NAMES.includes(patch.icon.name) || !ICON_BASES.includes(patch.icon.base))) {
+        throw new ApiError('INVALID_ICON', '这个图标不在可选范围内', 400)
+      }
+      next.icon = patch.icon ? { kind: 'builtin', name: patch.icon.name, base: patch.icon.base } : null
+    }
+    if (patch.dataDir !== undefined) {
+      const { support, wiring } = next.dataDir
+      if (patch.dataDir.mode === 'custom') {
+        if (!support.supported) {
+          throw new ApiError('DATA_DIR_UNSUPPORTED', '这个软件把数据位置写死了，不能把数据挪到别处', 400)
+        }
+        const path = (patch.dataDir.path ?? '').trim()
+        if (path === '') throw new ApiError('DATA_DIR_INVALID', '请先选择数据目录', 400)
+        if (path.toLowerCase().startsWith(next.targets.cage.toLowerCase())) {
+          throw new ApiError('DATA_DIR_INSIDE_CAGE', '数据目录不能放在软件自己的文件夹里', 400)
+        }
+        const wired =
+          support.via === 'env'
+            ? Boolean(wiring.envKey)
+            : support.via === 'arg'
+              ? (wiring.arg ?? []).some((token) => token.includes('${DATA}'))
+              : false
+        if (!wired) throw new ApiError('DATA_DIR_NOT_WIRED', '没有找到把数据目录接进软件的方式，不能外迁', 400)
+        next.dataDir.mode = 'custom'
+        next.dataDir.path = path
+        next.targets.dataDir = path
+      } else {
+        next.dataDir.mode = 'default'
+        next.dataDir.path = next.targets.cage + '\\data'
+        next.targets.dataDir = next.dataDir.path
+      }
+    }
   }
 
   return {
@@ -493,7 +589,12 @@ export function createDemoRepository(): AgentTraceRepository {
       if (Object.keys(overrides).some((key) => secretKeys.has(key))) {
         throw new ApiError('SECRET_NOT_OVERRIDABLE', '密钥只能在本机填写，不能通过运行接口临时传入', 400)
       }
-      const values = { ...Object.fromEntries(declared.filter((param) => param.type !== 'secret').map((param) => [param.key, param.value])), ...overrides }
+      const values = {
+        ...Object.fromEntries(
+          declared.filter((param) => param.type !== 'secret').map((param) => [param.key, param.value]),
+        ),
+        ...overrides,
+      }
       const output = [
         '扫描 12 个文件',
         `使用参数：${JSON.stringify(values)}`,
@@ -545,7 +646,8 @@ export function createDemoRepository(): AgentTraceRepository {
       const app = find(id)
       const param = (params.get(id) ?? []).find((item) => item.key === key && item.type === 'secret')
       if (!param) throw new ApiError('PARAM_NOT_FOUND', `未找到密钥参数：${key}`, 404)
-      if (typeof value !== 'string' || value.trim() === '') throw new ApiError('INVALID_PARAM_VALUE', '密钥不能为空', 400)
+      if (typeof value !== 'string' || value.trim() === '')
+        throw new ApiError('INVALID_PARAM_VALUE', '密钥不能为空', 400)
       secrets.set(app.id + '|' + param.envKey, value)
       append({
         category: 'system',
@@ -821,6 +923,84 @@ export function createDemoRepository(): AgentTraceRepository {
         entries: rows.slice(offset, offset + limit),
       } satisfies SystemLogPage
     },
+    installDrafts: async () => [draftState],
+    installDraft: async (id) => requireDraft(id),
+    updateInstallDraft: async (id, patch: InstallDraftPatch) => {
+      requireDraft(id)
+      requirePending()
+      const next = structuredClone(draftState)
+      applyPatch(next, patch)
+      next.updatedAt = new Date().toISOString()
+      draftState = next
+      return next
+    },
+    // 演示沙盒：立即完成，不放任何假进度动画，也不在你电脑里安装任何东西。
+    confirmInstallDraft: async (id, body = {}) => {
+      requireDraft(id)
+      requirePending()
+      const acceptRisk = body.acceptRisk ?? draftState.acceptRisk
+      if (draftState.preflight.security.level === 'red' && acceptRisk !== true) {
+        throw new ApiError('RISK_NOT_ACCEPTED', '这个软件有高危特征，需要你明确同意后才能安装', 409)
+      }
+      const at = new Date().toISOString()
+      const next = structuredClone(draftState)
+      next.status = 'installed'
+      next.updatedAt = at
+      next.acceptRisk = acceptRisk
+      next.progress = { phase: 'done', message: '演示模式：虚拟沙盒里已完成，未在你电脑安装任何东西', at }
+      const app = buildDemoAppFromDraft(next, Date.now())
+      apps = [...apps.filter((item) => item.id !== app.id), app]
+      next.result = {
+        appId: app.id,
+        app: summary(app),
+        verification: { ok: true, note: '演示模式：虚拟沙盒未做任何真实验收' },
+        shortcut: app.shortcut ? { file: next.targets.shortcut } : null,
+        handover: {
+          manifest: next.targets.manifest,
+          logFile: next.targets.logsDir + '\\install.log',
+          dataDir: next.targets.dataDir,
+          outputsDir: next.targets.outputsDir,
+          url: null,
+        },
+      }
+      draftState = next
+      append({
+        category: 'system',
+        action: 'install.draft.confirm',
+        appId: app.id,
+        status: 'ok',
+        actor: 'user',
+        summary: `演示沙盒：已确认安装 ${app.name}（未在你电脑安装任何东西）`,
+        detail: { draftId: id },
+      })
+      emit('app_state', { appId: app.id, action: 'installed', at })
+      return next
+    },
+    cancelInstallDraft: async (id) => {
+      requireDraft(id)
+      requirePending()
+      const at = new Date().toISOString()
+      const next = structuredClone(draftState)
+      next.status = 'cancelled'
+      next.updatedAt = at
+      draftState = next
+      append({
+        category: 'system',
+        action: 'install.draft.cancel',
+        status: 'ok',
+        actor: 'user',
+        summary: '演示沙盒：已取消装机方案',
+        detail: { draftId: id },
+      })
+      return next
+    },
+    uploadDraftIcon: async () => {
+      throw new ApiError('DEMO_ONLY', '演示模式不能上传图标', 400)
+    },
+    clearDraftIcon: async () => {
+      throw new ApiError('DEMO_ONLY', '演示模式不能上传图标', 400)
+    },
+    iconUrl: () => null,
     mcpConfig: async () =>
       ({
         config: {
@@ -923,6 +1103,7 @@ export function createDemoRepository(): AgentTraceRepository {
       pending.clear()
       apps = buildDemoApps(Date.now())
       ledger = buildDemoLedger(Date.now())
+      draftState = buildDemoDraft(Date.now())
       params = new Map(Object.entries(DEMO_PARAMS).map(([id, list]) => [id, list.map((param) => ({ ...param }))]))
       secrets.clear()
       sequence = 0

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -34,6 +35,30 @@ function num(value, fallback, min = 0) {
   return Number.isFinite(parsed) && parsed >= min ? parsed : fallback
 }
 
+let cachedWindowsDesktop = null
+
+// Windows 真实桌面路径（桌面迁移到其他盘或 OneDrive 重定向时也能拿到）。
+// 同一进程只探测一次；任何异常都静默回退到 homedir/Desktop，不抛错也不打印路径。
+function windowsDesktopDir() {
+  if (cachedWindowsDesktop !== null) return cachedWindowsDesktop
+  let detected = null
+  if (process.platform === 'win32') {
+    try {
+      const output = execFileSync(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-Command', "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; [Environment]::GetFolderPath('Desktop')"],
+        { windowsHide: true, timeout: 3000, encoding: 'utf8' },
+      )
+      const candidate = String(output ?? '').trim()
+      if (candidate !== '' && path.isAbsolute(candidate) && fs.existsSync(candidate)) detected = candidate
+    } catch {
+      /* 探测失败时静默回退到 homedir/Desktop */
+    }
+  }
+  cachedWindowsDesktop = detected ?? path.join(os.homedir(), 'Desktop')
+  return cachedWindowsDesktop
+}
+
 export function resolveRoot(env = process.env) {
   const raw = env.AGENTTRACE_ROOT?.trim()
   return path.resolve(raw || DEFAULT_ROOT)
@@ -48,7 +73,7 @@ export function loadConfig(env = process.env) {
   const get = (key) => (fileValues[key] !== undefined ? fileValues[key] : DEFAULTS[key])
   const appsDirRaw = env.AGENTTRACE_APPS_DIR?.trim() || get('appsDir') || DEFAULTS.appsDir
   const backupsRaw = env.AGENTTRACE_BACKUPS_DIR?.trim() || get('backupsDir') || DEFAULTS.backupsDir
-  const desktopRaw = env.AGENTTRACE_DESKTOP_DIR?.trim() || get('desktopDir') || path.join(os.homedir(), 'Desktop')
+  const desktopRaw = env.AGENTTRACE_DESKTOP_DIR?.trim() || get('desktopDir') || windowsDesktopDir()
   const cors = get('corsOrigins')
   return Object.freeze({
     root,

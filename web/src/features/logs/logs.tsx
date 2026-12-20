@@ -142,8 +142,7 @@ function ActorBadge({ actor }: { actor: string }) {
   if (actor === 'user') {
     return (
       <span className="actorBadge" data-actor="user">
-        <User size={12} aria-hidden="true" />
-        我
+        <User size={12} aria-hidden="true" />我
       </span>
     )
   }
@@ -219,7 +218,10 @@ function ApprovalCard({
       {facts.length > 0 && (
         <div className="approvalFacts">
           {facts.map((fact) => (
-            <div key={fact.label} className={fact.label === '完整命令' || fact.label === '申请原因' ? 'wide' : undefined}>
+            <div
+              key={fact.label}
+              className={fact.label === '完整命令' || fact.label === '申请原因' ? 'wide' : undefined}
+            >
               <span>{fact.label}</span>
               <strong>{humanSummary(fact.value, approval.appId, app?.name ?? '')}</strong>
             </div>
@@ -413,7 +415,8 @@ export function LogsPage() {
         title: '关联软件',
         width: 168,
         minWidth: 120,
-        render: (row) => (row.appName ? <AppChip name={row.appName} type={row.appType} /> : <span className="logEmptyCell">—</span>),
+        render: (row) =>
+          row.appName ? <AppChip name={row.appName} type={row.appType} /> : <span className="logEmptyCell">—</span>,
       },
       {
         key: 'status',
@@ -465,7 +468,7 @@ export function LogsPage() {
 
   const detailApp = detailEntry?.appId ? appMap.get(detailEntry.appId) : undefined
   const detailDisplay = detailEntry ? humanLogDisplay(detailEntry, detailApp?.name ?? '') : null
-  const detailStatus = detailEntry ? STATUS_VIEW[detailEntry.status] ?? STATUS_VIEW.ok : STATUS_VIEW.ok
+  const detailStatus = detailEntry ? (STATUS_VIEW[detailEntry.status] ?? STATUS_VIEW.ok) : STATUS_VIEW.ok
 
   const pager = (
     <TablePager
@@ -617,7 +620,11 @@ export function LogsPage() {
           kind={total > 0 || hasFilters ? 'filtered' : 'empty'}
           title={total > 0 ? '这一页没有记录了' : hasFilters ? '没有符合条件的记录' : '暂无操作记录'}
           description={
-            total > 0 ? '回到上一页看看。' : hasFilters ? '放宽时间、结果或软件筛选就能看到更多记录。' : '你和 AI 的每一步操作都会记在这里。'
+            total > 0
+              ? '回到上一页看看。'
+              : hasFilters
+                ? '放宽时间、结果或软件筛选就能看到更多记录。'
+                : '你和 AI 的每一步操作都会记在这里。'
           }
           action={
             total > 0 ? (
@@ -661,15 +668,21 @@ export function LogsPage() {
                           {row.appName && <AppChip name={row.appName} type={row.appType} />}
                           <div className="timelineEnd">
                             <PillStatus tone={status.tone}>{status.label}</PillStatus>
-                            <ChevronDown size={15} className="timelineChevron" data-open={open || undefined} aria-hidden="true" />
+                            <ChevronDown
+                              size={15}
+                              className="timelineChevron"
+                              data-open={open || undefined}
+                              aria-hidden="true"
+                            />
                           </div>
                         </button>
                         {open && (
                           <div className="timelineDetail">
                             <div className="detailMetaRow">
                               <span>
-                                执行者：{actorLabel(row.actor)} · 耗时：{row.durationMs === null ? '未记录' : `${row.durationMs} 毫秒`} ·
-                                原码：<code className="atMono">{row.action}</code>
+                                执行者：{actorLabel(row.actor)} · 耗时：
+                                {row.durationMs === null ? '未记录' : `${row.durationMs} 毫秒`} · 原码：
+                                <code className="atMono">{row.action}</code>
                               </span>
                               <Pill kind="ghost" icon={<Copy size={13} />} onClick={() => void handleCopyEntry(row)}>
                                 复制明细
