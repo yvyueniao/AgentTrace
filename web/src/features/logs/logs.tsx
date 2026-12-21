@@ -168,12 +168,30 @@ function ActorBadge({ actor }: { actor: string }) {
   )
 }
 
-function AppChip({ name, type }: { name: string; type?: AppType }) {
-  return (
-    <span className="appChip" data-type={type ?? 'portable_exe'}>
+function AppChip({ name, type, onOpen }: { name: string; type?: AppType; onOpen?: () => void }) {
+  const body = (
+    <>
       <i className="appChipDot" aria-hidden="true" />
       <span>{name}</span>
-    </span>
+    </>
+  )
+  if (!onOpen) {
+    return (
+      <span className="appChip" data-type={type ?? 'portable_exe'}>
+        {body}
+      </span>
+    )
+  }
+  return (
+    <button
+      type="button"
+      className="appChip"
+      data-type={type ?? 'portable_exe'}
+      title={'查看「' + name + '」的详情'}
+      onClick={onOpen}
+    >
+      {body}
+    </button>
   )
 }
 
@@ -430,7 +448,15 @@ export function LogsPage() {
         width: 168,
         minWidth: 120,
         render: (row) =>
-          row.appName ? <AppChip name={row.appName} type={row.appType} /> : <span className="logEmptyCell">—</span>,
+          row.appName ? (
+            <AppChip
+              name={row.appName}
+              type={row.appType}
+              onOpen={() => store.openAppDetail(row.appId ?? '', { title: row.appName })}
+            />
+          ) : (
+            <span className="logEmptyCell">—</span>
+          ),
       },
       {
         key: 'status',
@@ -443,7 +469,7 @@ export function LogsPage() {
         },
       },
     ],
-    [],
+    [store],
   )
 
   const tableLayout = useTableLayout('agenttrace.system-logs', columns)
@@ -698,9 +724,20 @@ export function LogsPage() {
                                 {row.durationMs === null ? '未记录' : `${row.durationMs} 毫秒`} · 原码：
                                 <code className="atMono">{row.action}</code>
                               </span>
-                              <Pill kind="ghost" icon={<Copy size={13} />} onClick={() => void handleCopyEntry(row)}>
-                                复制明细
-                              </Pill>
+                              <div className="timelineActions">
+                                {row.appId && (
+                                  <Pill
+                                    kind="ghost"
+                                    icon={<FileText size={13} />}
+                                    onClick={() => store.openAppDetail(row.appId ?? '', { title: row.appName })}
+                                  >
+                                    查看软件详情
+                                  </Pill>
+                                )}
+                                <Pill kind="ghost" icon={<Copy size={13} />} onClick={() => void handleCopyEntry(row)}>
+                                  复制明细
+                                </Pill>
+                              </div>
                             </div>
                             <pre>{entryDetail(row)}</pre>
                           </div>

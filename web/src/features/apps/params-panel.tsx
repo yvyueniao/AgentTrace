@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FolderOpen } from 'lucide-react'
+import { FolderOpen, HelpCircle } from 'lucide-react'
 import { Input, InputNumber, Modal, Switch, stepLabels } from '../../components/primitives/ui'
-import { Hint } from '../../components/overlays/hint'
+import { Hint, HoverCard } from '../../components/overlays/hint'
 import { useToast } from '../../components/overlays/feedback-controls'
 import { Pill, PillSelect, PillStatus } from '../../components/patterns/kit'
 import { copyText } from '../../lib/clipboard'
@@ -35,6 +35,23 @@ function numberError(param: AppParam, value: ParamValue | null) {
     return `请输入 ${param.min}～${param.max} 之间的数字`
   }
   return ''
+}
+
+function paramHintLines(param: AppParam) {
+  const lines: string[] = []
+  if (param.desc) lines.push(param.desc)
+  if (param.type === 'secret') {
+    lines.push('密钥只保存在软件自己文件夹里的 .env，不会写进说明书也不会回显明文。')
+  } else if (param.type === 'number' && param.min !== undefined && param.max !== undefined) {
+    lines.push(`允许范围：${param.min}～${param.max}${param.unit ? ' ' + param.unit : ''}`)
+  }
+  if (lines.length === 0) {
+    if (param.type === 'select') lines.push('从预设方案中选择一项即可，保存后下次运行生效。')
+    else if (param.type === 'switch') lines.push('开启或关闭这项功能，保存后下次运行生效。')
+    else if (param.type === 'path') lines.push('点右侧「选择目录」直接挑文件夹，或粘贴路径。')
+    else lines.push('按需填写参数值，保存后下次运行生效。')
+  }
+  return lines
 }
 
 type RowProps = {
@@ -92,10 +109,24 @@ const ParamRow = memo(function ParamRow({
       <div className="paramRow">
         <div className="paramLabel">
           <span className="paramName">
-            {param.label}
+            <span>{param.label}</span>
+            <HoverCard
+              label={`${param.label}说明`}
+              content={
+                <div className="paramHoverHint">
+                  <strong>{param.label}</strong>
+                  {paramHintLines(param).map((line) => (
+                    <p key={line}>{line}</p>
+                  ))}
+                </div>
+              }
+            >
+              <button type="button" className="paramHelpBtn" aria-label={`查看「${param.label}」说明`}>
+                <HelpCircle size={14} />
+              </button>
+            </HoverCard>
             {dirty && <i className="paramDirty" aria-label="改过还没保存" />}
           </span>
-          {param.desc && <span className="paramDesc">{param.desc}</span>}
         </div>
         <div className="paramControl" data-type={param.type}>
           {(param.type === 'text' || param.type === 'path') && (

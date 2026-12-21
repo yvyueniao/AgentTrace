@@ -21,6 +21,9 @@ export type ConnectionMode = 'probing' | RepositoryMode
 // AI 提交装机方案时的提示：只记草稿编号与名字，核对内容在装机向导里看。
 export type InstallNotice = { draftId: string; name: string }
 
+// 全站软件详情抽屉的请求：任何页面都能就地滑出详情，不再跳回「我的软件」。
+export type AppDetailRequest = { appId: string; title: string; autoUninstall: boolean; seq: number }
+
 export type AgentTraceSnapshot = {
   mode: ConnectionMode
   repository: AgentTraceRepository | null
@@ -28,6 +31,8 @@ export type AgentTraceSnapshot = {
   approvals: readonly Approval[]
   notice: Approval | null
   draftNotice: InstallNotice | null
+  appDetail: AppDetailRequest | null
+  appsChanged: number
   revision: number
   reason: string
 }
@@ -43,6 +48,9 @@ export type AgentTraceStore = {
   resetDemo: () => Promise<void>
   dismissNotice: () => void
   dismissDraftNotice: () => void
+  openAppDetail: (appId: string, options?: { title?: string; autoUninstall?: boolean }) => void
+  closeAppDetail: () => void
+  notifyAppsChanged: () => void
 }
 
 function createStore(): AgentTraceStore {
@@ -54,11 +62,14 @@ function createStore(): AgentTraceStore {
     approvals: [],
     notice: null,
     draftNotice: null,
+    appDetail: null,
+    appsChanged: 0,
     revision: 0,
     reason: '',
   }
   let detach: (() => void) | null = null
   let initializing: Promise<void> | null = null
+  let detailSeq = 0
 
   function publish(patch: Partial<AgentTraceSnapshot>) {
     snapshot = { ...snapshot, ...patch }
@@ -139,6 +150,8 @@ function createStore(): AgentTraceStore {
         approvals: [],
         notice: null,
         draftNotice: null,
+        // 换了仓库后原来的软件可能不存在，先收起抽屉。
+        appDetail: null,
         reason,
         revision: snapshot.revision + 1,
       })
@@ -156,6 +169,7 @@ function createStore(): AgentTraceStore {
       approvals: [],
       notice: null,
       draftNotice: null,
+      appDetail: null,
       reason,
       revision: snapshot.revision + 1,
     })
@@ -211,13 +225,33 @@ function createStore(): AgentTraceStore {
     },
     async resetDemo() {
       await snapshot.repository?.resetDemo?.()
-      publish({ approvals: [], notice: null, revision: snapshot.revision + 1 })
+      publish({ approvals: [], notice: null, appDetail: null, revision: snapshot.revision + 1 })
     },
     dismissNotice() {
       publish({ notice: null })
     },
     dismissDraftNotice() {
       publish({ draftNotice: null })
+    },
+    openAppDetail(appId, options = {}) {
+      if (!appId) return
+      detailSeq += 1
+      publish({
+        appDetail: {
+          appId,
+          title: options.title ?? '软件详情',
+          autoUninstall: options.autoUninstall === true,
+          seq: detailSeq,
+        },
+      })
+    },
+    closeAppDetail() {
+      if (!snapshot.appDetail) return
+      publish({ appDetail: null })
+    },
+    // 抽屉里启停或卸载了软件：所在页面据此重新读取，不动当前筛选与展开状态。
+    notifyAppsChanged() {
+      publish({ revision: snapshot.revision + 1, appsChanged: snapshot.appsChanged + 1 })
     },
   }
 }

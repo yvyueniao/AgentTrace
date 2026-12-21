@@ -285,7 +285,10 @@ describe('demo install draft', () => {
     expect(drafts).toHaveLength(1)
     expect(drafts[0].draftId).toBe('demo-sample')
     expect(drafts[0].status).toBe('pending')
-    expect(JSON.stringify(drafts[0])).not.toMatch(/token|password|secret/i)
+    const secretParams = drafts[0].plan.params.filter((item) => item.type === 'secret')
+    expect(secretParams.length).toBeGreaterThan(0)
+    for (const item of secretParams) expect('value' in item).toBe(false)
+    expect(JSON.stringify(drafts[0]).replaceAll('"type":"secret"', '')).not.toMatch(/token|password|secret/i)
     await expect(repository.installDraft('nope')).rejects.toMatchObject({ code: 'DRAFT_NOT_FOUND', status: 404 })
   })
 
@@ -315,7 +318,13 @@ describe('demo install draft', () => {
 
   it('finishes a confirmed draft at once with handover paths and a sandbox app', async () => {
     const repository = createDemoRepository()
-    await repository.updateInstallDraft('demo-sample', { dataDir: { mode: 'custom', path: 'D:\\DemoData\\papers' } })
+    await repository.updateInstallDraft('demo-sample', {
+      dataDir: { mode: 'custom', path: 'D:\\DemoData\\papers' },
+      paramValues: { rule: '姓名-题目', batch: 100, dryRun: false },
+    })
+    await expect(
+      repository.updateInstallDraft('demo-sample', { paramValues: { apiKey: 'plain-secret' } }),
+    ).rejects.toMatchObject({ code: 'SECRET_NOT_OVERRIDABLE' })
     const installed = await repository.confirmInstallDraft('demo-sample')
     expect(installed.status).toBe('installed')
     expect(installed.progress.phase).toBe('done')
@@ -324,6 +333,12 @@ describe('demo install draft', () => {
     const app = (await repository.listApps()).find((item) => item.id === installed.result?.appId)
     expect(app?.dataDir).toEqual({ custom: true, path: 'D:\\DemoData\\papers', exists: true, bytes: 12582912 })
     expect(app?.disk.customDataDir?.path).toBe('D:\\DemoData\\papers')
+    const installedParams = await repository.appParams(installed.result?.appId ?? '')
+    expect(installedParams.params).toHaveLength(4)
+    expect(installedParams.params.find((item) => item.key === 'rule')?.value).toBe('姓名-题目')
+    expect(installedParams.params.find((item) => item.key === 'batch')?.value).toBe(100)
+    expect(installedParams.params.find((item) => item.key === 'dryRun')?.value).toBe(false)
+    expect(installedParams.secrets.apiKey).toBe(false)
     const receipt = await repository.uninstall(installed.result?.appId ?? '', {
       keepData: true,
       deleteExternalPaths: [],

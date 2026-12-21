@@ -23,6 +23,7 @@ import {
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   TerminalSquare,
   User,
@@ -46,12 +47,14 @@ import {
 import {
   BUILTIN_ICON_NAMES,
   ICON_BASES,
+  type AppParam,
   type AppType,
   type BuiltinIconName,
   type IconBase,
   type InstallDraft,
   type InstallDraftPatch,
   type InstallPhase,
+  type ParamValue,
 } from '../../domain/agenttrace'
 import './install.css'
 
@@ -59,6 +62,23 @@ const plainText = (text: string | null | undefined) => text ?? ''
 
 const NAME_MAX = 40
 const DESC_MAX = 200
+
+function paramPreviewMeta(param: AppParam) {
+  if (param.type === 'secret') {
+    return '安全存储：装好后由本机守护进程写入软件自己的 .env，不进说明书也不回显'
+  }
+  if (param.type === 'number') {
+    const def = param.value ?? param.min ?? 0
+    return `默认：${def}${param.unit ?? ''}（范围 ${param.min ?? 0}～${param.max ?? ''}）`
+  }
+  if (param.type === 'switch') {
+    return `默认：${param.value === true ? '开启' : '关闭'}`
+  }
+  if (param.value !== undefined && param.value !== '') {
+    return `默认：${String(param.value)}`
+  }
+  return '装好后可在软件详情里按需填写'
+}
 const ICON_MAX_BYTES = 512 * 1024
 const ICON_MIMES = ['image/png', 'image/jpeg', 'image/svg+xml', 'image/x-icon', 'image/vnd.microsoft.icon']
 const ICON_EXTENSIONS: Record<string, string> = {
@@ -81,11 +101,45 @@ const PHASES: { phase: InstallPhase; title: string }[] = [
   { phase: 'finalize', title: '真机验收' },
   { phase: 'done', title: '完成' },
 ]
-const WIZARD_STEPS = [
-  { id: 1 as const, label: '安全体检' },
-  { id: 2 as const, label: '外观与位置' },
-  { id: 3 as const, label: '确认并安装' },
+const WIZARD_STEP_DEFS: { key: 'security' | 'identity' | 'params' | 'confirm'; label: string }[] = [
+  { key: 'security', label: '安全体检' },
+  { key: 'identity', label: '外观与位置' },
+  { key: 'params', label: '常用设置' },
+  { key: 'confirm', label: '确认并安装' },
 ]
+
+type WizardStepKey = (typeof WIZARD_STEP_DEFS)[number]['key']
+
+function extractParamValues(list: AppParam[]): Record<string, ParamValue> {
+  const out: Record<string, ParamValue> = {}
+  for (const param of list) {
+    if (param.type === 'secret') continue
+    if (param.value !== undefined) {
+      out[param.key] = param.value
+    } else if (param.type === 'number') {
+      out[param.key] = param.min ?? 0
+    } else if (param.type === 'switch') {
+      out[param.key] = false
+    } else if (param.type === 'select') {
+      out[param.key] = param.options?.[0]?.[0] ?? ''
+    } else {
+      out[param.key] = ''
+    }
+  }
+  return out
+}
+
+function validateSingleParam(param: AppParam, value: ParamValue): string {
+  if (param.type === 'number') {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      return `请输入 ${param.min ?? 0}～${param.max ?? ''} 之间的数字`
+    }
+    if ((param.min !== undefined && value < param.min) || (param.max !== undefined && value > param.max)) {
+      return `请输入 ${param.min ?? 0}～${param.max ?? ''} 之间的数字`
+    }
+  }
+  return ''
+}
 
 type SecurityFinding = {
   severity: 'red' | 'yellow' | 'unknown'
@@ -223,7 +277,7 @@ export function InstallPage() {
   const [draft, setDraft] = useState<InstallDraft | null>(null)
   const [phase, setPhase] = useState<'loading' | 'ready' | 'missing' | 'failed'>('loading')
   const [message, setMessage] = useState('')
-  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1)
+  const [wizardStep, setWizardStep] = useState<WizardStepKey>('security')
   const [theaterStage, setTheaterStage] = useState<'prompt' | 'recon' | 'done'>('done')
   const [protocolOpen, setProtocolOpen] = useState(false)
   const [protocolTab, setProtocolTab] = useState<'skill' | 'mcp' | 'pipeline'>('skill')
@@ -235,6 +289,8 @@ export function InstallPage() {
   const [description, setDescription] = useState('')
   const [dataPath, setDataPath] = useState('')
   const [riskAccepted, setRiskAccepted] = useState(false)
+  const [paramDraft, setParamDraft] = useState<Record<string, ParamValue>>({})
+  const [paramErrors, setParamErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [askCancel, setAskCancel] = useState(false)
@@ -243,6 +299,7 @@ export function InstallPage() {
   const fileInput = useRef<HTMLInputElement>(null)
   const iconAnchorRef = useRef<HTMLDivElement>(null)
   const iconPopoverRef = useRef<HTMLDivElement>(null)
+  const defaultParamsRef = useRef<{ draftId: string; values: Record<string, ParamValue> } | null>(null)
 
   const applyDraft = useCallback((next: InstallDraft) => {
     setDraft(next)
@@ -250,6 +307,12 @@ export function InstallPage() {
     setDescription(next.plan.description)
     setDataPath(next.dataDir.path)
     setRiskAccepted(next.acceptRisk)
+    const values = extractParamValues(next.plan.params)
+    setParamDraft(values)
+    setParamErrors({})
+    if (!defaultParamsRef.current || defaultParamsRef.current.draftId !== next.draftId) {
+      defaultParamsRef.current = { draftId: next.draftId, values }
+    }
   }, [])
 
   const load = useCallback(
@@ -275,7 +338,8 @@ export function InstallPage() {
   )
 
   useEffect(() => {
-    setWizardStep(1)
+    setWizardStep('security')
+    defaultParamsRef.current = null
     setTheaterStage(demo && draftId === 'demo-sample' ? 'prompt' : 'done')
     setProtocolOpen(false)
     setModalBucketKey(null)
@@ -545,6 +609,52 @@ export function InstallPage() {
 
   const editable = draft.status === 'pending'
   const showTheater = demo && draft.draftId === 'demo-sample' && editable && theaterStage !== 'done'
+  const hasParams = draft.plan.params.length > 0
+  const wizardSteps = hasParams ? WIZARD_STEP_DEFS : WIZARD_STEP_DEFS.filter((item) => item.key !== 'params')
+  const activeStepIdx = Math.max(
+    0,
+    wizardSteps.findIndex((item) => item.key === wizardStep),
+  )
+  const defaultParamValues = defaultParamsRef.current?.values ?? {}
+  const modifiedParamCount = draft.plan.params.filter(
+    (item) => item.type !== 'secret' && paramDraft[item.key] !== defaultParamValues[item.key],
+  ).length
+
+  async function commitParamValue(param: AppParam, nextValue: ParamValue) {
+    const err = validateSingleParam(param, nextValue)
+    setParamErrors((prev) => ({ ...prev, [param.key]: err }))
+    if (err) return false
+    if (nextValue === param.value) return true
+    await save({ paramValues: { [param.key]: nextValue } }, 'saved')
+    return true
+  }
+
+  async function resetParamsToDefault() {
+    const defaults = defaultParamsRef.current?.values
+    if (!defaults || Object.keys(defaults).length === 0) return
+    setParamDraft(defaults)
+    setParamErrors({})
+    await save({ paramValues: defaults }, 'saved')
+  }
+
+  async function nextFromParams() {
+    const pendingPatch: Record<string, ParamValue> = {}
+    const nextErrors: Record<string, string> = {}
+    for (const param of draft?.plan.params ?? []) {
+      if (param.type === 'secret') continue
+      const val = paramDraft[param.key]
+      const err = validateSingleParam(param, val)
+      if (err) nextErrors[param.key] = err
+      else if (val !== param.value) pendingPatch[param.key] = val
+    }
+    setParamErrors(nextErrors)
+    if (Object.keys(nextErrors).length > 0) return
+    if (Object.keys(pendingPatch).length > 0) {
+      const ok = await save({ paramValues: pendingPatch }, 'saved')
+      if (!ok) return
+    }
+    setWizardStep('confirm')
+  }
   const security = draft.preflight.security
   const hero = SECURITY_HERO[security.level]
   const needsConsent = draft.preflight.requiresUserConsent && security.level === 'red'
@@ -581,23 +691,23 @@ export function InstallPage() {
 
           {editable && !showTheater && (
             <nav className="installStepper" aria-label="装机步骤">
-              {WIZARD_STEPS.map((item) => {
-                const state = wizardStep > item.id ? 'done' : wizardStep === item.id ? 'active' : 'todo'
-                const locked = item.id > 1 && !canPassStep1
+              {wizardSteps.map((item, idx) => {
+                const state = activeStepIdx > idx ? 'done' : activeStepIdx === idx ? 'active' : 'todo'
+                const locked = item.key !== 'security' && !canPassStep1
                 return (
                   <button
-                    key={item.id}
+                    key={item.key}
                     type="button"
                     className="installStepBtn"
                     data-state={state}
                     disabled={locked}
-                    aria-current={wizardStep === item.id ? 'step' : undefined}
+                    aria-current={wizardStep === item.key ? 'step' : undefined}
                     onClick={() => {
-                      if (!locked) setWizardStep(item.id)
+                      if (!locked) setWizardStep(item.key)
                     }}
                   >
                     <span className="installStepIdx" aria-hidden="true">
-                      {state === 'done' ? <CheckCircle2 size={14} /> : item.id}
+                      {state === 'done' ? <CheckCircle2 size={14} /> : idx + 1}
                     </span>
                     <span>{item.label}</span>
                   </button>
@@ -695,7 +805,7 @@ export function InstallPage() {
           </div>
         )}
 
-        {editable && !showTheater && wizardStep === 1 && (
+        {editable && !showTheater && wizardStep === 'security' && (
           <div className="installBody">
             <div className="installSecurityHero" data-tone={hero.tone}>
               <div className="installHeroIcon" aria-hidden="true">
@@ -851,7 +961,7 @@ export function InstallPage() {
                 kind="solid"
                 icon={<ArrowRight size={14} />}
                 disabled={!canPassStep1 || busy !== ''}
-                onClick={() => setWizardStep(2)}
+                onClick={() => setWizardStep('identity')}
               >
                 没问题，下一步
               </Pill>
@@ -859,7 +969,7 @@ export function InstallPage() {
           </div>
         )}
 
-        {editable && !showTheater && wizardStep === 2 && (
+        {editable && !showTheater && wizardStep === 'identity' && (
           <div className="installBody">
             <div className="installEditGuide">
               <Pencil size={13} aria-hidden="true" />
@@ -1156,14 +1266,19 @@ export function InstallPage() {
             </label>
 
             <footer className="installFooter">
-              <Pill kind="ghost" icon={<ArrowLeft size={14} />} disabled={busy !== ''} onClick={() => setWizardStep(1)}>
+              <Pill
+                kind="ghost"
+                icon={<ArrowLeft size={14} />}
+                disabled={busy !== ''}
+                onClick={() => setWizardStep('security')}
+              >
                 上一步
               </Pill>
               <Pill
                 kind="solid"
                 icon={<ArrowRight size={14} />}
                 disabled={busy !== ''}
-                onClick={() => setWizardStep(3)}
+                onClick={() => setWizardStep(hasParams ? 'params' : 'confirm')}
               >
                 下一步
               </Pill>
@@ -1171,7 +1286,186 @@ export function InstallPage() {
           </div>
         )}
 
-        {editable && !showTheater && wizardStep === 3 && (
+        {editable && !showTheater && wizardStep === 'params' && hasParams && (
+          <div className="installBody">
+            <div className="installSecurityHero" data-tone="info">
+              <div className="installHeroIcon" aria-hidden="true">
+                <SlidersHorizontal size={20} />
+              </div>
+              <div className="installHeroText">
+                <strong>检测到 {draft.plan.params.length} 项可自定义的常用设置</strong>
+                <span className="installNote">
+                  已按装机推荐默认值填好，你可以现在直接修改，也可以直接下一步（装好后随时能在软件详情里改）。
+                </span>
+              </div>
+            </div>
+
+            <div className="installParamList">
+              {draft.plan.params.map((param) => {
+                const value = paramDraft[param.key]
+                const rowError = paramErrors[param.key] ?? ''
+                const modified = param.type !== 'secret' && value !== defaultParamValues[param.key]
+                return (
+                  <div key={param.key} className="installParamRow" data-error={rowError || undefined}>
+                    <div className="installParamInfo">
+                      <div className="installParamTitleRow">
+                        <strong>{param.label}</strong>
+                        <HoverCard
+                          label={`${param.label}说明`}
+                          content={
+                            <div className="installHoverHint">
+                              <strong>{param.label}</strong>
+                              <p>{param.desc || '装好后可在「软件详情 → 参数与配置」中按需修改。'}</p>
+                              <span className="installParamMeta">{paramPreviewMeta(param)}</span>
+                            </div>
+                          }
+                        >
+                          <button type="button" className="installHelpBtn" aria-label={`查看「${param.label}」说明`}>
+                            <HelpCircle size={14} />
+                          </button>
+                        </HoverCard>
+                        {modified && <span className="installParamModified">已修改</span>}
+                      </div>
+                    </div>
+
+                    <div className="installParamControl">
+                      {param.type === 'select' && (
+                        <select
+                          className="installSelect"
+                          aria-label={param.label}
+                          value={typeof value === 'string' ? value : ''}
+                          disabled={busy !== ''}
+                          onChange={(event) => {
+                            const nextVal = event.target.value
+                            setParamDraft((prev) => ({ ...prev, [param.key]: nextVal }))
+                            void commitParamValue(param, nextVal)
+                          }}
+                        >
+                          {(param.options ?? []).map(([optVal, optLabel]) => (
+                            <option key={optVal} value={optVal}>
+                              {optLabel}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+
+                      {param.type === 'number' && (
+                        <div className="installNumberWrap">
+                          <input
+                            type="number"
+                            className="installInput installNumberInput"
+                            aria-label={param.label}
+                            value={typeof value === 'number' && Number.isFinite(value) ? value : ''}
+                            min={param.min}
+                            max={param.max}
+                            step={param.step ?? 1}
+                            disabled={busy !== ''}
+                            onChange={(event) => {
+                              const raw = event.target.value
+                              const nextVal = raw === '' ? Number.NaN : Number(raw)
+                              setParamDraft((prev) => ({ ...prev, [param.key]: nextVal }))
+                              setParamErrors((prev) => ({
+                                ...prev,
+                                [param.key]: validateSingleParam(param, nextVal),
+                              }))
+                            }}
+                            onBlur={() => {
+                              if (paramDraft[param.key] !== undefined) {
+                                void commitParamValue(param, paramDraft[param.key])
+                              }
+                            }}
+                          />
+                          {param.unit && <span className="installUnit">{param.unit}</span>}
+                        </div>
+                      )}
+
+                      {param.type === 'switch' && (
+                        <label className="installSwitchRow">
+                          <input
+                            type="checkbox"
+                            checked={value === true}
+                            disabled={busy !== ''}
+                            onChange={(event) => {
+                              const checked = event.target.checked
+                              setParamDraft((prev) => ({ ...prev, [param.key]: checked }))
+                              void commitParamValue(param, checked)
+                            }}
+                          />
+                          <span>{value === true ? '已开启' : '已关闭'}</span>
+                        </label>
+                      )}
+
+                      {(param.type === 'text' || param.type === 'path') && (
+                        <input
+                          type="text"
+                          className="installInput"
+                          aria-label={param.label}
+                          value={typeof value === 'string' ? value : ''}
+                          placeholder={param.type === 'path' ? '填写文件夹路径' : '输入默认值'}
+                          disabled={busy !== ''}
+                          onChange={(event) => {
+                            const nextVal = event.target.value
+                            setParamDraft((prev) => ({ ...prev, [param.key]: nextVal }))
+                          }}
+                          onBlur={() => {
+                            if (paramDraft[param.key] !== undefined) {
+                              void commitParamValue(param, paramDraft[param.key])
+                            }
+                          }}
+                        />
+                      )}
+
+                      {param.type === 'secret' && (
+                        <div className="installSecretNote">
+                          <PillStatus tone="info">
+                            <KeyRound size={12} aria-hidden="true" />
+                            装好后在软件详情填写
+                          </PillStatus>
+                          <span>仅存本机 .env，草稿阶段不保存明文</span>
+                        </div>
+                      )}
+
+                      {rowError && <p className="installError">{rowError}</p>}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+
+            <footer className="installFooter">
+              <div className="installActions">
+                <Pill
+                  kind="ghost"
+                  icon={<ArrowLeft size={14} />}
+                  disabled={busy !== ''}
+                  onClick={() => setWizardStep('identity')}
+                >
+                  上一步
+                </Pill>
+                {modifiedParamCount > 0 && (
+                  <Pill
+                    kind="ghost"
+                    icon={<RotateCcw size={13} />}
+                    disabled={busy !== ''}
+                    onClick={() => void resetParamsToDefault()}
+                  >
+                    恢复推荐默认
+                  </Pill>
+                )}
+              </div>
+              <Pill
+                kind="solid"
+                icon={<ArrowRight size={14} />}
+                disabled={busy !== ''}
+                onClick={() => void nextFromParams()}
+              >
+                下一步
+              </Pill>
+            </footer>
+          </div>
+        )}
+
+        {editable && !showTheater && wizardStep === 'confirm' && (
           <div className="installBody">
             <div className="installSummaryCard">
               <TypeIcon
@@ -1204,6 +1498,16 @@ export function InstallPage() {
                 <dt>数据放到</dt>
                 <dd className="installMono">{dataPath.trim() || draft.targets.dataDir}</dd>
               </div>
+              {hasParams && (
+                <div>
+                  <dt>常用设置</dt>
+                  <dd className="installNote">
+                    {modifiedParamCount > 0
+                      ? `共 ${draft.plan.params.length} 项（已修改 ${modifiedParamCount} 项，装好后仍可随时调整）`
+                      : `共 ${draft.plan.params.length} 项（全部使用推荐默认，装好后仍可随时调整）`}
+                  </dd>
+                </div>
+              )}
             </dl>
 
             <div className="installDepsBox">
@@ -1232,7 +1536,12 @@ export function InstallPage() {
             </div>
 
             <footer className="installFooter">
-              <Pill kind="ghost" icon={<ArrowLeft size={14} />} disabled={busy !== ''} onClick={() => setWizardStep(2)}>
+              <Pill
+                kind="ghost"
+                icon={<ArrowLeft size={14} />}
+                disabled={busy !== ''}
+                onClick={() => setWizardStep(hasParams ? 'params' : 'identity')}
+              >
                 返回修改
               </Pill>
               <Pill kind="solid" disabled={confirmDisabled} loading={busy === 'confirm'} onClick={() => void confirm()}>
@@ -1307,7 +1616,7 @@ export function InstallPage() {
             <footer className="installFooter">
               <Pill
                 kind="outline"
-                onClick={() => void navigate('/apps?app=' + encodeURIComponent(draft.result?.appId ?? ''))}
+                onClick={() => store.openAppDetail(draft.result?.appId ?? '', { title: draft.plan.name })}
               >
                 查看详情
               </Pill>

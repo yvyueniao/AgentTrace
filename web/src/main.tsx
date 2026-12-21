@@ -1,5 +1,5 @@
 import './style.css'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { Suspense, lazy, useEffect, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createHashRouter, Navigate, Outlet, RouterProvider, useMatches, useOutletContext } from 'react-router'
 import { AppWindow, Layers3, PackagePlus, ScrollText, Settings, Stethoscope } from 'lucide-react'
@@ -22,6 +22,10 @@ const CheckupPage = loadPage('一键体检', async () => (await import('./app/bo
 const LogsPage = loadPage('系统日志', async () => (await import('./app/bootstrap/logs')).LogsPage)
 const SettingsPage = loadPage('设置', async () => (await import('./features/settings/settings')).SettingsPage)
 const InstallPage = loadPage('装机确认', async () => (await import('./features/install/install')).InstallPage)
+// 全站软件详情抽屉按需加载：第一次点「查看详情」才下载，不进首屏。
+const AppDetailHost = lazy(() =>
+  import('./features/apps/app-detail-host').then((module) => ({ default: module.AppDetailHost })),
+)
 const settings = { path: pages.settings.path, title: '设置', icon: Settings }
 // 装机确认是深链页：只在被 AI 拉起或从演示控制台点进来时出现，不进侧栏。
 const installPage = { path: '/install', title: '装机确认', icon: PackagePlus }
@@ -72,6 +76,11 @@ function Workspace() {
   const state = usePreferences(startPages, pageId)
   const [context] = useState(() => createScope(can))
   const trace = useSyncExternalStore(agentTrace.subscribe, agentTrace.getSnapshot)
+  // 抽屉第一次打开后才挂载；之后保留挂载，让收起动画播完。
+  const [detailHost, setDetailHost] = useState(false)
+  useEffect(() => {
+    if (trace.appDetail) setDetailHost(true)
+  }, [trace.appDetail])
   const view = {
     ...app,
     // 页头只留标题：模式入口收进侧边栏「设置」上方。
@@ -89,6 +98,11 @@ function Workspace() {
       <Shell app={view} state={state} page={page} footerExtra={<ModeEntry />}>
         <ApprovalBanner />
         <InstallDraftBanner />
+        {detailHost && (
+          <Suspense fallback={null}>
+            <AppDetailHost writable={can('apps.write')} />
+          </Suspense>
+        )}
         <PageBoundary key={page.path} name={page.title}>
           <Outlet context={{ ...context, state }} />
         </PageBoundary>

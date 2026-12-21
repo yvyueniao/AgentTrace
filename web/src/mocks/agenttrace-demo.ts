@@ -71,7 +71,7 @@ const DEMO_PARAMS: Record<string, AppParam[]> = {
     {
       key: 'outDir',
       label: '输出文件夹',
-      desc: '改名后的文件放这里',
+      desc: '改名后的论文文件会集中输出到这个文件夹，不影响原目录。',
       type: 'path',
       value: '',
       arg: '--out',
@@ -80,6 +80,7 @@ const DEMO_PARAMS: Record<string, AppParam[]> = {
     {
       key: 'batch',
       label: '每批处理数量',
+      desc: '一次连续处理的论文篇数；电脑内存偏小时调小可避免卡顿。',
       type: 'number',
       value: 200,
       min: 1,
@@ -88,10 +89,18 @@ const DEMO_PARAMS: Record<string, AppParam[]> = {
       unit: '个',
       arg: '--batch',
     },
-    { key: 'dryRun', label: '只预览不落盘', type: 'switch', value: false, flag: '--dry-run' },
+    {
+      key: 'dryRun',
+      label: '只预览不落盘',
+      desc: '开启后只打印将要修改的文件名列表，不会真的改动磁盘文件。',
+      type: 'switch',
+      value: false,
+      flag: '--dry-run',
+    },
     {
       key: 'rule',
       label: '命名规则',
+      desc: '决定重命名后的 PDF 文件名格式，按课程或导师要求选择即可。',
       type: 'select',
       value: '学号-姓名-题目',
       options: [
@@ -101,7 +110,13 @@ const DEMO_PARAMS: Record<string, AppParam[]> = {
       arg: '--rule',
       quote: true,
     },
-    { key: 'apiKey', label: '转写服务密钥', type: 'secret', envKey: 'RENAMER_API_KEY' },
+    {
+      key: 'apiKey',
+      label: '转写服务密钥',
+      desc: '可选：用于识别扫描版 PDF 标题；只存软件自己的 .env，不填也能按原文件名处理。',
+      type: 'secret',
+      envKey: 'RENAMER_API_KEY',
+    },
   ],
 }
 
@@ -433,6 +448,35 @@ export function createDemoRepository(): AgentTraceRepository {
     if (patch.shortcut !== undefined) {
       next.plan.shortcut = patch.shortcut
       next.targets.shortcut = patch.shortcut ? DEMO_DESKTOP_DIR + '\\AgentTrace - ' + next.plan.name + '.lnk' : null
+    }
+    if (patch.paramValues !== undefined) {
+      for (const [key, value] of Object.entries(patch.paramValues)) {
+        const target = next.plan.params.find((p) => p.key === key)
+        if (!target) throw new ApiError('INVALID_PARAM_VALUE', `未知参数：${key}`, 400)
+        if (target.type === 'secret') {
+          throw new ApiError('SECRET_NOT_OVERRIDABLE', '密钥只能装好后在软件详情填写，草稿阶段不保存明文', 400)
+        }
+        if (target.type === 'number') {
+          if (typeof value !== 'number' || !Number.isFinite(value)) {
+            throw new ApiError('INVALID_PARAM_VALUE', `参数「${target.label}」必须是数字`, 400)
+          }
+          if ((target.min !== undefined && value < target.min) || (target.max !== undefined && value > target.max)) {
+            throw new ApiError('INVALID_PARAM_VALUE', `参数「${target.label}」超出允许范围`, 400)
+          }
+        } else if (target.type === 'switch') {
+          if (typeof value !== 'boolean') {
+            throw new ApiError('INVALID_PARAM_VALUE', `参数「${target.label}」只能是开启或关闭`, 400)
+          }
+        } else if (target.type === 'select') {
+          const allowed = (target.options ?? []).map((opt) => opt[0])
+          if (typeof value !== 'string' || !allowed.includes(value)) {
+            throw new ApiError('INVALID_PARAM_VALUE', `参数「${target.label}」不在可选范围内`, 400)
+          }
+        } else if (typeof value !== 'string') {
+          throw new ApiError('INVALID_PARAM_VALUE', `参数「${target.label}」必须是文字`, 400)
+        }
+        target.value = value
+      }
     }
     if (patch.icon !== undefined) {
       if (patch.icon && (!BUILTIN_ICON_NAMES.includes(patch.icon.name) || !ICON_BASES.includes(patch.icon.base))) {
@@ -950,6 +994,12 @@ export function createDemoRepository(): AgentTraceRepository {
       next.progress = { phase: 'done', message: '演示模式：虚拟沙盒里已完成，未在你电脑安装任何东西', at }
       const app = buildDemoAppFromDraft(next, Date.now())
       apps = [...apps.filter((item) => item.id !== app.id), app]
+      if (next.plan.params.length > 0) {
+        params.set(
+          app.id,
+          next.plan.params.map((item) => ({ ...item })),
+        )
+      }
       next.result = {
         appId: app.id,
         app: summary(app),

@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import {
   AlertTriangle,
@@ -21,7 +21,6 @@ import {
   X,
 } from 'lucide-react'
 import { Dropdown, Segmented, Skeleton } from '../../components/primitives/ui'
-import { Drawer } from '../../components/overlays/drawer'
 import { HoverCard } from '../../components/overlays/hint'
 import { EmptyState, InlineError, useToast } from '../../components/overlays/feedback-controls'
 import { Pill } from '../../components/patterns/kit'
@@ -31,7 +30,6 @@ import { agentTrace, agentTraceScope, useTrace } from '../../app/bootstrap/agent
 import { failureText } from '../../services/agenttrace-api'
 import { plainText, runResultText } from '../plain'
 import { dirOpener } from '../open-dir'
-import { AppDetail } from './app-detail'
 import { OverviewBar, type AppsFilter } from './overview-bar'
 import { resolveAppState, summarizeApps } from './status'
 import { diskSegments, formatBytes, formatMemory, splitSize, typeLabel } from './format'
@@ -341,8 +339,8 @@ export function AppsPage() {
   const [toast, holder] = useToast()
   const writable = can('apps.write')
   const demo = trace.mode === 'demo'
-  const selectedId = params.get('app')
-  const autoUninstall = params.get('uninstall') === '1'
+  // 详情抽屉现在是全站的：卡片高亮跟着全站抽屉走，不再靠地址栏参数。
+  const selectedId = trace.appDetail?.appId ?? null
   const openDir = dirOpener(repository, (kind, text) => toast(kind, text))
 
   const load = useCallback(
@@ -363,12 +361,28 @@ export function AppsPage() {
     },
     [repository],
   )
+  const appsChanged = trace.appsChanged
+  const seenChanged = useRef(appsChanged)
   useEffect(() => {
     if (!repository) return
+    // 抽屉里启停或卸载过软件：这一轮强制重新扫描，卡片状态立刻跟上。
+    const fresh = appsChanged !== seenChanged.current
+    seenChanged.current = appsChanged
     const controller = new AbortController()
-    void load(false, controller.signal)
+    void load(fresh, controller.signal)
     return () => controller.abort()
-  }, [repository, trace.revision, load])
+  }, [repository, trace.revision, appsChanged, load])
+  // 外部深链 /apps?app=xxx 仍然可用：转交给全站详情抽屉，并清掉地址栏参数。
+  const linkedId = params.get('app')
+  const linkedUninstall = params.get('uninstall') === '1'
+  useEffect(() => {
+    if (!linkedId) return
+    store.openAppDetail(linkedId, { autoUninstall: linkedUninstall })
+    const next = new URLSearchParams(params)
+    next.delete('app')
+    next.delete('uninstall')
+    setParams(next, { replace: true })
+  }, [linkedId, linkedUninstall, params, setParams, store])
   // 切换本机/演示模式时先清空，避免短暂显示上一份列表。
   useEffect(() => {
     setApps([])
@@ -388,17 +402,7 @@ export function AppsPage() {
   }, [apps, filter, sort])
 
   function open(id: string, uninstall = false) {
-    const next = new URLSearchParams(params)
-    next.set('app', id)
-    if (uninstall) next.set('uninstall', '1')
-    else next.delete('uninstall')
-    setParams(next)
-  }
-  function closeDetail() {
-    const next = new URLSearchParams(params)
-    next.delete('app')
-    next.delete('uninstall')
-    setParams(next, { replace: true })
+    store.openAppDetail(id, { title: apps.find((app) => app.id === id)?.name, autoUninstall: uninstall })
   }
   async function act(action: 'start' | 'stop' | 'run', app: AppSummary) {
     if (!repository) return
@@ -436,7 +440,6 @@ export function AppsPage() {
       toast('error', plainText(failureText(error)))
     }
   }
-  const selected = apps.find((app) => app.id === selectedId)
   const viewing =
     sort === 'disk' ? '按磁盘占用排序' : filter === 'all' ? '全部托管' : filter === 'running' ? '运行中' : '需关注'
   function officeFallback(reason: string) {
@@ -625,27 +628,6 @@ export function AppsPage() {
           )}
         </>
       )}
-      <Drawer
-        open={!!selectedId}
-        title={selected?.name ?? '软件详情'}
-        preset="inspect"
-        size="min(100vw, 620px)"
-        destroyOnHidden
-        onClose={closeDetail}
-      >
-        {selectedId && repository && (
-          <div data-astra-page="/apps">
-            <AppDetail
-              appId={selectedId}
-              repository={repository}
-              writable={writable}
-              autoUninstall={autoUninstall}
-              onClose={closeDetail}
-              onChanged={() => void load(true)}
-            />
-          </div>
-        )}
-      </Drawer>
     </div>
   )
 }

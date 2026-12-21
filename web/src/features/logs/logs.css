@@ -287,6 +287,16 @@
   .appChip[data-type='script'] .appChipDot {
     background: var(--type-script);
   }
+  /* 表格里的关联软件胶囊可以直接点开详情：按钮化后补上指针与悬停反馈。 */
+  button.appChip {
+    border: 0;
+    cursor: pointer;
+    text-align: left;
+  }
+  button.appChip:hover {
+    color: var(--link);
+    background: color-mix(in srgb, var(--accent) 12%, var(--card-bg));
+  }
 
   /* 时间线视图：左侧竖轴状态点 + 右侧独立轻拟物圆角卡 */
   .timelineList {
@@ -428,6 +438,12 @@
     flex-wrap: wrap;
     color: var(--ink-3);
     font: var(--font-text-meta);
+  }
+  .timelineActions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
   }
   .timelineDetail pre,
   .logModalPreWrap pre {

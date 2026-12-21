@@ -500,6 +500,7 @@ export type InstallDraftPatch = {
   acceptRisk?: boolean
   icon?: { kind: 'builtin'; name: BuiltinIconName; base: IconBase } | null
   dataDir?: { mode: 'default' | 'custom'; path?: string }
+  paramValues?: Record<string, ParamValue>
 }
 
 // 双模仓库：页面只依赖这个接口，不关心数据来自本机守护进程还是公网演示。

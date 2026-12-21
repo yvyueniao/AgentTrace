@@ -14,6 +14,7 @@ import { readJson, writeJsonAtomic } from './fsx.mjs'
 import { detectLaunchFor, finalize, installDeps, normalizeSource, preflight, rollback, scaffold } from './installer.mjs'
 import { openBrowser } from './launch.mjs'
 import { shortcutFile } from './lifecycle.mjs'
+import { validateParamValues } from './params.mjs'
 import { APP_TYPES } from './paths.mjs'
 import { normalizeDataDir } from './registry.mjs'
 
@@ -424,6 +425,14 @@ function updateDraft(ctx, draftId, body, actor) {
   if (patch.shortcut !== undefined) {
     if (typeof patch.shortcut !== 'boolean') throw new AppError('INVALID_DRAFT_EDIT', 'shortcut 只能是 true 或 false', 400)
     plan.shortcut = patch.shortcut
+  }
+  if (patch.paramValues !== undefined) {
+    const declared = Array.isArray(plan.params) ? plan.params : []
+    const currentValues = Object.fromEntries(
+      declared.filter((p) => p.type !== 'secret' && p.value !== undefined).map((p) => [p.key, p.value]),
+    )
+    const merged = validateParamValues(declared, { ...currentValues, ...patch.paramValues })
+    plan.params = declared.map((p) => (p.type === 'secret' ? p : { ...p, value: merged.get(p.key) }))
   }
   let acceptRisk = draft.acceptRisk
   if (patch.acceptRisk !== undefined) {

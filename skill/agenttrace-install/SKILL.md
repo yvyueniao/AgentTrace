@@ -29,7 +29,11 @@ description: 把用户本地的轻量小工具（web 服务 / 静态网页 / 脚
    - `via: 'env'` 时给出 `wiring.envKey`（如 `PAPER_DATA_DIR`）；
    - `via: 'arg'` 时给出 `wiring.arg`（字符串或字符串数组，值必须含 `${DATA}`，例如 `--data-dir ${DATA}`）；
    - 软件把数据写死在 `./data`、不读环境变量或参数时，必须如实写 `supported: false, via: 'none'`，并在 `evidence` 里写清依据（例如「软件把数据写死在 ./data，未读取环境变量或参数」），不要为了好看硬说支持。
-4. **预填信息**：准备 `plan.id`（小写字母、数字与 `. _ -`）、`plan.name`、`plan.description`、`icon`（28 个内置图标之一 + 8 套底座 `blue / teal / orange / purple / emerald / rose / indigo / slate`，可空）、是否需要桌面快捷方式 `shortcut`、要登记的环境变量键名 `envKeyNames`、可调参数 `params`、数据/输出/外部路径清单。
+4. **预填信息**：准备 `plan.id`（小写字母、数字与 `. _ -`）、`plan.name`、`plan.description`、`icon`（28 个内置图标之一 + 8 套底座 `blue / teal / orange / purple / emerald / rose / indigo / slate`，可空）、是否需要桌面快捷方式 `shortcut`、要登记的环境变量键名 `envKeyNames`、数据/输出/外部路径清单。
+5. **常用可调参数筛选（面向小白）**：
+   - 只挑选用户日常高频、直接影响使用体验的 **3～6 个**参数（如输出目录、命名规则、批处理数量、功能开关、API 密钥）放进 `plan.params`；
+   - 主动过滤底层工程开关（`--debug`、`--log-level`、`--workers`、`--host`、`--port`、重试次数等），不要堆给用户；如果软件本身不需要日常调参，`params` 留空 `[]`；
+   - 每个参数必须现场用大白话写清中文 `label` 和 `desc`（说明改了会影响什么、默认怎么用；`secret` 需注明用途及不填会怎样，且只写 `envKey`、严禁写值）。
 
 ### ② 提草稿
 
@@ -92,5 +96,6 @@ MCP 工具返回 JSON 文本：
 - [ ] 通过 `prepare_install_wizard` 提草稿，没有自己 `scaffold_app` / `finalize_install`
 - [ ] 预检结论（红/黄/绿、`requiresUserConsent`、阻断项）已如实转述
 - [ ] 等用户本人在界面确认，AI 没有代确认、代选目录、代传图标
+- [ ] 已按小白口径筛选高频可调参数并写清白话 desc，未堆砌底层调试参数
 - [ ] 密钥只在 `.env`，说明书与草稿里只有键名
 - [ ] 用 `get_install_draft` 读到最终结果，成功交代使用/关闭/卸载，失败如实说明回滚

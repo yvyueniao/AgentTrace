@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ChevronDown,
@@ -164,7 +163,6 @@ export function CheckupPage() {
   const { store, can } = useStore(agentTraceScope)
   const trace = useTrace(store)
   const repository = trace.repository
-  const navigate = useNavigate()
   const [result, setResult] = useState<CheckupResult | null>(null)
   const [apps, setApps] = useState<AppSummary[]>([])
   const [phase, setPhase] = useState<'loading' | 'ready' | 'failed'>('loading')
@@ -206,6 +204,14 @@ export function CheckupPage() {
     void run(controller.signal)
     return () => controller.abort()
   }, [run])
+  // 抽屉里停掉或卸载了软件：体检结果跟着刷新，但保留当前筛选与展开状态。
+  const appsChanged = trace.appsChanged
+  const seenChanged = useRef(appsChanged)
+  useEffect(() => {
+    if (appsChanged === seenChanged.current) return
+    seenChanged.current = appsChanged
+    void run()
+  }, [appsChanged, run])
   useEffect(() => {
     if (!result) return
     const timer = setInterval(() => setNow(Date.now()), 30000)
@@ -296,8 +302,8 @@ export function CheckupPage() {
     const copied = await copyText(aiPrompt({ id: item.appId, name: item.name }))
     toast(copied ? 'success' : 'error', copied ? '已复制 2 行 AI 排障指令' : '浏览器拒绝了复制，请手动选中复制')
   }
-  function openApp(appId: string, uninstall = false) {
-    navigate('/apps?app=' + encodeURIComponent(appId) + (uninstall ? '&uninstall=1' : ''))
+  function openApp(item: CheckupItem, uninstall = false) {
+    store.openAppDetail(item.appId, { title: item.name, autoUninstall: uninstall })
   }
   function toggleGroup(appId: string) {
     setCollapsed((current) => {
@@ -510,9 +516,9 @@ export function CheckupPage() {
                         writable={writable}
                         error={rowErrors[keyOf(item)] ?? null}
                         onStop={() => void stop(item)}
-                        onDetail={() => openApp(item.appId)}
+                        onDetail={() => openApp(item)}
                         onCopy={() => void copyPrompt(item)}
-                        onUninstall={() => openApp(item.appId, true)}
+                        onUninstall={() => openApp(item, true)}
                       />
                     ))}
                   </ul>

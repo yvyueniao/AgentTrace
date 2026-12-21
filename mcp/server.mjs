@@ -108,7 +108,10 @@ const TOOLS = [
             requirements: { type: 'object', properties: { node: { type: 'string' }, python: { type: 'string' }, diskMB: { type: 'number' }, gpu: { type: 'boolean' } } },
             shortcut: { type: 'boolean' },
             envKeyNames: { type: 'array', items: { type: 'string' }, description: '只写键名，严禁写值' },
-            params: { type: 'array', description: '可选：可调参数声明；secret 只写 envKey，严禁写值' },
+            params: {
+          type: 'array',
+          description: '可选：只挑 3～6 个小白日常高频参数并现场写清白话 label 与 desc（过滤 debug/port/log-level 等底层开关）；secret 只写 envKey，严禁写值',
+        },
             manifest: { type: 'object' },
             dataPaths: { type: 'array', items: { type: 'string' } },
             outputPaths: { type: 'array', items: { type: 'string' } },
