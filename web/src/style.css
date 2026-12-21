@@ -43,10 +43,15 @@
     filter: blur(var(--space-2)) saturate(1.06);
     transform: scale(1.03);
   }
+  /* 壁纸下卡片默认直接透出壁纸（背景啥样卡片啥样），只留一层很淡的白雾保文字清晰，浓度由「卡片背景强度」决定。 */
   &:root[data-wallpaper='true'] {
     --sidebar-bg: color-mix(in srgb, var(--color-surface) 84%, transparent);
     --header-bg: color-mix(in srgb, var(--color-surface) 80%, transparent);
-    --card-bg: color-mix(in srgb, var(--color-surface) var(--wallpaper-card-opacity, 86%), transparent);
+    --card-bg: color-mix(in srgb, var(--color-surface) var(--wallpaper-card-opacity, 28%), transparent);
+  }
+  /* 壁纸下选了主题卡片底色：卡片改用该主题色调，强度仍由「卡片背景强度」决定。 */
+  &:root:where([data-wallpaper='true']):not([data-card-skin='follow']) {
+    --card-bg: color-mix(in srgb, var(--card-tone) var(--card-weight), var(--color-surface));
   }
   &:root[data-wallpaper='true'] :is(
     .ant-card,
@@ -63,7 +68,9 @@
     .logsTableCard,
     .logsPagerCard,
     .businessCard,
-    .dirCard
+    .dirCard,
+    .card,
+    .miniCard
   ) {
     backdrop-filter: blur(14px);
   }
@@ -71,6 +78,7 @@
     --sidebar-bg: color-mix(in srgb, var(--skin-tone) var(--sidebar-weight), var(--color-surface));
     --header-bg: color-mix(in srgb, var(--skin-tone) var(--header-weight), var(--color-surface));
     --card-bg: color-mix(in srgb, var(--skin-tone) var(--card-weight), var(--color-surface));
+    --card-tone: var(--skin-tone);
     --float-bg: color-mix(in srgb, var(--color-surface-elevated) 82%, var(--card-bg));
     --muted: var(--color-text-secondary);
     --soft: var(--color-surface-subtle);

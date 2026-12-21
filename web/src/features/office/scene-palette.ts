@@ -245,4 +245,6 @@ export const sceneInk = {
   },
 } as const
 
+export type SceneInk = typeof sceneInk
+
 export const sceneFont = '"PingFang SC","Microsoft YaHei UI","Noto Sans CJK SC","Noto Sans SC",system-ui,sans-serif'

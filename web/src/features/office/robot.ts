@@ -11,20 +11,14 @@ import {
   type Material,
 } from 'three'
 import { GEO, glow, lam } from './build'
-import { sceneInk, type ScenePalette } from './scene-palette'
 import { signTexture } from './textures'
-import { createStem, createTag, type Anchor } from './workstation'
-
-export type RobotRequest = { appName: string; uninstall: boolean; count: number }
-export type Robot = Anchor & {
-  group: Group
-  ball: Mesh
-  halo: Mesh<BufferGeometry, MeshBasicMaterial>
-  sign: Mesh
-}
+import { createStem, createTag } from './workstation'
+import type { Robot, RobotRequest, SceneThemeTokens } from './kits'
 
 // 门口举牌机器人访客：有待审批的 AI 请求时才出现。
-export function buildRobot(th: ScenePalette, request: RobotRequest, labels: HTMLElement): Robot {
+export function buildRobot(tokens: SceneThemeTokens, request: RobotRequest, labels: HTMLElement): Robot {
+  const th = tokens.palette
+  const ink = tokens.ink
   const group = new Group()
   group.position.set(-7.5, 0, 4.6)
   group.rotation.y = -Math.PI / 2 - 0.55
@@ -53,7 +47,7 @@ export function buildRobot(th: ScenePalette, request: RobotRequest, labels: HTML
   add(GEO.rbox, body, 0, 0.72, 0, 0.72, 0.8, 0.52)
   add(GEO.rbox, body, 0, 1.42, 0, 0.66, 0.48, 0.5)
   add(GEO.box, dark, 0, 1.44, -0.255, 0.5, 0.22, 0.02)
-  for (const s of [-1, 1]) add(GEO.box, glow(sceneInk.robotEye), s * 0.12, 1.44, -0.27, 0.09, 0.09, 0.02)
+  for (const s of [-1, 1]) add(GEO.box, glow(ink.robotEye), s * 0.12, 1.44, -0.27, 0.09, 0.09, 0.02)
   add(GEO.cyl, dark, 0, 1.78, 0, 0.02, 0.26, 0.02)
   const ball = add(GEO.sphere, glow(accent), 0, 1.94, 0, 0.07, 0.07, 0.07)
   add(GEO.box, dark, -0.44, 0.82, 0, 0.1, 0.5, 0.1)
@@ -64,7 +58,9 @@ export function buildRobot(th: ScenePalette, request: RobotRequest, labels: HTML
   const verb = request.uninstall ? '卸载「' : '越界「'
   const face = new Mesh(
     new PlaneGeometry(1.09, 0.66),
-    new MeshBasicMaterial({ map: signTexture(['AI 申请', verb + request.appName.slice(0, 6) + '」', '点我处理']) }),
+    new MeshBasicMaterial({
+      map: signTexture(['AI 申请', verb + request.appName.slice(0, 6) + '」', '点我处理'], ink),
+    }),
   )
   face.position.set(0.84, 1.4, -0.365)
   face.rotation.y = Math.PI

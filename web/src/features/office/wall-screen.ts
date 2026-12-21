@@ -1,21 +1,13 @@
 import { Mesh, MeshBasicMaterial, PlaneGeometry } from 'three'
 import { ROOM } from './build'
 import { labelText } from './state'
-import { sceneFont, sceneInk, type ScenePalette } from './scene-palette'
+import { sceneFont, type SceneInk, type ScenePalette } from './scene-palette'
 import { canvasTexture } from './textures'
 import type { AppStateView } from '../apps/status'
 import type { AppSummary } from '../../domain/agenttrace'
 
 const WIDTH = 1600
 const HEIGHT = 544
-
-const DOT_COLOR: Record<AppStateView['tone'], string> = {
-  success: sceneInk.wall.good,
-  info: sceneInk.wall.info,
-  warning: sceneInk.wall.warn,
-  error: sceneInk.wall.bad,
-  neutral: sceneInk.wall.muted,
-}
 
 // 后墙监控大屏：画布贴图，状态变化时重绘；所有数字来自真实应用列表。
 export function createWallScreen() {
@@ -28,6 +20,7 @@ export function createWallScreen() {
     apps: readonly AppSummary[]
     states: Map<string, AppStateView>
     palette: ScenePalette
+    ink: SceneInk
     key: string
   }) {
     const { apps, states, palette } = data
@@ -40,7 +33,14 @@ export function createWallScreen() {
     if (!x) return
     const w = canvas.width
     const h = canvas.height
-    const ink = sceneInk.wall
+    const ink = data.ink.wall
+    const dot: Record<AppStateView['tone'], string> = {
+      success: ink.good,
+      info: ink.info,
+      warning: ink.warn,
+      error: ink.bad,
+      neutral: ink.muted,
+    }
 
     const bg = x.createLinearGradient(0, 0, 0, h)
     bg.addColorStop(0, ink.top)
@@ -135,7 +135,7 @@ export function createWallScreen() {
       const by = 342 + Math.floor(i / 6) * 86
       x.fillStyle = ink.panel
       x.fillRect(bx, by, 154, 70)
-      x.fillStyle = state ? DOT_COLOR[state.tone] : ink.muted
+      x.fillStyle = state ? dot[state.tone] : ink.muted
       x.beginPath()
       x.arc(bx + 22, by + 24, 9, 0, 7)
       x.fill()

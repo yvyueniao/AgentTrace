@@ -26,7 +26,7 @@ import {
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { sceneInk, type ScenePalette } from './scene-palette'
+import type { SceneThemeTokens } from './kits'
 import { doorSignTexture, floorTexture, seeded, windowTexture, woodTexture } from './textures'
 
 // 房间尺寸（场景单位）：宽 20、深 13、高 6。
@@ -222,7 +222,9 @@ export type Room = {
 }
 
 // 房间与全部家具：地板、木纹、格窗、书架、沙发、茶几、地毯、落地灯、绿植、矮柜与饮水机、门与门牌、挂钟、吊灯。
-export function buildRoom(th: ScenePalette): Room {
+export function buildRoom(tokens: SceneThemeTokens): Room {
+  const th = tokens.palette
+  const ink = tokens.ink
   const { W, D, H } = ROOM
   const g = new Group()
   const shell = batch()
@@ -252,7 +254,7 @@ export function buildRoom(th: ScenePalette): Room {
   g.add(wood)
 
   // 三扇蓝天格窗：左墙两扇落地窗 + 后墙一扇。
-  const paneMaterial = new MeshBasicMaterial({ map: windowTexture(th) })
+  const paneMaterial = new MeshBasicMaterial({ map: windowTexture(th, ink) })
   const pane = (w: number, h: number, x: number, y: number, z: number, ry: number) => {
     const mesh = new Mesh(new PlaneGeometry(w, h), paneMaterial)
     mesh.position.set(x, y, z)
@@ -297,15 +299,7 @@ export function buildRoom(th: ScenePalette): Room {
     for (let z = sz - sw / 2 + 0.2; z < sz + sw / 2 - 0.3;) {
       const bw = 0.1 + r() * 0.1
       const bh = 0.36 + r() * 0.18
-      props.box(
-        0.34,
-        bh,
-        bw,
-        sceneInk.books[Math.floor(r() * sceneInk.books.length)],
-        sx + 0.06,
-        y + bh / 2,
-        z + bw / 2,
-      )
+      props.box(0.34, bh, bw, ink.books[Math.floor(r() * ink.books.length)], sx + 0.06, y + bh / 2, z + bw / 2)
       z += bw + 0.02
     }
   }
@@ -319,10 +313,10 @@ export function buildRoom(th: ScenePalette): Room {
   props.cyl(0.6, 0.07, th.wood, -7.7, 0.52, 2.6)
   props.cyl(0.07, 0.5, th.trim, -7.7, 0.25, 2.6)
   props.cyl(0.3, 0.04, th.trim, -7.7, 0.03, 2.6)
-  props.box(0.42, 0.06, 0.3, sceneInk.books[0], -7.72, 0.59, 2.5, 0, 0.4, 0)
-  props.cyl(0.08, 0.12, sceneInk.paper, -7.45, 0.62, 2.85)
+  props.box(0.42, 0.06, 0.3, ink.books[0], -7.72, 0.59, 2.5, 0, 0.4, 0)
+  props.cyl(0.08, 0.12, ink.paper, -7.45, 0.62, 2.85)
   props.cyl(0.035, 2.3, th.rod, -9.4, 1.15, 4.0)
-  props.cone(0.42, 0.6, sceneInk.lampShade, -9.4, 2.45, 4.0)
+  props.cone(0.42, 0.6, ink.lampShade, -9.4, 2.45, 4.0)
   props.cyl(0.26, 0.05, th.rod, -9.4, 0.03, 4.0)
 
   // 五盆多叶绿植。
@@ -357,9 +351,9 @@ export function buildRoom(th: ScenePalette): Room {
   // 右侧矮柜与饮水机。
   props.box(0.8, 0.9, 2.4, th.shelf, 9.45, 0.45, 1.2)
   props.box(0.86, 0.06, 2.5, th.trim, 9.45, 0.93, 1.2)
-  props.cyl(0.2, 0.5, sceneInk.glass, 9.45, 1.25, 0.5)
-  props.cyl(0.24, 0.08, sceneInk.paper, 9.45, 1.52, 0.5)
-  props.cyl(0.16, 0.2, sceneInk.paper, 9.45, 1.08, 1.7)
+  props.cyl(0.2, 0.5, ink.glass, 9.45, 1.25, 0.5)
+  props.cyl(0.24, 0.08, ink.paper, 9.45, 1.52, 0.5)
+  props.cyl(0.16, 0.2, ink.paper, 9.45, 1.08, 1.7)
 
   // 蓝门、门垫与「AgentTrace 办公室」门牌。
   const dz = 5.0
@@ -367,16 +361,16 @@ export function buildRoom(th: ScenePalette): Room {
   shell.box(0.2, 3.5, 0.2, th.trim, -W / 2 + 0.1, 1.75, dz + 0.95)
   shell.box(0.2, 0.2, 2.1, th.trim, -W / 2 + 0.1, 3.6, dz)
   props.box(0.08, 3.4, 1.7, th.door, -W / 2 + 0.04, 1.7, dz)
-  props.box(0.05, 0.5, 0.5, sceneInk.glass, -W / 2 + 0.09, 2.5, dz)
-  props.cyl(0.06, 0.06, sceneInk.knob, -W / 2 + 0.12, 1.6, dz + 0.62, 0, 0, Math.PI / 2)
+  props.box(0.05, 0.5, 0.5, ink.glass, -W / 2 + 0.09, 2.5, dz)
+  props.cyl(0.06, 0.06, ink.knob, -W / 2 + 0.12, 1.6, dz + 0.62, 0, 0, Math.PI / 2)
   props.box(1.5, 0.03, 1.9, th.mat, -8.9, 0.035, dz)
-  const doorSign = new Mesh(new PlaneGeometry(2.3, 0.58), new MeshBasicMaterial({ map: doorSignTexture() }))
+  const doorSign = new Mesh(new PlaneGeometry(2.3, 0.58), new MeshBasicMaterial({ map: doorSignTexture(ink) }))
   doorSign.position.set(-W / 2 + 0.13, 4.25, dz)
   doorSign.rotation.y = Math.PI / 2
   g.add(doorSign)
 
   // 监控大屏边框与 12 刻度挂钟。
-  shell.box(10.36, 3.76, 0.12, sceneInk.frame, -0.6, 3.4, -D / 2 + 0.06)
+  shell.box(10.36, 3.76, 0.12, ink.frame, -0.6, 3.4, -D / 2 + 0.06)
   props.cyl(0.66, 0.1, th.rod, 5.75, 4.35, -D / 2 + 0.06, Math.PI / 2, 0, 0)
   props.cyl(0.58, 0.11, th.clock, 5.75, 4.35, -D / 2 + 0.07, Math.PI / 2, 0, 0)
   for (let i = 0; i < 12; i++) {
@@ -385,7 +379,7 @@ export function buildRoom(th: ScenePalette): Room {
       0.04,
       i % 3 ? 0.09 : 0.16,
       0.02,
-      i % 3 ? sceneInk.tick : sceneInk.tickMajor,
+      i % 3 ? ink.tick : ink.tickMajor,
       5.75 + Math.sin(a) * 0.46,
       4.35 + Math.cos(a) * 0.46,
       -D / 2 + 0.13,
@@ -408,9 +402,9 @@ export function buildRoom(th: ScenePalette): Room {
   // 挂钟指针：走真实时间。
   const clockHands: Group[] = []
   for (const [len, wid, color] of [
-    [0.3, 0.06, sceneInk.hand],
-    [0.44, 0.045, sceneInk.hand],
-    [0.48, 0.02, sceneInk.secondHand],
+    [0.3, 0.06, ink.hand],
+    [0.44, 0.045, ink.hand],
+    [0.48, 0.02, ink.secondHand],
   ] as const) {
     const pivot = new Group()
     pivot.position.set(5.75, 4.35, -D / 2 + 0.15)

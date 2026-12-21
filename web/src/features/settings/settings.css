@@ -98,6 +98,10 @@
     background: var(--paper-sunken);
     border-style: dashed;
   }
+  .swatchFollow {
+    background: color-mix(in srgb, var(--color-surface) 72%, transparent);
+    border-style: dashed;
+  }
   .swatchUploadIcon {
     background: transparent;
     color: var(--ink-3);

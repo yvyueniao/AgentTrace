@@ -12,7 +12,7 @@ import { presets, radii, spaces, type as typography } from './measures.generated
 import './measures.generated.css'
 import { preferenceKey } from '../app/preference-key'
 import { defaultPageSize, resolvePageSize } from '../components/patterns/list-query'
-import { clearWallpaper, loadWallpaper, saveWallpaper } from './wallpaper'
+import { addWallpaper, listWallpapers, removeWallpaper, replaceWallpaper, type Wallpaper } from './wallpaper'
 
 dayjs.locale('zh-cn')
 
@@ -23,6 +23,10 @@ export const initial = {
   density: '标准',
   strength: 75,
   cardStrength: 20,
+  // 卡片底色：follow = 跟随壁纸磨砂；也可以指定一套主题（素白 / 雾蓝 / 森林 / 暮紫 / 暖沙）。
+  cardSkin: 'follow',
+  // 皮肤库里当前选中的壁纸 id；没选中或已删除时回落到第一张。
+  wallpaperId: null as string | null,
   folded: false,
   reduceMotion: false,
   reduceTransparency: false,
@@ -50,6 +54,11 @@ function read(pages: StartPages): Preferences {
       density: densities.includes(saved.density) ? saved.density : initial.density,
       strength: clampPercent(saved.strength, initial.strength),
       cardStrength: clampPercent(saved.cardStrength, initial.cardStrength),
+      cardSkin:
+        saved.cardSkin === 'follow' || tokens.skins.some((s) => s.id === saved.cardSkin)
+          ? saved.cardSkin
+          : initial.cardSkin,
+      wallpaperId: typeof saved.wallpaperId === 'string' ? saved.wallpaperId : null,
       skin: saved.skin === 'custom' ? 'custom' : (tokens.skins.find((s) => s.id === saved.skin)?.id ?? initial.skin),
       accent: tokens.accents.find((s) => s.id === saved.accent)?.id ?? initial.accent,
       folded: saved.folded === true,
@@ -142,17 +151,20 @@ function useRootScale() {
 
 export function usePreferences(startPages: StartPages = [], pageId?: string) {
   const [value, set] = useState(() => read(startPages))
-  const [customWallpaper, setCustomWallpaper] = useState<string | null>(null)
+  const [wallpapers, setWallpapers] = useState<Wallpaper[]>([])
   const [failed, fail] = useState(false)
   useEffect(() => {
     let alive = true
-    void loadWallpaper().then((url) => {
-      if (alive && url) setCustomWallpaper(url)
+    void listWallpapers().then((items) => {
+      if (alive) setWallpapers(items)
     })
     return () => {
       alive = false
     }
   }, [])
+  // 皮肤库里选中的那张；没选中或已删除时回落到第一张。
+  const activeWallpaper = wallpapers.find((item) => item.id === value.wallpaperId) ?? wallpapers[0] ?? null
+  const customWallpaper = activeWallpaper?.dataUrl ?? null
   const { startPath, lastFailed } = useStartup(startPages, value.startup, pageId)
   const system = useMedia('(prefers-color-scheme: dark)')
   const touch = useMedia('(pointer: coarse)')
@@ -189,17 +201,23 @@ export function usePreferences(startPages: StartPages = [], pageId?: string) {
     const isCustomWallpaper = value.skin === 'custom' && customWallpaper !== null
     const skinEntry = tokens.skins.find((s) => s.id === value.skin) ?? tokens.skins.find((s) => s.id === initial.skin)!
     const [a, b] = skinEntry.colors[index]
+    // 卡片底色：跟随壁纸磨砂，或用指定主题的色调；两者都跟着「卡片背景强度」联动。
+    const cardEntry = tokens.skins.find((s) => s.id === value.cardSkin)
+    const [ca, cb] = (cardEntry ?? skinEntry).colors[index]
     const tint = value.skin === 'default' || isCustomWallpaper ? 0 : Math.sqrt(value.strength / 100)
     const cardRatio = value.skin === 'default' ? 0 : value.cardStrength / 100
     if (isCustomWallpaper) root.dataset.wallpaper = 'true'
     else delete root.dataset.wallpaper
+    root.dataset.cardSkin = cardEntry ? value.cardSkin : 'follow'
     const safeUrl = isCustomWallpaper ? customWallpaper.replace(/["\\]/g, '\\$&') : ''
     const vars = {
       'skin-tone': 'color-mix(in srgb, ' + a + ' 70%, ' + b + ')',
       'sidebar-weight': tint * (dark ? 74 : 46) + '%',
       'header-weight': tint * (dark ? 60 : 36) + '%',
       'card-weight': cardRatio * (dark ? 56 : 40) + '%',
-      'wallpaper-card-opacity': isCustomWallpaper ? Math.round(76 + (value.cardStrength / 100) * 20) + '%' : '100%',
+      'card-tone': 'color-mix(in srgb, ' + ca + ' 70%, ' + cb + ')',
+      // 跟随壁纸：卡片只留一层淡白雾（18%–66%），壁纸直接透出来；强度越高白雾越浓。
+      'wallpaper-card-opacity': isCustomWallpaper ? Math.round(18 + (value.cardStrength / 100) * 48) + '%' : '100%',
       accent,
       skin: isCustomWallpaper ? `center / cover no-repeat url("${safeUrl}")` : background(skinEntry.id, index),
       strength: String(isCustomWallpaper ? 0.14 + (value.strength / 100) * 0.68 : value.strength / 100),
@@ -216,6 +234,7 @@ export function usePreferences(startPages: StartPages = [], pageId?: string) {
   }, [value])
   return {
     value,
+    wallpapers,
     customWallpaper,
     index,
     startPages,
@@ -224,15 +243,29 @@ export function usePreferences(startPages: StartPages = [], pageId?: string) {
     systemMotion,
     systemTransparency,
     change: (patch: Partial<Preferences>) => set((old) => ({ ...old, ...patch })),
-    async setWallpaper(file: File) {
-      const dataUrl = await saveWallpaper(file)
-      setCustomWallpaper(dataUrl)
-      set((old) => ({ ...old, skin: 'custom' }))
+    pickWallpaper(id: string) {
+      set((old) => ({ ...old, skin: 'custom', wallpaperId: id }))
     },
-    async removeWallpaper() {
-      await clearWallpaper()
-      setCustomWallpaper(null)
-      set((old) => (old.skin === 'custom' ? { ...old, skin: initial.skin } : old))
+    async uploadWallpaper(file: File) {
+      const item = await addWallpaper(file)
+      setWallpapers((list) => [...list, item])
+      set((old) => ({ ...old, skin: 'custom', wallpaperId: item.id }))
+    },
+    async swapWallpaper(id: string, file: File) {
+      const item = await replaceWallpaper(id, file)
+      setWallpapers((list) => list.map((entry) => (entry.id === id ? item : entry)))
+    },
+    async deleteWallpaper(id: string) {
+      await removeWallpaper(id)
+      const rest = wallpapers.filter((item) => item.id !== id)
+      setWallpapers(rest)
+      set((old) => {
+        if (old.wallpaperId !== id) return old
+        const next = rest[0]
+        return next
+          ? { ...old, wallpaperId: next.id }
+          : { ...old, wallpaperId: null, skin: old.skin === 'custom' ? initial.skin : old.skin }
+      })
     },
     themeConfig: {
       algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,

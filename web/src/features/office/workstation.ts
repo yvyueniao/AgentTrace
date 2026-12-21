@@ -12,30 +12,15 @@ import {
   type BufferGeometry,
 } from 'three'
 import { GEO, WORKSTATION_SCALE, batch, glow, lam } from './build'
-import { buildCharacter, type Character } from './character'
 import { layoutSeats } from './layout'
 import { resolveAppState } from './state'
-import { sceneInk, type ScenePalette } from './scene-palette'
 import { bangTexture, screenTexture, sleepTexture, type ScreenKind } from './textures'
+import type { Anchor, Character, OfficeKits, SceneThemeTokens } from './kits'
 import type { AppStateKind, AppStateView } from '../apps/status'
 import type { AppSummary } from '../../domain/agenttrace'
 
 export type Puff = { mesh: Mesh<BufferGeometry, MeshBasicMaterial>; x: number; z: number; p: number }
 export type SleepMark = { sprite: Sprite; x: number; z: number; p: number }
-
-// 浮标与连线共用同一份屏幕坐标缓存，摆放时只读不写。
-export type Anchor = {
-  anchor: Vector3
-  tag: HTMLButtonElement
-  stem: HTMLElement
-  w: number
-  h: number
-  sx: number
-  sy: number
-  tx: number
-  ty: number
-  depth: number
-}
 
 export type Workstation = Anchor & {
   id: string
@@ -157,13 +142,16 @@ export function createStem(labels: HTMLElement) {
   return stem
 }
 
-// 工位、小人、特效：随软件列表整体重建。
+// 工位、小人、特效：随软件列表整体重建；配色与小人全部来自注入的素材接口。
 export function buildWorkstations(
-  th: ScenePalette,
+  tokens: SceneThemeTokens,
   apps: readonly AppSummary[],
   states: Map<string, AppStateView>,
   labels: HTMLElement,
+  kits: OfficeKits,
 ) {
+  const th = tokens.palette
+  const ink = tokens.ink
   const group = new Group()
   const b = batch()
   const spots = layoutSeats(apps.length)
@@ -171,7 +159,7 @@ export function buildWorkstations(
   const screenMaterial = (kind: ScreenKind) => {
     let material = screenMaterials.get(kind)
     if (!material) {
-      material = new MeshBasicMaterial({ map: screenTexture(kind), transparent: kind === 'bad' })
+      material = new MeshBasicMaterial({ map: screenTexture(kind, ink), transparent: kind === 'bad' })
       screenMaterials.set(kind, material)
     }
     return material
@@ -182,7 +170,7 @@ export function buildWorkstations(
     const { x, z } = spots[i]
     const state = states.get(app.id) ?? resolveAppState(app)
     const kindColor = th.kind[app.type] ?? th.kind.web_service
-    const accent = sceneInk.accents[i % sceneInk.accents.length]
+    const accent = ink.accents[i % ink.accents.length]
     const unit = new Group()
     unit.position.set(x, 0, z)
     unit.scale.setScalar(WORKSTATION_SCALE)
@@ -203,9 +191,9 @@ export function buildWorkstations(
     b.box(0.44, 0.03, 0.26, th.monitor, 0, top + 0.015, -0.24)
     b.box(0.07, 0.36, 0.07, th.monitor, 0, top + 0.2, -0.28)
     b.box(1.02, 0.64, 0.06, th.monitor, 0, top + 0.55, -0.28)
-    b.box(0.62, 0.03, 0.2, sceneInk.keyboard, 0, top + 0.015, 0.24)
-    b.box(0.1, 0.03, 0.15, sceneInk.keyboard, 0.52, top + 0.015, 0.26)
-    b.box(0.3, 0.02, 0.4, sceneInk.paper, -0.62, top + 0.01, -0.05, 0, 0.3, 0)
+    b.box(0.62, 0.03, 0.2, ink.keyboard, 0, top + 0.015, 0.24)
+    b.box(0.1, 0.03, 0.15, ink.keyboard, 0.52, top + 0.015, 0.26)
+    b.box(0.3, 0.02, 0.4, ink.paper, -0.62, top + 0.01, -0.05, 0, 0.3, 0)
     b.cyl(0.07, 0.14, accent, -0.86, top + 0.07, 0.22)
     b.box(0.24, 0.5, 0.5, th.monitor, 0.84, 0.26, -0.12)
     b.rbox(0.72, 0.1, 0.64, th.chair, 0, 0.56, cz)
@@ -221,7 +209,7 @@ export function buildWorkstations(
 
     // 外部启动：站在工位旁，抱着自己的笔记本干活。
     const standing = state.kind === 'external'
-    const character = buildCharacter(app, kindColor, standing)
+    const character = kits.character.build(app, kindColor, standing, ink)
     const lx = standing ? 1.42 : 0
     const lz = standing ? 0.5 : cz
     character.root.position.set(lx, 0, lz)
@@ -229,16 +217,16 @@ export function buildWorkstations(
     character.seed = i * 1.7
     unit.add(character.root)
     if (standing) {
-      const lap = new Mesh(GEO.box, lam(sceneInk.laptop))
+      const lap = new Mesh(GEO.box, lam(ink.laptop))
       lap.scale.set(0.5, 0.03, 0.34)
       lap.position.set(0, 1.22, -0.44)
       character.root.add(lap)
-      const lid = new Mesh(GEO.box, lam(sceneInk.laptopLid))
+      const lid = new Mesh(GEO.box, lam(ink.laptopLid))
       lid.scale.set(0.5, 0.32, 0.02)
       lid.position.set(0, 1.37, -0.6)
       lid.rotation.x = 0.25
       character.root.add(lid)
-      const logo = new Mesh(GEO.sphere, glow(sceneInk.laptopLogo))
+      const logo = new Mesh(GEO.sphere, glow(ink.laptopLogo))
       logo.scale.setScalar(0.035)
       logo.position.set(0, 1.38, -0.585)
       character.root.add(logo)
@@ -273,7 +261,7 @@ export function buildWorkstations(
     const sleeps: SleepMark[] = []
     if (state.kind === 'failed' || state.kind === 'write-alert') {
       bang = new Sprite(
-        new SpriteMaterial({ map: bangTexture(th.status[state.kind]), depthTest: false, transparent: true }),
+        new SpriteMaterial({ map: bangTexture(th.status[state.kind], ink), depthTest: false, transparent: true }),
       )
       bang.scale.setScalar(0.42)
       bang.position.set(lx + 0.5, 1.9, lz)
@@ -290,7 +278,7 @@ export function buildWorkstations(
     }
     if (state.kind === 'idle') {
       for (let k = 0; k < 3; k++) {
-        const sprite = new Sprite(new SpriteMaterial({ map: sleepTexture(), depthTest: false, transparent: true }))
+        const sprite = new Sprite(new SpriteMaterial({ map: sleepTexture(ink), depthTest: false, transparent: true }))
         unit.add(sprite)
         sleeps.push({ sprite, x: 0.3, z: 0.1, p: k / 3 })
       }

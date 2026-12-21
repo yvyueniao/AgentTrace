@@ -6,12 +6,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { buildRoom, releaseTree, type Room } from './build'
-import { applyPose } from './character'
+import { defaultOfficeKits } from './default-kits'
+import type { Anchor, OfficeKits, Robot } from './kits'
 import { officeApps } from './layout'
-import { buildRobot, type Robot } from './robot'
-import { scenePalette, type SceneTheme } from './scene-palette'
+import type { SceneTheme } from './scene-palette'
+import { buildSceneContent } from './scene-content'
 import { resolveAppState, type AppStateView } from './state'
-import { buildWorkstations, type Anchor, type Workstation } from './workstation'
+import type { Workstation } from './workstation'
 import { createWallScreen } from './wall-screen'
 import { OfficeOverlay, type OfficeRecent, type OfficeThemeMode, type OfficeView } from './overlay'
 import type { AppsFilter } from '../apps/overview-bar'
@@ -30,6 +31,8 @@ type Props = {
   onOpenApprovals: () => void
   onAction: (app: AppSummary, action: 'start' | 'stop' | 'run') => void
   onFallback: (reason: string) => void
+  /** 办公室素材接口：配色、小人与 6 种状态动作、门口审批机器人；不传就用内置默认实现。 */
+  kits?: OfficeKits
 }
 
 // 精确相机参数：主视角与俯视各一组，巡视在主视角附近缓慢摆动。
@@ -52,6 +55,7 @@ export default function OfficeStage({
   onOpenApprovals,
   onAction,
   onFallback,
+  kits = defaultOfficeKits,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const labelLayerRef = useRef<HTMLDivElement>(null)
@@ -107,6 +111,10 @@ export default function OfficeStage({
   const theme: SceneTheme = themeMode === 'auto' ? (dark ? 'night' : 'day') : themeMode
   const themeRef = useRef<SceneTheme>('day')
   themeRef.current = theme
+  // 素材接口跟着 props 走，舞台重建内容时永远读最新的一份。
+  const kitsRef = useRef(kits)
+  kitsRef.current = kits
+  const tokens = kits.theme.resolve(theme)
 
   useEffect(() => {
     viewRef.current = view
@@ -267,6 +275,8 @@ export default function OfficeStage({
     function refresh() {
       const { shown: list, states: map, approvals: pending, apps: all } = latest.current
       const want = themeRef.current
+      const kits = kitsRef.current
+      const themeTokens = kits.theme.resolve(want)
       if (!env || built !== want) {
         if (env) {
           scene.remove(env.group)
@@ -276,36 +286,30 @@ export default function OfficeStage({
             light.dispose()
           }
         }
-        env = buildRoom(scenePalette[want])
+        env = buildRoom(themeTokens)
         built = want
         scene.add(env.group)
         scene.add(env.lights.hemi, env.lights.amb, env.lights.sun, ...env.lights.lamps)
-        scene.background = new THREE.Color(scenePalette[want].bg)
+        scene.background = new THREE.Color(themeTokens.palette.bg)
       }
-      const th = scenePalette[want]
       if (dyn) {
         scene.remove(dyn)
         releaseTree(dyn)
       }
       labelLayer.textContent = ''
       setHover(null)
-      const workstations = buildWorkstations(th, list, map, labelLayer)
-      dyn = workstations.group
-      chars = workstations.chars
-      robot = null
-      if (pending.length > 0) {
-        const first = pending[0]
-        const name = all.find((app) => app.id === first.appId)?.name ?? first.appId ?? '这个软件'
-        robot = buildRobot(
-          th,
-          { appName: name, uninstall: first.kind === 'uninstall', count: pending.length },
-          labelLayer,
-        )
-        dyn.add(robot.group)
-      }
+      const content = buildSceneContent(
+        themeTokens,
+        { apps: list, states: map, approvals: pending, allApps: all },
+        labelLayer,
+        kits,
+      )
+      dyn = content.group
+      chars = content.chars
+      robot = content.robot
       scene.add(dyn)
       measure()
-      screen.draw({ apps: all, states: map, palette: th, key: want })
+      screen.draw({ apps: all, states: map, palette: themeTokens.palette, ink: themeTokens.ink, key: want })
     }
 
     function fly(next: OfficeView) {
@@ -505,8 +509,9 @@ export default function OfficeStage({
         env.clockHands[2].rotation.z = -(clock.getSeconds() / 60) * Math.PI * 2
       }
 
+      const characterKit = kitsRef.current.character
       for (const c of chars) {
-        applyPose(c.character, c.state.kind, t, (hoverRef.current ?? bodyHoverId) === c.id, still)
+        characterKit.pose(c.character, c.state.kind, t, (hoverRef.current ?? bodyHoverId) === c.id, still)
         if (c.bang) c.bang.position.y = 1.9 + Math.sin(t * 4 + c.character.seed) * 0.04
         if (c.state.kind === 'failed') c.screen.material.opacity = 0.6 + 0.4 * Math.sin(t * 7)
         for (const puff of c.smoke) {
@@ -584,7 +589,7 @@ export default function OfficeStage({
         recent={recent}
         hoverId={hoverId}
         quickRef={quickRef}
-        sceneTheme={theme}
+        palette={tokens.palette}
         onOpenApp={onOpenApp}
         onHoverKeep={() => apiRef.current?.keepHover()}
         onHoverClose={() => apiRef.current?.scheduleCloseHover()}

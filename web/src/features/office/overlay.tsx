@@ -4,7 +4,7 @@ import type { RefObject } from 'react'
 import { Hint } from '../../components/overlays/hint'
 import { Pill } from '../../components/patterns/kit'
 import { formatBytes, typeLabel } from '../apps/format'
-import { scenePalette, type SceneTheme } from './scene-palette'
+import type { ScenePalette } from './scene-palette'
 import { labelText, legendCounts, resolveAppState } from './state'
 import type { AppStateView } from '../apps/status'
 import type { AppSummary, AppType, Approval } from '../../domain/agenttrace'
@@ -38,7 +38,7 @@ export function OfficeOverlay({
   recent,
   hoverId,
   quickRef,
-  sceneTheme,
+  palette,
   onOpenApp,
   onHoverKeep,
   onHoverClose,
@@ -55,7 +55,7 @@ export function OfficeOverlay({
   recent: OfficeRecent[]
   hoverId: string | null
   quickRef: RefObject<HTMLDivElement | null>
-  sceneTheme: SceneTheme
+  palette: ScenePalette
   onOpenApp: (id: string) => void
   onHoverKeep: () => void
   onHoverClose: () => void
@@ -63,7 +63,7 @@ export function OfficeOverlay({
 }) {
   const counts = legendCounts(apps)
   // 形态圆点与小人的衬衫同色：都取自场景色板。
-  const kindColor = (type: AppType) => scenePalette[sceneTheme].kind[type]
+  const kindColor = (type: AppType) => palette.kind[type]
   const hovered = hoverId ? (apps.find((app) => app.id === hoverId) ?? null) : null
   const hoveredState = hovered ? (states.get(hovered.id) ?? resolveAppState(hovered)) : null
   return (

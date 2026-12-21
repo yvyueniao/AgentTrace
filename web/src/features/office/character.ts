@@ -1,30 +1,30 @@
 import { Group, Mesh, type BufferGeometry, type Material } from 'three'
 import { GEO, capsule, lam } from './build'
-import { sceneInk } from './scene-palette'
+import type { Character, CharacterArm } from './kits'
+import type { SceneInk } from './scene-palette'
 import type { AppStateKind } from '../apps/status'
 import type { AppSummary } from '../../domain/agenttrace'
 
-export type CharacterArm = { sh: Group; el: Group; sx: number }
-
-export type Character = {
-  root: Group
-  upper: Group
-  head: Group
-  arms: CharacterArm[]
-  seed: number
-  lookYaw: number
-}
+// 默认小人套件支持的 6 种状态动作，与下面的 POSE 一一对应。
+export const CHARACTER_ACTIONS: readonly AppStateKind[] = [
+  'running',
+  'write-alert',
+  'failed',
+  'stopped',
+  'idle',
+  'external',
+]
 
 // 圆头 + 胶囊身体的小人：衬衫颜色 = 软件形态，发色肤色由 id 稳定派生。
-export function buildCharacter(app: AppSummary, kindColor: string, standing: boolean): Character {
+export function buildCharacter(app: AppSummary, kindColor: string, standing: boolean, ink: SceneInk): Character {
   const root = new Group()
   const upper = new Group()
   upper.position.y = standing ? 0.84 : 0.62
   root.add(upper)
   const shirt = lam(kindColor)
-  const dark = lam(sceneInk.pants)
-  const skin = lam(sceneInk.skin[app.id.charCodeAt(app.id.length - 1) % sceneInk.skin.length])
-  const hair = lam(sceneInk.hair[(app.id.charCodeAt(0) + app.name.length) % sceneInk.hair.length])
+  const dark = lam(ink.pants)
+  const skin = lam(ink.skin[app.id.charCodeAt(app.id.length - 1) % ink.skin.length])
+  const hair = lam(ink.hair[(app.id.charCodeAt(0) + app.name.length) % ink.hair.length])
   // 建一个零件并挂到父节点上：先设好缩放再返回。
   const part = (
     parent: Group,
@@ -50,7 +50,7 @@ export function buildCharacter(app: AppSummary, kindColor: string, standing: boo
   upper.add(head)
   part(head, GEO.sphere, skin, 0, 0, 0, 0.33)
   part(head, GEO.cap, hair, 0, 0.012, 0.02, 0.348).rotation.x = -0.42
-  for (const sx of [-1, 1]) part(head, GEO.sphere, lam(sceneInk.eye), sx * 0.12, 0.03, -0.3, 0.04)
+  for (const sx of [-1, 1]) part(head, GEO.sphere, lam(ink.eye), sx * 0.12, 0.03, -0.3, 0.04)
   const arms: CharacterArm[] = []
   for (const sx of [-1, 1]) {
     const sh = new Group()

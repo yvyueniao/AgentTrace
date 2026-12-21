@@ -1,10 +1,11 @@
 import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react'
 import { useOutletContext, useSearchParams } from 'react-router'
 import { Button, Modal, Switch } from '../../components/primitives/ui'
-import { Activity, Check, FolderKanban, ImagePlus, Layers3, RotateCcw, Trash2, Users } from 'lucide-react'
+import { Activity, Check, FolderKanban, ImagePlus, Layers3, RefreshCw, RotateCcw, Trash2, Users } from 'lucide-react'
 import { navigationTheme as tokens } from '../../theme/navigation.generated'
 import { background, densities, initial, modes, useMedia } from '../../theme/appearance'
 import type { PreferencesState } from '../../theme/appearance'
+import { MAX_WALLPAPERS } from '../../theme/wallpaper'
 import { PageActions } from '../../layouts/actions'
 import { SectionLinks } from '../../components/patterns/navigation'
 import { BusinessSettings, type SettingsTab } from './business-settings'
@@ -45,6 +46,8 @@ function Preview({ state }: { state: PreferencesState }) {
   const { value: p, index, customWallpaper } = state
   const isCustom = p.skin === 'custom' && Boolean(customWallpaper)
   const skinName = isCustom ? '自定义壁纸' : (tokens.skins.find((s) => s.id === p.skin)?.name ?? '默认')
+  const cardName =
+    p.cardSkin === 'follow' ? '跟随壁纸磨砂' : (tokens.skins.find((s) => s.id === p.cardSkin)?.name ?? '跟随壁纸磨砂')
   const accent = tokens.accents.find((a) => a.id === p.accent)!
   return (
     <figure className="livePreview">
@@ -86,6 +89,7 @@ function Preview({ state }: { state: PreferencesState }) {
       </div>
       <p>
         {skinName} · 背景 {p.skin === 'default' ? 0 : p.strength}% · 卡片 {p.skin === 'default' ? 0 : p.cardStrength}% ·{' '}
+        {isCustom ? `卡片底色 ${cardName} · ` : ''}
         {accent.name} · {index ? '深色' : '浅色'} · {p.density}
       </p>
     </figure>
@@ -94,11 +98,34 @@ function Preview({ state }: { state: PreferencesState }) {
 
 export function SettingsPage() {
   const { state } = useOutletContext<{ state: PreferencesState }>()
-  const { value: p, change, index, failed, customWallpaper, setWallpaper, removeWallpaper } = state
+  const {
+    value: p,
+    change,
+    index,
+    failed,
+    wallpapers,
+    customWallpaper,
+    pickWallpaper,
+    uploadWallpaper,
+    swapWallpaper,
+    deleteWallpaper,
+  } = state
   const [params] = useSearchParams()
   const [confirmReset, askReset] = useState(false)
   const [wallpaperError, setWallpaperError] = useState('')
-  const wallpaperInput = useRef<HTMLInputElement>(null)
+  const addInput = useRef<HTMLInputElement>(null)
+  const swapInput = useRef<HTMLInputElement>(null)
+  // 皮肤库里选中的那张：点选切换、更换、单独删除都作用在它身上。
+  const active = wallpapers.find((item) => item.id === p.wallpaperId) ?? wallpapers[0] ?? null
+  const activeId = active?.id ?? null
+  const isCustom = p.skin === 'custom' && Boolean(customWallpaper)
+  const full = wallpapers.length >= MAX_WALLPAPERS
+  const guard = (task: () => Promise<void>) => {
+    setWallpaperError('')
+    void task().catch((err) => {
+      setWallpaperError(err instanceof Error ? err.message : '操作壁纸失败')
+    })
+  }
   const narrow = useMedia('(max-width: 479px)')
   const layoutRef = useRef<HTMLDivElement>(null)
   const section = params.get('section')
@@ -108,7 +135,12 @@ export function SettingsPage() {
     if (section === 'layout') layoutRef.current?.scrollIntoView({ block: 'start' })
   }, [section, tab])
   const neutral = p.skin === 'default'
-  function option(field: 'mode' | 'skin' | 'density' | 'accent', id: string, name: string, children?: ReactNode) {
+  function option(
+    field: 'mode' | 'skin' | 'density' | 'accent' | 'cardSkin',
+    id: string,
+    name: string,
+    children?: ReactNode,
+  ) {
     return (
       <label key={id}>
         <input
@@ -145,6 +177,7 @@ export function SettingsPage() {
                     skin: initial.skin,
                     strength: initial.strength,
                     cardStrength: initial.cardStrength,
+                    cardSkin: initial.cardSkin,
                     accent: initial.accent,
                     mode: initial.mode,
                   })
@@ -169,78 +202,126 @@ export function SettingsPage() {
                         </span>,
                       ),
                     )}
-                    <label>
-                      <input
-                        type="radio"
-                        name="skin"
-                        aria-label="自定义壁纸"
-                        checked={p.skin === 'custom'}
-                        onChange={() => {
-                          if (customWallpaper) change({ skin: 'custom' })
-                          else wallpaperInput.current?.click()
-                        }}
-                      />
-                      <span
-                        className="swatch swatchCustom"
-                        style={
-                          customWallpaper
-                            ? { background: `center / cover no-repeat url("${customWallpaper}")` }
-                            : undefined
-                        }
-                      >
-                        {p.skin === 'custom' && customWallpaper ? (
-                          <Check size={18} />
-                        ) : (
+                    {wallpapers.map((item) => (
+                      <label key={item.id}>
+                        <input
+                          type="radio"
+                          name="skin"
+                          aria-label={'壁纸 ' + item.name}
+                          checked={isCustom && activeId === item.id}
+                          onChange={() => pickWallpaper(item.id)}
+                        />
+                        <span
+                          className="swatch"
+                          style={{ background: `center / cover no-repeat url("${item.dataUrl}")` }}
+                        >
+                          {isCustom && activeId === item.id && <Check size={18} />}
+                        </span>
+                        <span>{item.name}</span>
+                      </label>
+                    ))}
+                    {!full && (
+                      <label>
+                        <input
+                          ref={addInput}
+                          className="hiddenFileInput"
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+                          aria-label="添加自定义壁纸"
+                          onChange={(event) => {
+                            const file = event.target.files?.[0]
+                            event.target.value = ''
+                            if (file) guard(() => uploadWallpaper(file))
+                          }}
+                        />
+                        <span className="swatch swatchCustom">
                           <ImagePlus size={18} className="swatchUploadIcon" />
-                        )}
-                      </span>
-                      <span>自定义</span>
-                    </label>
+                        </span>
+                        <span>添加壁纸</span>
+                      </label>
+                    )}
                   </div>
                   <input
-                    ref={wallpaperInput}
+                    ref={swapInput}
                     className="hiddenFileInput"
                     type="file"
                     accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
-                    aria-label="上传自定义壁纸"
+                    aria-label="更换当前壁纸"
                     onChange={(event) => {
                       const file = event.target.files?.[0]
                       event.target.value = ''
-                      if (!file) return
-                      setWallpaperError('')
-                      void setWallpaper(file).catch((err) => {
-                        setWallpaperError(err instanceof Error ? err.message : '上传壁纸失败')
-                      })
+                      if (file && activeId) guard(() => swapWallpaper(activeId, file))
                     }}
                   />
-                  {(p.skin === 'custom' || customWallpaper || wallpaperError) && (
+                  {(p.skin === 'custom' || wallpapers.length > 0 || wallpaperError) && (
                     <div className="wallpaperBar">
                       <Button
                         size="small"
                         icon={<ImagePlus size={14} />}
-                        onClick={() => wallpaperInput.current?.click()}
+                        disabled={full}
+                        onClick={() => addInput.current?.click()}
                       >
-                        {customWallpaper ? '更换壁纸' : '选择图片'}
+                        添加壁纸
                       </Button>
-                      {customWallpaper && (
-                        <Button
-                          size="small"
-                          icon={<Trash2 size={14} />}
-                          onClick={() => {
-                            setWallpaperError('')
-                            void removeWallpaper()
-                          }}
-                        >
-                          清除壁纸
-                        </Button>
+                      {activeId && (
+                        <>
+                          <Button
+                            size="small"
+                            icon={<RefreshCw size={14} />}
+                            onClick={() => swapInput.current?.click()}
+                          >
+                            更换这张
+                          </Button>
+                          <Button
+                            size="small"
+                            icon={<Trash2 size={14} />}
+                            onClick={() => guard(() => deleteWallpaper(activeId))}
+                          >
+                            删除这张
+                          </Button>
+                        </>
                       )}
                       <span className="wallpaperNote">
                         {wallpaperError ||
-                          '仅保存在本机浏览器，已自动开启磨砂护栏保证文字清晰（PNG/JPG/WebP，5 MB 内）'}
+                          `皮肤库 ${wallpapers.length}/${MAX_WALLPAPERS} 张 · 仅保存在本机浏览器，已自动开启磨砂护栏保证文字清晰（PNG/JPG/WebP，单张 5 MB 内）`}
                       </span>
                     </div>
                   )}
                 </fieldset>
+                {isCustom && (
+                  <fieldset>
+                    <legend>卡片底色</legend>
+                    <div className="choices skins">
+                      <label>
+                        <input
+                          type="radio"
+                          name="cardSkin"
+                          aria-label="跟随壁纸磨砂"
+                          checked={p.cardSkin === 'follow'}
+                          onChange={() => change({ cardSkin: 'follow' })}
+                        />
+                        <span className="swatch swatchFollow" />
+                        <span>跟随壁纸磨砂</span>
+                      </label>
+                      {tokens.skins.map((s) =>
+                        option(
+                          'cardSkin',
+                          s.id,
+                          s.name,
+                          <span
+                            className="swatch"
+                            style={{
+                              background: background(s.id, index),
+                              backgroundColor: 'var(--color-canvas)',
+                            }}
+                          >
+                            {p.cardSkin === s.id && <Check size={18} />}
+                          </span>,
+                        ),
+                      )}
+                    </div>
+                  </fieldset>
+                )}
                 <label className="strength">
                   背景强度 <output>{neutral ? 0 : p.strength}%</output>
                   <input
