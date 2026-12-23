@@ -434,6 +434,18 @@
     background: var(--base-slate-grad);
     border-color: var(--base-slate-ring);
   }
+  .appIcon[data-base='custom'] {
+    color: var(--custom-base);
+    background: color-mix(in srgb, var(--custom-base) 14%, transparent);
+  }
+  .appIcon--lg[data-base='custom'] {
+    background: linear-gradient(
+      150deg,
+      color-mix(in srgb, var(--custom-base) 24%, var(--paper)),
+      color-mix(in srgb, var(--custom-base) 8%, var(--paper))
+    );
+    border-color: color-mix(in srgb, var(--custom-base) 30%, transparent);
+  }
   .appIconImg {
     width: 100%;
     height: 100%;

@@ -86,3 +86,16 @@ export function metricSamples(
   }
   return { times, values }
 }
+
+// 面向无界面脚本、托盘软件或悬浮窗工具的人话使用指引（优先用 AI 填写的 usageHint，老软件按形态兜底）。
+export function usageGuideFor(app: { type: AppType; usageHint?: string | null; url?: string | null }): string {
+  const hint = typeof app.usageHint === 'string' ? app.usageHint.trim() : ''
+  if (hint) return hint
+  if (app.type === 'portable_exe' && !app.url) {
+    return '无网页界面 · 启动后请查看桌面窗口、任务栏或右下角系统托盘'
+  }
+  if (app.type === 'script') {
+    return '无常驻界面 · 点击「运行一次」执行，产出文件保存在 outputs 目录'
+  }
+  return ''
+}

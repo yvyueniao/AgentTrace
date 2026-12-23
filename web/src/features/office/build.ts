@@ -27,10 +27,19 @@ import {
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { SceneThemeTokens } from './kits'
-import { doorSignTexture, floorTexture, seeded, windowTexture, woodTexture } from './textures'
+import {
+  artPosterTexture,
+  doorSignTexture,
+  floorTexture,
+  groundAlphaTexture,
+  seeded,
+  sunPatchTexture,
+  windowTexture,
+  woodTexture,
+} from './textures'
 
-// 房间尺寸（场景单位）：宽 20、深 13、高 6。
-export const ROOM = { W: 20, D: 13, H: 6 }
+// 房间尺寸（场景单位）：宽 20、深 14.2、高 6（黄金比例适度加宽，3×3 舒展入画）。
+export const ROOM = { W: 20, D: 14.2, H: 6 }
 
 // 工位整体放大系数：让小人在画面里足够醒目。
 export const WORKSTATION_SCALE = 1.22
@@ -197,6 +206,7 @@ export function batch() {
       rz?: number,
     ) => add(GEO.sphere, color, x, y, z, rx, ry, rz, r * (sx ?? 1), r * (sy ?? 1), r * (sz ?? 1)),
     build: (cast: boolean) => {
+      if (geos.length === 0) return new Group()
       const merged = mergeGeometries(geos, false)
       geos.forEach((g) => g.dispose())
       if (!merged) throw new Error('3D 场景的几何体没能合并')
@@ -219,37 +229,74 @@ export type Room = {
   group: Group
   lights: RoomLights
   clockHands: Group[]
+  clouds?: Group[]
+  stars?: Mesh[]
+  serverLeds?: Mesh<BufferGeometry, MeshBasicMaterial>[]
 }
 
-// 房间与全部家具：地板、木纹、格窗、书架、沙发、茶几、地毯、落地灯、绿植、矮柜与饮水机、门与门牌、挂钟、吊灯。
-export function buildRoom(tokens: SceneThemeTokens): Room {
+// 房间与全部家具：极简柔光沙盘底座、羽化地面、踢脚线、装饰挂画、后墙嵌墙电梯、服务器机柜、门牌与挂钟。
+export function buildRoom(tokens: SceneThemeTokens, options: { floor?: number } = {}): Room {
+  const floorNum = Math.max(1, options.floor ?? 1)
   const th = tokens.palette
   const ink = tokens.ink
   const { W, D, H } = ROOM
   const g = new Group()
   const shell = batch()
   const props = batch()
+  const serverLeds: Mesh<BufferGeometry, MeshBasicMaterial>[] = []
 
-  const ground = new Mesh(new CircleGeometry(34, 48), new MeshBasicMaterial({ color: th.ground }))
+  // 边缘羽化渐隐地面（保留 CircleGeometry 与 th.ground，自然融入柔光摄影棚背景）
+  const ground = new Mesh(
+    new CircleGeometry(36, 56),
+    new MeshBasicMaterial({
+      color: th.ground,
+      alphaMap: groundAlphaTexture(),
+      transparent: true,
+      depthWrite: false,
+    }),
+  )
   ground.rotation.x = -Math.PI / 2
   ground.position.y = -0.53
   g.add(ground)
 
-  shell.box(W + 0.9, 0.5, D + 0.9, th.base, 0, -0.26, 0)
+  // 微缩建筑沙盘双层圆角底座（2F 以上露出下层建筑轮廓线）
+  shell.rbox(W + 0.9, 0.48, D + 0.9, th.base, 0, -0.25, 0)
+  shell.rbox(W + 1.5, 0.14, D + 1.5, th.trim, 0, -0.46, 0)
+  if (floorNum > 1) {
+    shell.rbox(W + 0.6, 0.24, D + 0.6, th.wall, 0, -0.4, 0)
+  }
+
+  // 白天从左侧两扇大窗斜投落到地板上的柔光羽化光斑
+  if (!th.night) {
+    const sunPatchMat = new MeshBasicMaterial({
+      map: sunPatchTexture(),
+      transparent: true,
+      depthWrite: false,
+    })
+    for (const zc of [-3.9, 0.9]) {
+      const patch = new Mesh(new PlaneGeometry(4.4, 3.4), sunPatchMat)
+      patch.rotation.x = -Math.PI / 2
+      patch.position.set(-5.4, 0.024, zc + 0.5)
+      g.add(patch)
+    }
+  }
   shell.box(0.4, H, D + 0.4, th.wall, -W / 2 - 0.2, H / 2, 0)
   shell.box(W + 0.4, H, 0.4, th.wall, 0, H / 2, -D / 2 - 0.2)
   shell.box(0.56, 0.22, D + 0.56, th.wallCap, -W / 2 - 0.2, H + 0.11, 0)
   shell.box(W + 0.56, 0.22, 0.56, th.wallCap, 0, H + 0.11, -D / 2 - 0.2)
   shell.box(W + 0.4, 0.16, 1.7, th.ceiling, 0, H + 0.3, -D / 2 + 0.65)
+  // 室内极简踢脚线
+  shell.box(0.08, 0.18, D, th.trim, -W / 2 + 0.04, 0.09, 0)
+  shell.box(W, 0.18, 0.08, th.trim, 0, 0.09, -D / 2 + 0.04)
 
   const floor = new Mesh(new PlaneGeometry(W, D), new MeshLambertMaterial({ map: floorTexture(th) }))
   floor.rotation.x = -Math.PI / 2
   floor.position.y = 0.01
   floor.receiveShadow = true
   g.add(floor)
-  const wood = new Mesh(new PlaneGeometry(3.8, 5.9), new MeshLambertMaterial({ map: woodTexture(th) }))
+  const wood = new Mesh(new PlaneGeometry(3.8, 6.4), new MeshLambertMaterial({ map: woodTexture(th) }))
   wood.rotation.x = -Math.PI / 2
-  wood.position.set(-8.1, 0.02, 3.55)
+  wood.position.set(-8.1, 0.02, 3.7)
   wood.receiveShadow = true
   g.add(wood)
 
@@ -279,7 +326,7 @@ export function buildRoom(tokens: SceneThemeTokens): Room {
       B(w, t * 0.6, 0, (k * h) / 6)
     }
   }
-  for (const zc of [-3.6, 1.0]) {
+  for (const zc of [-3.9, 0.9]) {
     pane(3.6, 2.9, -W / 2 + 0.02, 3.3, zc, Math.PI / 2)
     frame(3.6, 2.9, -W / 2, 3.3, zc, true)
     shell.box(0.34, 0.08, 4.2, th.trim, -W / 2 + 0.17, 1.72, zc)
@@ -304,22 +351,39 @@ export function buildRoom(tokens: SceneThemeTokens): Room {
     }
   }
 
-  // 蓝沙发、茶几、红地毯、落地灯。
-  props.rbox(1.0, 0.46, 2.5, th.sofa, -9.2, 0.3, 2.5)
-  props.rbox(0.28, 0.95, 2.5, th.sofa, -9.62, 0.62, 2.5)
-  for (const s of [-1, 1]) props.rbox(1.0, 0.7, 0.24, th.sofa, -9.2, 0.42, 2.5 + s * 1.25)
-  for (const s of [-1, 1]) props.rbox(0.72, 0.16, 1.02, th.sofaLight, -9.12, 0.6, 2.5 + s * 0.55)
-  props.box(2.9, 0.02, 3.0, th.rug, -8.2, 0.03, 2.6)
-  props.cyl(0.6, 0.07, th.wood, -7.7, 0.52, 2.6)
-  props.cyl(0.07, 0.5, th.trim, -7.7, 0.25, 2.6)
-  props.cyl(0.3, 0.04, th.trim, -7.7, 0.03, 2.6)
-  props.box(0.42, 0.06, 0.3, ink.books[0], -7.72, 0.59, 2.5, 0, 0.4, 0)
-  props.cyl(0.08, 0.12, ink.paper, -7.45, 0.62, 2.85)
+  // 1F：蓝沙发+茶几+红地毯+落地灯；2F 及以上：高脚咖啡吧台+吧椅，一眼区分楼层。
+  if (floorNum === 1) {
+    props.rbox(1.0, 0.46, 2.5, th.sofa, -9.2, 0.3, 2.5)
+    props.rbox(0.28, 0.95, 2.5, th.sofa, -9.62, 0.62, 2.5)
+    for (const s of [-1, 1]) props.rbox(1.0, 0.7, 0.24, th.sofa, -9.2, 0.42, 2.5 + s * 1.25)
+    for (const s of [-1, 1]) props.rbox(0.72, 0.16, 1.02, th.sofaLight, -9.12, 0.6, 2.5 + s * 0.55)
+    props.box(2.9, 0.02, 3.0, th.rug, -8.2, 0.03, 2.6)
+    props.cyl(0.6, 0.07, th.wood, -7.7, 0.52, 2.6)
+    props.cyl(0.07, 0.5, th.trim, -7.7, 0.25, 2.6)
+    props.cyl(0.3, 0.04, th.trim, -7.7, 0.03, 2.6)
+    props.box(0.42, 0.06, 0.3, ink.books[0], -7.72, 0.59, 2.5, 0, 0.4, 0)
+    props.cyl(0.08, 0.12, ink.paper, -7.45, 0.62, 2.85)
+  } else {
+    // 2F+ 吧台休息角
+    props.box(2.8, 0.03, 3.2, th.mat, -8.2, 0.03, 2.5)
+    props.box(0.75, 1.05, 2.6, th.shelf, -9.35, 0.525, 2.4)
+    props.box(0.88, 0.08, 2.75, th.wood, -9.3, 1.08, 2.4)
+    props.box(0.42, 0.52, 0.38, th.monitor, -9.35, 1.38, 1.75)
+    props.cyl(0.09, 0.14, ink.paper, -9.2, 1.19, 2.4)
+    for (const bz of [1.9, 2.9]) {
+      props.cyl(0.24, 0.07, th.sofaLight, -8.25, 0.72, bz)
+      props.cyl(0.05, 0.7, th.rod, -8.25, 0.36, bz)
+      props.cyl(0.2, 0.04, th.rod, -8.25, 0.03, bz)
+    }
+  }
   props.cyl(0.035, 2.3, th.rod, -9.4, 1.15, 4.0)
-  props.cone(0.42, 0.6, ink.lampShade, -9.4, 2.45, 4.0)
   props.cyl(0.26, 0.05, th.rod, -9.4, 0.03, 4.0)
+  const lampShadeMesh = new Mesh(GEO.cone, th.night ? new MeshBasicMaterial({ color: th.bulb }) : lam(ink.lampShade))
+  lampShadeMesh.scale.set(0.42, 0.6, 0.42)
+  lampShadeMesh.position.set(-9.4, 2.45, 4.0)
+  g.add(lampShadeMesh)
 
-  // 五盆多叶绿植。
+  // 五盆多叶绿植（避让后墙左侧电梯门）
   const plant = (x: number, z: number, k: number, big: boolean) => {
     props.cyl(0.3, 0.5, th.pot, x, 0.25, z)
     props.cyl(0.33, 0.06, th.pot, x, 0.5, z)
@@ -342,21 +406,64 @@ export function buildRoom(tokens: SceneThemeTokens): Room {
       )
     }
   }
-  plant(-9.3, -5.8, 0.3, true)
-  plant(-6.5, -5.9, 1.1, false)
-  plant(9.3, 5.8, 0.7, true)
-  plant(9.35, -5.8, 1.9, false)
-  plant(-9.35, 6.15, 2.4, false)
+  plant(-9.3, -D / 2 + 0.75, 0.3, true)
+  plant(-5.5, -D / 2 + 0.7, 1.1, false)
+  plant(9.3, D / 2 - 0.7, 0.7, true)
+  plant(9.35, -D / 2 + 0.75, 1.9, false)
+  plant(-9.35, D / 2 - 0.65, 2.4, false)
 
-  // 右侧矮柜与饮水机。
+  // 右侧矮柜、迷你服务器机柜（带呼吸灯）与饮水机。
   props.box(0.8, 0.9, 2.4, th.shelf, 9.45, 0.45, 1.2)
   props.box(0.86, 0.06, 2.5, th.trim, 9.45, 0.93, 1.2)
   props.cyl(0.2, 0.5, ink.glass, 9.45, 1.25, 0.5)
   props.cyl(0.24, 0.08, ink.paper, 9.45, 1.52, 0.5)
   props.cyl(0.16, 0.2, ink.paper, 9.45, 1.08, 1.7)
 
-  // 蓝门、门垫与「AgentTrace 办公室」门牌。
-  const dz = 5.0
+  // 迷你服务器机柜（右墙后侧）
+  props.box(0.75, 2.0, 0.95, th.monitor, 9.48, 1.0, -2.5)
+  props.box(0.78, 0.06, 0.98, th.wallCap, 9.48, 2.03, -2.5)
+  for (let row = 0; row < 4; row++) {
+    const led = new Mesh(
+      GEO.box,
+      new MeshBasicMaterial({
+        color: row % 2 === 0 ? th.status.running : th.accent,
+        transparent: true,
+        opacity: 0.9,
+      }),
+    )
+    led.scale.set(0.03, 0.05, 0.36)
+    led.position.set(9.09, 0.5 + row * 0.38, -2.5)
+    led.userData.phase = row * 1.4
+    g.add(led)
+    serverLeds.push(led)
+  }
+
+  // 后墙左侧嵌墙电梯门（各层 Z 深度严格错开 ≥ 0.05，彻底杜绝 Z-Fighting 闪烁）
+  const ex = -7.5
+  shell.box(2.1, 3.45, 0.16, th.trim, ex, 1.725, -D / 2 + 0.08)
+  props.box(0.86, 3.2, 0.06, th.desk, ex - 0.46, 1.6, -D / 2 + 0.19)
+  props.box(0.86, 3.2, 0.06, th.desk, ex + 0.46, 1.6, -D / 2 + 0.19)
+  props.box(0.03, 3.2, 0.02, th.monitor, ex, 1.6, -D / 2 + 0.23)
+  props.box(0.6, 0.28, 0.08, th.monitor, ex, 3.68, -D / 2 + 0.14)
+  const elevLed = new Mesh(
+    GEO.box,
+    new MeshBasicMaterial({ color: th.status.running, transparent: true, opacity: 0.92 }),
+  )
+  elevLed.scale.set(0.28, 0.12, 0.02)
+  elevLed.position.set(ex, 3.68, -D / 2 + 0.19)
+  g.add(elevLed)
+
+  // 室内极简几何装饰挂画（提升墙面精致度）
+  const poster0 = new Mesh(new PlaneGeometry(1.15, 1.45), new MeshBasicMaterial({ map: artPosterTexture(0, th, ink) }))
+  poster0.position.set(5.75, 2.35, -D / 2 + 0.06)
+  g.add(poster0)
+  const poster1 = new Mesh(new PlaneGeometry(1.05, 1.35), new MeshBasicMaterial({ map: artPosterTexture(1, th, ink) }))
+  poster1.position.set(-W / 2 + 0.06, 3.3, -1.3)
+  poster1.rotation.y = Math.PI / 2
+  g.add(poster1)
+
+  // 蓝门、门垫与「AgentTrace 办公室 · XF」门牌。
+  const dz = 5.2
   shell.box(0.2, 3.5, 0.2, th.trim, -W / 2 + 0.1, 1.75, dz - 0.95)
   shell.box(0.2, 3.5, 0.2, th.trim, -W / 2 + 0.1, 1.75, dz + 0.95)
   shell.box(0.2, 0.2, 2.1, th.trim, -W / 2 + 0.1, 3.6, dz)
@@ -364,7 +471,10 @@ export function buildRoom(tokens: SceneThemeTokens): Room {
   props.box(0.05, 0.5, 0.5, ink.glass, -W / 2 + 0.09, 2.5, dz)
   props.cyl(0.06, 0.06, ink.knob, -W / 2 + 0.12, 1.6, dz + 0.62, 0, 0, Math.PI / 2)
   props.box(1.5, 0.03, 1.9, th.mat, -8.9, 0.035, dz)
-  const doorSign = new Mesh(new PlaneGeometry(2.3, 0.58), new MeshBasicMaterial({ map: doorSignTexture(ink) }))
+  const doorSign = new Mesh(
+    new PlaneGeometry(2.3, 0.58),
+    new MeshBasicMaterial({ map: doorSignTexture(ink, floorNum) }),
+  )
   doorSign.position.set(-W / 2 + 0.13, 4.25, dz)
   doorSign.rotation.y = Math.PI / 2
   g.add(doorSign)
@@ -433,6 +543,11 @@ export function buildRoom(tokens: SceneThemeTokens): Room {
     light.position.set(x, 4.5, z)
     lights.lamps.push(light)
   }
+  if (th.night) {
+    const floorLampLight = new PointLight(th.lampColor, 26, 10, 1.6)
+    floorLampLight.position.set(-8.9, 2.3, 3.8)
+    lights.lamps.push(floorLampLight)
+  }
 
-  return { group: g, lights, clockHands }
+  return { group: g, lights, clockHands, serverLeds }
 }

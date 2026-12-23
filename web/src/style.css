@@ -38,10 +38,23 @@
   body:before {
     position: fixed;
   }
-  &:root[data-wallpaper='true'] body:before,
-  &:root[data-wallpaper='true'] .liveCanvas:before {
-    filter: blur(var(--space-2)) saturate(1.06);
+  &:root[data-wallpaper='true']:not([data-reduce-transparency='true']) body:before,
+  &:root[data-wallpaper='true']:not([data-reduce-transparency='true']) .liveCanvas:before {
+    filter: blur(var(--wallpaper-blur)) saturate(1.06);
     transform: scale(1.03);
+  }
+  /* 遮罩：盖在壁纸之上、内容之下的一层画布色薄膜，浓度由外观设置的「遮罩强度」决定。 */
+  &:root[data-wallpaper='true']:not([data-reduce-transparency='true']) body:after,
+  &:root[data-wallpaper='true']:not([data-reduce-transparency='true']) .liveCanvas:after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--wallpaper-scrim);
+    z-index: -1;
+    pointer-events: none;
+  }
+  &:root[data-wallpaper='true']:not([data-reduce-transparency='true']) body:after {
+    position: fixed;
   }
   /* 壁纸下卡片默认直接透出壁纸（背景啥样卡片啥样），只留一层很淡的白雾保文字清晰，浓度由「卡片背景强度」决定。 */
   &:root[data-wallpaper='true'] {
@@ -53,7 +66,7 @@
   &:root:where([data-wallpaper='true']):not([data-card-skin='follow']) {
     --card-bg: color-mix(in srgb, var(--card-tone) var(--card-weight), var(--color-surface));
   }
-  &:root[data-wallpaper='true'] :is(
+  &:root[data-wallpaper='true']:not([data-reduce-transparency='true']) :is(
     .ant-card,
     aside,
     header,
@@ -69,16 +82,23 @@
     .logsPagerCard,
     .businessCard,
     .dirCard,
+    .approvalBanner,
     .card,
-    .miniCard
+    .miniCard,
+    .miniSidebar,
+    .miniHeader
   ) {
-    backdrop-filter: blur(14px);
+    backdrop-filter: blur(var(--card-frost));
   }
   &:root {
     --sidebar-bg: color-mix(in srgb, var(--skin-tone) var(--sidebar-weight), var(--color-surface));
     --header-bg: color-mix(in srgb, var(--skin-tone) var(--header-weight), var(--color-surface));
     --card-bg: color-mix(in srgb, var(--skin-tone) var(--card-weight), var(--color-surface));
     --card-tone: var(--skin-tone);
+    /* 自定义皮肤三档手感的兜底值，实际取值由外观设置写到根节点上。 */
+    --wallpaper-scrim: transparent;
+    --wallpaper-blur: 0px;
+    --card-frost: 14px;
     --float-bg: color-mix(in srgb, var(--color-surface-elevated) 82%, var(--card-bg));
     --muted: var(--color-text-secondary);
     --soft: var(--color-surface-subtle);
@@ -111,12 +131,15 @@
       .logsTableCard,
       .logsPagerCard,
       .businessCard,
-      .dirCard
+      .dirCard,
+      .approvalBanner
     ) {
       backdrop-filter: none;
     }
     body:before,
-    .liveCanvas:before {
+    body:after,
+    .liveCanvas:before,
+    .liveCanvas:after {
       display: none;
     }
   }
@@ -1008,9 +1031,10 @@
     flex-wrap: wrap;
     margin-bottom: var(--unit);
     padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--status-warning);
+    border: 1px solid var(--card-ring);
     border-radius: var(--radius-md);
-    background: color-mix(in srgb, var(--status-warning-bg) 50%, var(--color-surface));
+    background: var(--card-bg);
+    box-shadow: var(--shadow-card);
   }
   .approvalBanner > svg {
     color: var(--status-warning);
@@ -1025,7 +1049,24 @@
   .bannerText strong {
     overflow-wrap: anywhere;
   }
-  .approvalBanner .link {
+  .approvalBanner .bannerAction {
     margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--control-inline);
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--accent-line);
+    background: var(--accent);
+    color: var(--color-onAccent);
+    font: var(--font-text-meta);
+    font-weight: var(--title-card-weight);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: opacity var(--motion-fast) var(--ease-out);
+  }
+  .approvalBanner .bannerAction:hover {
+    opacity: 0.9;
   }
 }

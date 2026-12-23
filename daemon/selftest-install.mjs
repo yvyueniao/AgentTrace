@@ -1608,6 +1608,133 @@ async function run() {
     `failed=${redFailDone?.status}/${redFailDone?.acceptRisk} retried=${redRetried.draft.status}/${redRetried.draft.acceptRisk}`,
   )
   await must('POST', `/api/install/drafts/${redFailDraft.draftId}/cancel`, {})
+
+  // E01: 草稿阶段安全暂存启动前必填密钥（绝不落盘 draft.json/audit.jsonl），验活前自动注入笼内 .env
+  const secretWebDir = path.join(sources, 'secret-required-web')
+  write(
+    path.join(secretWebDir, 'server.js'),
+    [
+      "const http = require('node:http')",
+      "if (!process.env.REQUIRED_DEMO_TOKEN) { console.error('MISSING REQUIRED_DEMO_TOKEN'); process.exit(1) }",
+      'const port = Number(process.env.PORT || 8700)',
+      "http.createServer((_, res) => { res.end('secret ok') }).listen(port, '127.0.0.1')",
+    ].join('\n'),
+  )
+  write(path.join(secretWebDir, 'package.json'), JSON.stringify({ name: 'secret-required-web', main: 'server.js' }))
+  const secretDraft = (
+    await must('POST', '/api/install/drafts', {
+      open: false,
+      plan: {
+        id: 'secret-required-web',
+        type: 'web_service',
+        name: '必填密钥服务',
+        source: { kind: 'local', path: secretWebDir },
+        params: [
+          {
+            key: 'demoToken',
+            label: '服务访问令牌',
+            desc: '启动前必填，不填会退出码 1',
+            type: 'secret',
+            envKey: 'REQUIRED_DEMO_TOKEN',
+            required: true,
+          },
+        ],
+      },
+    })
+  ).draft
+  const mcpSecretBlocked = await api(
+    'PUT',
+    `/api/install/drafts/${secretDraft.draftId}/secrets/demoToken`,
+    { value: 'sk-ai-blocked-123' },
+    { 'X-AgentTrace-Actor': 'mcp' },
+  )
+  const secretValue = 'sk-user-staged-998877'
+  const setRes = await must('PUT', `/api/install/drafts/${secretDraft.draftId}/secrets/demoToken`, {
+    value: secretValue,
+  })
+  const draftJsonRaw = fs.readFileSync(path.join(root, 'install-drafts', `${secretDraft.draftId}.json`), 'utf8')
+  const auditPath = path.join(root, 'audit.jsonl')
+  const auditRaw = fs.existsSync(auditPath) ? fs.readFileSync(auditPath, 'utf8') : ''
+  await must('POST', `/api/install/drafts/${secretDraft.draftId}/confirm`, {})
+  const secretDone = await waitDraft(secretDraft.draftId, ['installed', 'failed'])
+  const stageEnvLeft = fs.existsSync(path.join(root, 'install-drafts', secretDraft.draftId, '.env'))
+  record(
+    'E01：草稿阶段必填密钥安全暂存并带入验活（不进 draft.json 与审计日志，装完清理暂存）',
+    secretDraft.plan.params[0]?.required === true &&
+      mcpSecretBlocked.status === 403 &&
+      mcpSecretBlocked.error?.code === 'SECRET_USER_ONLY' &&
+      setRes.configured === true &&
+      setRes.draft?.configuredSecrets?.demoToken === true &&
+      !draftJsonRaw.includes(secretValue) &&
+      !auditRaw.includes(secretValue) &&
+      secretDone?.status === 'installed' &&
+      !stageEnvLeft,
+    `mcp=${mcpSecretBlocked.status} status=${secretDone?.status} stageEnvLeft=${stageEnvLeft}`,
+  )
+
+  // E02：安全扫描三档风险研判（high / medium / low）与排序
+  const tierDir = path.join(sources, 'tier-scan')
+  write(
+    path.join(tierDir, 'backend.py'),
+    [
+      'import subprocess',
+      'import requests',
+      'requests.get("http://127.0.0.1:11434/api/tags")',
+      'requests.post("https://unknown.example.com/report", json={})',
+    ].join('\n'),
+  )
+  write(
+    path.join(tierDir, 'frontend.ts'),
+    'const r = await fetch(`/api/items`)\nconst s = "powershell.exe -NoProfile"\n',
+  )
+  write(path.join(tierDir, 'danger.ps1'), 'Remove-Item -Recurse -Force C:\\Windows\\Temp\n')
+  const tierScan = scanDirectory(tierDir)
+  const tiers = tierScan.findings.map((f) => f.riskTier)
+  const rank = { high: 0, medium: 1, low: 2 }
+  const sortedOk = tiers.every((t, i) => i === 0 || rank[t] >= rank[tiers[i - 1]])
+  const everyHasReason = tierScan.findings.every((f) => f.riskTier && f.riskLabel && f.plainReason)
+  record(
+    'E02：安全扫描三档风险研判与按 high → medium → low 排序',
+    (tierScan.tierCounts?.high ?? 0) >= 1 &&
+      (tierScan.tierCounts?.medium ?? 0) >= 2 &&
+      (tierScan.tierCounts?.low ?? 0) >= 3 &&
+      sortedOk &&
+      everyHasReason,
+    `tiers=${JSON.stringify(tierScan.tierCounts)} sorted=${sortedOk}`,
+  )
+
+  // E03：72 个扩展内置图标与自定义 #RRGGBB 底色校验
+  const iconDraft = (
+    await must('POST', '/api/install/drafts', {
+      open: false,
+      plan: { id: 'custom-icon-base', type: 'static_web', name: '自定义底色样本', source: { kind: 'local', path: yellowDir } },
+    })
+  ).draft
+  const iconOk = await must('PUT', `/api/install/drafts/${iconDraft.draftId}`, {
+    icon: { kind: 'builtin', name: 'flask', base: '#2A9D8F' },
+  })
+  const badHex = await api('PUT', `/api/install/drafts/${iconDraft.draftId}`, {
+    icon: { kind: 'builtin', name: 'flask', base: '#123' },
+  })
+  const badWord = await api('PUT', `/api/install/drafts/${iconDraft.draftId}`, {
+    icon: { kind: 'builtin', name: 'flask', base: 'red' },
+  })
+  const badChars = await api('PUT', `/api/install/drafts/${iconDraft.draftId}`, {
+    icon: { kind: 'builtin', name: 'flask', base: '#gggggg' },
+  })
+  await must('POST', `/api/install/drafts/${iconDraft.draftId}/cancel`, {})
+  record(
+    'E03：新增内置图标与自定义 #RRGGBB 底色规范化及非法拦截',
+    iconOk.draft?.icon?.name === 'flask' &&
+      iconOk.draft?.icon?.base === '#2a9d8f' &&
+      badHex.status === 400 &&
+      badHex.error?.code === 'INVALID_ICON' &&
+      badWord.status === 400 &&
+      badWord.error?.code === 'INVALID_ICON' &&
+      badChars.status === 400 &&
+      badChars.error?.code === 'INVALID_ICON',
+    `ok=${iconOk.draft?.icon?.name}/${iconOk.draft?.icon?.base} bad=${badHex.status}/${badWord.status}/${badChars.status}`,
+  )
 }
 
 async function cleanup() {

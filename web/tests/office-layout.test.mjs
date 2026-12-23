@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { columnsFor, layoutSeats, officeApps, rowsFor } from '../src/features/office/layout.ts'
+import {
+  FLOOR_CAPACITY,
+  columnsFor,
+  layoutFloorSeats,
+  layoutSeats,
+  officeApps,
+  officeFloors,
+  rowsFor,
+} from '../src/features/office/layout.ts'
 
 describe('office layout', () => {
   it('picks columns by count: 1–2 by count, up to 6 three, rest four', () => {
@@ -30,5 +38,28 @@ describe('office layout', () => {
     expect(shown[0].id).toBe('app-0')
     expect(hidden).toBe(3)
     expect(officeApps(apps.slice(0, 8)).hidden).toBe(0)
+  })
+
+  it('splits apps into 9-seat floors (3x3) with wide spacing', () => {
+    expect(FLOOR_CAPACITY).toBe(9)
+    const four = Array.from({ length: 4 }, (_, index) => ({ id: 'app-' + index }))
+    const res4 = officeFloors(four)
+    expect(res4.occupiedFloors).toBe(1)
+    expect(res4.totalFloors).toBe(2)
+    expect(res4.floors[0]).toHaveLength(4)
+    expect(res4.floors[1]).toHaveLength(0)
+
+    const nineteen = Array.from({ length: 19 }, (_, index) => ({ id: 'app-' + index }))
+    const res19 = officeFloors(nineteen)
+    expect(res19.occupiedFloors).toBe(3)
+    expect(res19.totalFloors).toBe(3)
+    expect(res19.floors[0]).toHaveLength(9)
+    expect(res19.floors[1]).toHaveLength(9)
+    expect(res19.floors[2]).toHaveLength(1)
+
+    const seats6 = layoutFloorSeats(6)
+    expect(seats6[1].x - seats6[0].x).toBeCloseTo(4.6, 6)
+    expect(seats6[3].z - seats6[0].z).toBeCloseTo(3.6, 6)
+    expect(seats6[1].x).toBeCloseTo(1.0, 6)
   })
 })

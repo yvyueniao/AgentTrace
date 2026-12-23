@@ -128,9 +128,30 @@ export function screenTexture(kind: ScreenKind, ink: SceneInk) {
     x.fillStyle = ink.screen[kind]
     x.fillRect(0, 0, w, h)
     if (kind === 'off') return
+    // 顶部模拟标题栏
+    x.fillStyle = 'rgba(255,255,255,0.22)'
+    x.fillRect(0, 0, w, 14)
+    if (kind === 'bad') {
+      x.strokeStyle = 'rgba(255,255,255,0.92)'
+      x.lineWidth = 6
+      x.lineCap = 'round'
+      x.beginPath()
+      x.moveTo(w / 2 - 14, h / 2 - 8)
+      x.lineTo(w / 2 + 14, h / 2 + 20)
+      x.moveTo(w / 2 + 14, h / 2 - 8)
+      x.lineTo(w / 2 - 14, h / 2 + 20)
+      x.stroke()
+      return
+    }
+    if (kind === 'warn') {
+      x.fillStyle = 'rgba(255,255,255,0.85)'
+      const bars = [44, 72, 58, 80, 66]
+      bars.forEach((bh, i) => x.fillRect(16 + i * 26, h - 10 - bh * 0.65, 16, bh * 0.65))
+      return
+    }
     x.fillStyle = 'rgba(255,255,255,0.82)'
     const r = seeded(kind.length * 13 + 5)
-    for (let i = 0; i < 6; i++) x.fillRect(14, 12 + i * 12, 30 + r() * 90, 6)
+    for (let i = 0; i < 5; i++) x.fillRect(14, 22 + i * 13, 30 + r() * 90, 6)
   })
 }
 
@@ -182,14 +203,87 @@ export function signTexture(lines: [string, string, string], ink: SceneInk) {
   })
 }
 
-export function doorSignTexture(ink: SceneInk) {
+export function doorSignTexture(ink: SceneInk, floor = 1) {
   return canvasTexture(512, 128, (x, w, h) => {
     x.fillStyle = ink.doorSignBoard
     x.fillRect(0, 0, w, h)
     x.fillStyle = ink.doorSignText
-    x.font = '700 58px ' + sceneFont
+    x.font = '700 42px ' + sceneFont
     x.textAlign = 'center'
     x.textBaseline = 'middle'
-    x.fillText('AgentTrace 办公室', w / 2, h / 2 + 4)
+    x.fillText(`AgentTrace 办公室 · ${floor}F`, w / 2, h / 2 + 4)
+  })
+}
+
+// 柔光摄影棚径向渐变背景贴图（消除单调纯色与硬地平线）
+export function studioBackdropTexture(th: ScenePalette) {
+  return canvasTexture(512, 512, (x, w, h) => {
+    const grad = x.createRadialGradient(w * 0.5, h * 0.42, w * 0.08, w * 0.5, h * 0.5, w * 0.72)
+    if (th.night) {
+      grad.addColorStop(0, '#1a2a4a')
+      grad.addColorStop(0.55, th.bg)
+      grad.addColorStop(1, '#070c16')
+    } else {
+      grad.addColorStop(0, '#f3f8fe')
+      grad.addColorStop(0.55, th.bg)
+      grad.addColorStop(1, '#c6daf0')
+    }
+    x.fillStyle = grad
+    x.fillRect(0, 0, w, h)
+  })
+}
+
+// 地面圆盘边缘羽化 Alpha 贴图：白心渐隐至黑边，使底座自然融入柔光背景
+export function groundAlphaTexture() {
+  return canvasTexture(256, 256, (x, w, h) => {
+    const grad = x.createRadialGradient(w / 2, h / 2, w * 0.18, w / 2, h / 2, w * 0.49)
+    grad.addColorStop(0, '#ffffff')
+    grad.addColorStop(0.55, '#b8b8b8')
+    grad.addColorStop(1, '#000000')
+    x.fillStyle = grad
+    x.fillRect(0, 0, w, h)
+  })
+}
+
+// 窗边地板柔和阳光光斑贴图
+export function sunPatchTexture() {
+  return canvasTexture(256, 256, (x, w, h) => {
+    const grad = x.createRadialGradient(w * 0.5, h * 0.5, w * 0.06, w * 0.5, h * 0.5, w * 0.48)
+    grad.addColorStop(0, 'rgba(255, 251, 235, 0.34)')
+    grad.addColorStop(0.6, 'rgba(255, 251, 235, 0.12)')
+    grad.addColorStop(1, 'rgba(255, 251, 235, 0)')
+    x.fillStyle = grad
+    x.fillRect(0, 0, w, h)
+  })
+}
+
+// 极简现代几何装饰挂画
+export function artPosterTexture(variant: 0 | 1, th: ScenePalette, ink: SceneInk) {
+  return canvasTexture(256, 320, (x, w, h) => {
+    x.fillStyle = th.night ? '#1e293b' : '#f8fafc'
+    x.fillRect(0, 0, w, h)
+    x.strokeStyle = th.trim
+    x.lineWidth = 14
+    x.strokeRect(7, 7, w - 14, h - 14)
+    if (variant === 0) {
+      x.fillStyle = th.kind.web_service
+      x.beginPath()
+      x.arc(w * 0.45, h * 0.42, 54, 0, Math.PI * 2)
+      x.fill()
+      x.fillStyle = ink.books[2]
+      x.fillRect(w * 0.38, h * 0.54, 88, 72)
+    } else {
+      x.fillStyle = th.kind.static_web
+      x.beginPath()
+      x.moveTo(w * 0.2, h * 0.72)
+      x.lineTo(w * 0.5, h * 0.24)
+      x.lineTo(w * 0.8, h * 0.72)
+      x.closePath()
+      x.fill()
+      x.fillStyle = th.kind.portable_exe
+      x.beginPath()
+      x.arc(w * 0.66, h * 0.34, 24, 0, Math.PI * 2)
+      x.fill()
+    }
   })
 }

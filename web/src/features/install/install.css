@@ -64,7 +64,9 @@
     color: var(--ink-3);
     font: var(--font-text-meta);
     cursor: pointer;
-    transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
+    transition:
+      background var(--motion-fast) var(--ease-out),
+      border-color var(--motion-fast) var(--ease-out);
   }
   .installStepBtn:disabled {
     opacity: 0.55;
@@ -193,8 +195,228 @@
     background: var(--tone-success-soft);
     color: var(--status-success);
   }
-  .installProtocolModal {
-    width: min(100%, calc(var(--space-16) * 11));
+  .installProtoStack {
+    display: grid;
+    gap: var(--space-4);
+  }
+  .installProtoLead {
+    margin: 0;
+    padding: var(--space-3);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--ink-1);
+    font: var(--font-text-meta);
+    line-height: var(--leading-reading);
+  }
+  .installProtoBlock {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .installProtoBlock > strong {
+    font: var(--font-text-control);
+    color: var(--ink-1);
+  }
+  .installProtoGroupHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .installProtoGroupHead strong {
+    font: var(--font-text-control);
+    color: var(--ink-1);
+  }
+  .installProtoPills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .installProtoPill {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--line-subtle);
+    background: var(--paper-sunken);
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+  }
+  .installProtoPill[data-tone='warn'] {
+    border-color: var(--danger-line);
+    background: var(--danger-soft);
+    color: var(--danger-ink);
+  }
+  .installProtoGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: var(--space-2);
+  }
+  .installProtoCard {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-3);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--line-subtle);
+    background: color-mix(in srgb, var(--paper) 68%, var(--card-bg));
+    font: var(--font-text-meta);
+    color: var(--ink-2);
+  }
+  .installProtoCard strong {
+    color: var(--ink-1);
+  }
+  .installProtoToolList {
+    display: grid;
+    gap: var(--space-1);
+  }
+  .installProtoToolRow {
+    display: grid;
+    grid-template-columns: minmax(170px, auto) 1fr;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--line-subtle);
+    background: color-mix(in srgb, var(--paper) 68%, var(--card-bg));
+    font: var(--font-text-meta);
+    color: var(--ink-2);
+  }
+  .installProtoToolRow code {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: var(--text-meta-size);
+    color: var(--link);
+    font-weight: var(--title-card-weight);
+  }
+  .installProtoPayloadFold {
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-control);
+    padding: var(--space-2) var(--space-3);
+    background: var(--paper-sunken);
+  }
+  .installProtoPayloadFold summary {
+    cursor: pointer;
+    font: var(--font-text-meta);
+    font-weight: var(--title-card-weight);
+    color: var(--ink-2);
+  }
+  .installProtoPayloadFold .installProtocolPre {
+    margin-top: var(--space-2);
+  }
+  .installMdDoc {
+    display: grid;
+    gap: var(--space-3);
+    font: var(--font-text-meta);
+    line-height: var(--leading-reading);
+    color: var(--ink-2);
+  }
+  .installMdMeta {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-3);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--accent-line);
+    background: var(--accent-soft);
+  }
+  .installMdMeta p {
+    margin: 0;
+    color: var(--ink-1);
+  }
+  .installMdMetaTag {
+    justify-self: start;
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--paper);
+    border: 1px solid var(--line-subtle);
+    color: var(--link);
+    font-family: ui-monospace, Consolas, monospace;
+    font-weight: var(--title-card-weight);
+  }
+  .installMdH1,
+  .installMdH2,
+  .installMdH3 {
+    margin: 0;
+    color: var(--ink-1);
+    font-weight: var(--title-card-weight);
+  }
+  .installMdH1 {
+    font: var(--font-title-card);
+  }
+  .installMdH2 {
+    margin-top: var(--space-1);
+    font: var(--font-text-control);
+  }
+  .installMdH3 {
+    color: var(--link);
+    font: var(--font-text-meta);
+    font-weight: var(--title-card-weight);
+  }
+  .installMdP {
+    margin: 0;
+  }
+  .installMdList {
+    margin: 0;
+    padding-left: var(--space-4);
+    display: grid;
+    gap: var(--space-1);
+  }
+  .installMdCheckList {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: var(--space-1);
+  }
+  .installMdCheckList li {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+  .installMdCheckList svg {
+    flex-shrink: 0;
+    margin-top: calc(var(--space-1) / 2);
+    color: var(--status-success);
+  }
+  .installMdCode {
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-icon);
+    background: var(--paper-sunken);
+    border: 1px solid var(--line-subtle);
+    color: var(--ink-1);
+    font-family: ui-monospace, Consolas, monospace;
+  }
+  .installMdRef {
+    color: var(--link);
+    font-weight: var(--title-card-weight);
+  }
+  .installMdHr {
+    border: 0;
+    border-top: 1px solid var(--line-subtle);
+    margin: var(--space-1) 0;
+  }
+  .installMdTableWrap {
+    overflow-x: auto;
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-control);
+  }
+  .installMdTable {
+    width: 100%;
+    border-collapse: collapse;
+    font: var(--font-text-meta);
+  }
+  .installMdTable th,
+  .installMdTable td {
+    padding: var(--space-2) var(--space-3);
+    text-align: left;
+    border-bottom: 1px solid var(--line-subtle);
+  }
+  .installMdTable th {
+    background: var(--paper-sunken);
+    color: var(--ink-1);
+    font-weight: var(--title-card-weight);
+  }
+  .installMdTable tr:last-child td {
+    border-bottom: 0;
   }
   .installProtocolPre {
     margin: 0;
@@ -284,7 +506,9 @@
     border: 1px solid var(--line-subtle);
     border-radius: var(--radius-control);
     background: color-mix(in srgb, var(--paper) 68%, var(--card-bg));
-    transition: border-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
+    transition:
+      border-color var(--motion-fast) var(--ease-out),
+      box-shadow var(--motion-fast) var(--ease-out);
   }
   .installCheckCard[data-tone='warning'] {
     border-color: color-mix(in srgb, var(--status-warning) 35%, transparent);
@@ -386,6 +610,18 @@
     background: var(--float-bg);
     box-shadow: var(--shadow-popover);
   }
+  .installModalCard.installProtocolModal {
+    width: min(100%, calc(var(--space-16) * 12));
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
+  .installModalCard.installProtocolModal .installPopoverTabs {
+    justify-self: start;
+    flex-shrink: 0;
+    margin: 0;
+  }
+  .installModalCard.installProtocolModal .installModalBody {
+    padding-right: var(--space-1);
+  }
   .installModalHead {
     display: flex;
     align-items: flex-start;
@@ -436,6 +672,93 @@
   }
   .installFindingList strong {
     color: var(--ink-1);
+  }
+  .installTierSummary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    margin-bottom: var(--space-3);
+  }
+  .installTierChip {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-pill);
+    font: var(--font-text-meta);
+    background: var(--paper-sunken);
+    color: var(--ink-2);
+    border: 1px solid var(--line-subtle);
+  }
+  .installTierChip[data-tier='high'] {
+    background: var(--tone-danger-soft);
+    color: var(--status-error);
+    border-color: color-mix(in srgb, var(--status-error) 30%, transparent);
+  }
+  .installTierChip[data-tier='medium'] {
+    background: var(--tone-warning-soft);
+    color: var(--status-warning);
+    border-color: color-mix(in srgb, var(--status-warning) 30%, transparent);
+  }
+  .installTierChip[data-tier='low'] {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+  .installFindingHead {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .installRiskTag {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 var(--space-2);
+    min-height: var(--space-6);
+    border-radius: var(--radius-pill);
+    font: var(--font-badge);
+    background: var(--paper-sunken);
+    color: var(--ink-2);
+  }
+  .installRiskTag[data-tier='high'] {
+    background: var(--tone-danger-soft);
+    color: var(--status-error);
+  }
+  .installRiskTag[data-tier='medium'] {
+    background: var(--tone-warning-soft);
+    color: var(--status-warning);
+  }
+  .installRiskTag[data-tier='low'] {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .installFindingReason {
+    margin: 0;
+    color: var(--ink-1);
+    font: var(--font-text-body);
+  }
+  .installFindingCode {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-2);
+    border-radius: var(--radius-control);
+    background: var(--paper-sunken);
+  }
+  .installLowGroup {
+    margin-top: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--line-subtle);
+    background: color-mix(in srgb, var(--paper-sunken) 55%, var(--card-bg));
+  }
+  .installLowGroup summary {
+    cursor: pointer;
+    color: var(--link);
+    font: var(--font-text-control);
+  }
+  .installLowGroup .installFindingList {
+    margin-top: var(--space-2);
   }
   .installEditGuide {
     display: flex;
@@ -497,6 +820,11 @@
   .installIconHint {
     color: var(--accent);
     font: var(--font-text-meta);
+  }
+  .installIconHint[data-busy='true'] {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
   }
   .installIconPopover {
     position: absolute;
@@ -586,12 +914,87 @@
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
+  .installColorPick {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: var(--tile-small);
+    height: var(--tile-small);
+    border-radius: var(--radius-pill);
+    border: 2px solid var(--paper);
+    box-shadow: var(--shadow-control);
+    background: conic-gradient(
+      from 200deg,
+      var(--type-web),
+      var(--type-static),
+      var(--type-script),
+      var(--base-rose),
+      var(--type-portable),
+      var(--type-web)
+    );
+    cursor: pointer;
+  }
+  .installColorPick[data-selected='true'] {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .installColorPick:has(.installColorInput:focus-visible) {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+  .installColorInput {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: none;
+    border-radius: inherit;
+    background: transparent;
+    opacity: 0;
+    cursor: pointer;
+  }
   .installIconGrid {
     display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: var(--space-1);
-    max-height: calc(var(--space-16) * 3.6);
-    overflow-y: auto;
+  }
+  .installIconPager {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+  }
+  .installIconPagerBtn {
+    display: inline-grid;
+    place-items: center;
+    min-width: var(--tile-small);
+    height: var(--tile-small);
+    padding: 0 var(--space-1);
+    border: 1px solid transparent;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+    cursor: pointer;
+    transition:
+      background var(--motion-fast) var(--ease-out),
+      border-color var(--motion-fast) var(--ease-out),
+      color var(--motion-fast) var(--ease-out);
+  }
+  .installIconPagerBtn:hover:not(:disabled) {
+    background: var(--paper-sunken);
+    color: var(--ink-1);
+  }
+  .installIconPagerBtn[data-active='true'] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--ink-1);
+    font-weight: var(--text-control-weight);
+  }
+  .installIconPagerBtn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
   }
   .installIconOption {
     display: grid;
@@ -639,7 +1042,9 @@
     border-radius: var(--radius-control);
     background: var(--paper);
     color: var(--ink-1);
-    transition: border-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
+    transition:
+      border-color var(--motion-fast) var(--ease-out),
+      box-shadow var(--motion-fast) var(--ease-out);
   }
   .installEditableTitle {
     font: var(--font-title-card);
@@ -806,6 +1211,28 @@
     gap: var(--space-2);
     flex-wrap: wrap;
     color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .installSecret {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .installSecretEditor {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .installParamRequired {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--tone-warning-soft);
+    color: var(--status-warning);
+    font: var(--font-badge);
+  }
+  .installParamRequiredHint {
+    color: var(--status-warning);
     font: var(--font-text-meta);
   }
   .installParamMeta {
@@ -1028,6 +1455,62 @@
     gap: var(--space-2);
     flex-wrap: wrap;
   }
+  .installInstallingCard {
+    position: relative;
+    overflow: hidden;
+    padding-bottom: var(--space-6);
+  }
+  .installInstallingTitle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .installSpin {
+    color: var(--accent);
+    animation: install-spin 1s linear infinite;
+  }
+  .installElapsed {
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font: var(--font-text-meta);
+  }
+  .installProgressBar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: var(--space-1);
+    background: color-mix(in srgb, var(--accent) 15%, transparent);
+    overflow: hidden;
+  }
+  .installProgressBar i {
+    display: block;
+    width: 12%;
+    height: 100%;
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    transition: width var(--motion-slow) var(--ease-out);
+  }
+  .installBgHint {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--line-subtle);
+    background: var(--paper-sunken);
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .installSpin,
+    .installProgressBar i {
+      animation: none;
+    }
+  }
   .installFile {
     display: none;
   }
@@ -1063,9 +1546,6 @@
     }
     .installNameplate {
       flex-direction: column;
-    }
-    .installIconGrid {
-      grid-template-columns: repeat(5, minmax(0, 1fr));
     }
     .installParamRow {
       grid-template-columns: minmax(0, 1fr);

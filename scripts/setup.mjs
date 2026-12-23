@@ -6,12 +6,14 @@ import readline from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { openWhenReady } from '../daemon/core/launch.mjs'
+import { inspectMcpTargets, installMcpToTargets } from '../daemon/core/mcpInstall.mjs'
 import { loadConfig } from '../daemon/core/paths.mjs'
 import { inspectSkillTargets, installSkillToTargets } from '../daemon/core/skillInstall.mjs'
 
 const execFileAsync = promisify(execFile)
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const CLI_PATH = path.join(ROOT_DIR, 'daemon', 'cli.mjs')
+const MCP_SERVER_PATH = path.join(ROOT_DIR, 'mcp', 'server.mjs')
 const WEB_DIST_INDEX = path.join(ROOT_DIR, 'web', 'dist', 'index.html')
 
 function parseArgs(argv) {
@@ -79,6 +81,56 @@ async function askConfirm(promptText, defaultYes = true) {
     const answer = (await rl.question(promptText)).trim().toLowerCase()
     if (!answer) return defaultYes
     return answer === 'y' || answer === 'yes'
+  } finally {
+    rl.close()
+  }
+}
+
+async function askSelectTargets(title, targets, { autoYes = false, fallbackWhenNoneDetected = null } = {}) {
+  const detectedIds = targets.filter((item) => item.detected).map((item) => item.id)
+  const defaultIds = detectedIds.length > 0 ? detectedIds : fallbackWhenNoneDetected ?? []
+
+  if (autoYes || !process.stdin.isTTY) {
+    return defaultIds
+  }
+
+  console.log(title)
+  targets.forEach((item, index) => {
+    const tags = []
+    if (item.detected) tags.push('已检测到')
+    if (item.upToDate) tags.push('已最新')
+    else if (item.installed) tags.push('需更新')
+    const tagText = tags.length > 0 ? ` [${tags.join(' / ')}]` : ''
+    console.log(`      ${index + 1}. ${item.label}${tagText}`)
+  })
+
+  const defaultLabel =
+    defaultIds.length > 0
+      ? defaultIds
+          .map((id) => targets.find((t) => t.id === id)?.label)
+          .filter(Boolean)
+          .join('、')
+      : '跳过（未检测到）'
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+  try {
+    const answer = (
+      await rl.question(`      请选择（直接回车=${defaultLabel} | a=全选 | 编号如 1,3=自选 | n=跳过）：`)
+    )
+      .trim()
+      .toLowerCase()
+    if (answer === '') return defaultIds
+    if (answer === 'n' || answer === 'no' || answer === '0') return []
+    if (answer === 'a' || answer === 'all') return targets.map((item) => item.id)
+
+    const picked = []
+    for (const token of answer.split(/[\s,，]+/)) {
+      const idx = Number.parseInt(token, 10)
+      if (Number.isInteger(idx) && idx >= 1 && idx <= targets.length) {
+        const id = targets[idx - 1].id
+        if (!picked.includes(id)) picked.push(id)
+      }
+    }
+    return picked
   } finally {
     rl.close()
   }
@@ -219,6 +271,7 @@ const flags = parseArgs(process.argv.slice(2))
 const autoYes = Boolean(flags.yes || flags.y)
 const noOpen = Boolean(flags['no-open'])
 const skipSkill = Boolean(flags['skip-skill'])
+const skipMcp = Boolean(flags['skip-mcp'])
 const skipShortcut = Boolean(flags['skip-shortcut'])
 const noClip = Boolean(flags['no-clip'])
 
@@ -282,18 +335,49 @@ async function main() {
     console.log('[5/6] 已跳过装机技能安装（--skip-skill）')
   } else {
     const snapshot = inspectSkillTargets()
-    const detected = snapshot.targets.filter((item) => item.detected)
-    const names = detected.length > 0 ? detected.map((item) => item.label).join('、') : '通用技能目录（.agents）'
-    const agree = autoYes ? true : await askConfirm(`[5/6] 检测到 ${names}，是否一键安装装机技能？[Y/n] `)
-    if (agree) {
-      const result = installSkillToTargets()
+    const selectedSkillIds = await askSelectTargets('[5/6] 选择要安装「装机技能（Skill）」的 AI 助手：', snapshot.targets, {
+      autoYes,
+      fallbackWhenNoneDetected: ['agents'],
+    })
+    if (selectedSkillIds.length > 0) {
+      const result = installSkillToTargets({ targetIds: selectedSkillIds })
       console.log(`      已安装到：${result.installed.map((item) => item.label).join('、')}`)
     } else {
-      console.log('      已跳过，之后可随时在「设置 → 连接 AI 助手」里一键安装')
+      console.log('      已跳过，之后可随时在「设置 → 连接 AI 助手」里多选安装')
     }
   }
 
-  console.log('[6/6] 正在准备 TRAE / AI 助手接入配置…')
+  console.log('[6/6] 正在准备 AI 助手 MCP 接入…')
+  if (skipMcp) {
+    console.log('      已跳过自动写入 MCP 配置（--skip-mcp）')
+  } else {
+    const mcpSnapshot = inspectMcpTargets({
+      nodePath: process.execPath,
+      serverPath: MCP_SERVER_PATH,
+      port: config.port,
+    })
+    const selectedMcpIds = await askSelectTargets('      选择要自动写入 MCP 配置的 AI 助手：', mcpSnapshot.targets, {
+      autoYes,
+      fallbackWhenNoneDetected: [],
+    })
+    if (selectedMcpIds.length > 0) {
+      try {
+        const mcpResult = installMcpToTargets({
+          targetIds: selectedMcpIds,
+          nodePath: process.execPath,
+          serverPath: MCP_SERVER_PATH,
+          port: config.port,
+        })
+        console.log(`      已自动写入 MCP：${mcpResult.installed.map((item) => item.label).join('、')}`)
+        console.log('      提示：若对应 AI 助手正在运行，刷新或重开一次即可生效。')
+      } catch (error) {
+        console.log(`      自动写入 MCP 未完成：${error.message}（可使用下方配置手动粘贴）`)
+      }
+    } else {
+      console.log('      未选择自动写入目标，可复制下方配置或稍后在「设置 → 连接 AI 助手」里勾选写入')
+    }
+  }
+
   const mcp = await call('GET', '/api/mcp/config')
   const jsonText = JSON.stringify(mcp.config, null, 2)
   const copied = noClip ? false : await copyToClipboard(jsonText)

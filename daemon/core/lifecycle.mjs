@@ -4,6 +4,7 @@ import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { iconFileFor } from './appIcons.mjs'
+import { ensureAppShortcutIcon } from './shortcutIcon.mjs'
 import { AppError } from './errors.mjs'
 import { isInside } from './fsx.mjs'
 import { buildParamArgs, envFileFor, readEnvFile, validateParamValues } from './params.mjs'
@@ -12,6 +13,8 @@ import { descendants, killTrees, matchCageProcesses, scanSystem } from './syspro
 
 const DAEMON_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 export const CLI_PATH = path.join(DAEMON_DIR, 'cli.mjs')
+const SILENT_LAUNCH_VBS = path.join(DAEMON_DIR, 'scripts', 'silent-launch.vbs')
+const WSCRIPT_PATH = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'wscript.exe')
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -410,16 +413,21 @@ export function shortcutFile(config, app) {
 
 // Windows .lnk writer shared by app shortcuts and the AgentTrace launcher.
 // Every value travels through a single-quoted PowerShell literal, never through the command line.
-export async function writeShortcut(file, { args, icon, description }) {
+export async function writeShortcut(file, { args, icon, description, silent = true }) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
+  const useSilentVbs =
+    process.platform === 'win32' && silent && fs.existsSync(WSCRIPT_PATH) && fs.existsSync(SILENT_LAUNCH_VBS)
+  const targetPath = useSilentVbs ? WSCRIPT_PATH : process.execPath
+  const shortcutArgs = useSilentVbs ? `//B //Nologo "${SILENT_LAUNCH_VBS}" "${process.execPath}" ${args}` : args
   const script = [
     '$ws = New-Object -ComObject WScript.Shell',
     `$s = $ws.CreateShortcut('${psQuote(file)}')`,
-    `$s.TargetPath = '${psQuote(process.execPath)}'`,
-    `$s.Arguments = '${psQuote(args)}'`,
+    `$s.TargetPath = '${psQuote(targetPath)}'`,
+    `$s.Arguments = '${psQuote(shortcutArgs)}'`,
     `$s.WorkingDirectory = '${psQuote(DAEMON_DIR)}'`,
     `$s.IconLocation = '${psQuote(icon)}'`,
     `$s.Description = '${psQuote(description)}'`,
+    '$s.WindowStyle = 7',
     '$s.Save()',
   ].join('\n')
   try {
@@ -436,16 +444,7 @@ export async function createShortcut(ctx, id) {
   const app = ctx.registry.get(id)
   const file = shortcutFile(ctx.config, app)
   const cage = ctx.registry.cageDir(id)
-  // 自定义 .ico 图标直接用笼子里的文件；其他格式没有转码依赖，一律保持默认图标。
-  let icon = null
-  if (app.icon?.kind === 'custom' && /\.ico$/i.test(app.icon.file)) {
-    try {
-      const custom = iconFileFor(cage, app.icon.file)
-      if (fs.existsSync(custom)) icon = custom
-    } catch {
-      icon = null
-    }
-  }
+  let icon = await ensureAppShortcutIcon({ cage, app })
   if (!icon) icon = app.type === 'portable_exe' ? path.resolve(cage, app.launch.command) : process.execPath
   const args = `"${CLI_PATH}" start "${app.id}" --root "${ctx.config.root}" --port ${ctx.config.port}`
   await writeShortcut(file, { args, icon, description: `由 AgentTrace 托管启动：${app.name}` })

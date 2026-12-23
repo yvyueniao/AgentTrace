@@ -2,7 +2,7 @@ import path from 'node:path'
 import { AppError } from './errors.mjs'
 import { isInside } from './fsx.mjs'
 
-// 图标白名单与校验：内置 28 个图标 + 8 套渐变底座；自定义图标只接受 4 种格式且上限 512KB。
+// 图标白名单与校验：内置 72 个图标 + 8 套渐变底座（或 #RRGGBB 自定义底色）；自定义图标只接受 4 种格式且上限 512KB。
 export const BUILTIN_ICON_NAMES = Object.freeze([
   'notebook',
   'book',
@@ -32,9 +32,58 @@ export const BUILTIN_ICON_NAMES = Object.freeze([
   'calendar',
   'wrench',
   'rocket',
+  'cpu',
+  'server',
+  'cloud',
+  'wifi',
+  'shield',
+  'lock',
+  'key',
+  'bug',
+  'flame',
+  'compass',
+  'map-pin',
+  'lightbulb',
+  'palette',
+  'pen-tool',
+  'layers',
+  'scissors',
+  'headphones',
+  'mic',
+  'film',
+  'gamepad',
+  'trophy',
+  'heart',
+  'star',
+  'bookmark',
+  'tag',
+  'mail',
+  'message',
+  'bell',
+  'link',
+  'download',
+  'archive',
+  'clipboard',
+  'check-square',
+  'timer',
+  'trending-up',
+  'pie-chart',
+  'receipt',
+  'wallet',
+  'briefcase',
+  'leaf',
+  'sun',
+  'moon',
+  'coffee',
+  'flask',
 ])
 
 export const ICON_BASES = Object.freeze(['blue', 'teal', 'orange', 'purple', 'emerald', 'rose', 'indigo', 'slate'])
+export const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/
+
+export function isValidIconBase(value) {
+  return typeof value === 'string' && (ICON_BASES.includes(value) || HEX_COLOR_PATTERN.test(value))
+}
 
 export const ICON_EXTENSIONS = Object.freeze({
   png: 'image/png',
@@ -61,8 +110,15 @@ export function validateIconSpec(input) {
     if (!BUILTIN_ICON_NAMES.includes(name)) {
       throw new AppError('INVALID_ICON', `内置图标只能是：${BUILTIN_ICON_NAMES.join(' / ')}`, 400)
     }
-    if (!ICON_BASES.includes(base)) throw new AppError('INVALID_ICON', `图标底座只能是：${ICON_BASES.join(' / ')}`, 400)
-    return { kind: 'builtin', name, base }
+    if (!isValidIconBase(base)) {
+      throw new AppError(
+        'INVALID_ICON',
+        `图标底座只能是预设色（${ICON_BASES.join(' / ')}）或 #RRGGBB 十六进制色值`,
+        400,
+      )
+    }
+    const normalizedBase = HEX_COLOR_PATTERN.test(base) ? base.toLowerCase() : base
+    return { kind: 'builtin', name, base: normalizedBase }
   }
   if (input.kind === 'custom') {
     const file = typeof input.file === 'string' ? input.file.trim() : ''

@@ -34,20 +34,27 @@ import type {
   InstallDraftPatch,
   LaunchPreview,
   McpConfig,
+  McpInstallResult,
+  McpTarget,
+  McpTargetsStatus,
   ParamValue,
   Policy,
   PolicyMode,
   RunResult,
   ShortcutResult,
+  SkillInstallResult,
+  SkillStatus,
+  SkillTargetStatus,
   StartResult,
   StopResult,
   SystemLogEntry,
   SystemLogPage,
   SystemLogQuery,
+  UninstallProgressEvent,
   UninstallReceipt,
   UninstallStep,
 } from '../domain/agenttrace'
-import { BUILTIN_ICON_NAMES, ICON_BASES } from '../domain/agenttrace'
+import { BUILTIN_ICON_NAMES, isHexIconBase, isPresetIconBase } from '../domain/agenttrace'
 
 const MB = 1024 * 1024
 const IDLE_DAYS = 14
@@ -64,6 +71,130 @@ const HARD_RED_LINES = [
   { id: 'security-tamper', title: '禁止关闭系统防护' },
 ]
 const round1 = (value: number) => Math.round(value * 10) / 10
+const IS_TEST_ENV =
+  Boolean((import.meta as { env?: { VITEST?: unknown } }).env?.VITEST) || typeof window === 'undefined'
+const pause = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms)
+  })
+
+function makeDemoMcpTargets(): McpTarget[] {
+  return [
+    {
+      id: 'trae',
+      label: 'TRAE',
+      format: 'json',
+      configFile: 'C:\\Users\\DemoUser\\.trae\\mcp.json',
+      detected: true,
+      installed: true,
+      upToDate: true,
+      parseError: null,
+    },
+    {
+      id: 'cursor',
+      label: 'Cursor',
+      format: 'json',
+      configFile: 'C:\\Users\\DemoUser\\.cursor\\mcp.json',
+      detected: true,
+      installed: true,
+      upToDate: false,
+      parseError: null,
+    },
+    {
+      id: 'claude-desktop',
+      label: 'Claude Desktop',
+      format: 'json',
+      configFile: 'C:\\Users\\DemoUser\\AppData\\Roaming\\Claude\\claude_desktop_config.json',
+      detected: true,
+      installed: false,
+      upToDate: false,
+      parseError: null,
+    },
+    {
+      id: 'claude-code',
+      label: 'Claude Code',
+      format: 'json',
+      configFile: 'C:\\Users\\DemoUser\\.claude.json',
+      detected: true,
+      installed: true,
+      upToDate: true,
+      parseError: null,
+    },
+    {
+      id: 'codex',
+      label: 'Codex',
+      format: 'toml',
+      configFile: 'C:\\Users\\DemoUser\\.codex\\config.toml',
+      detected: false,
+      installed: false,
+      upToDate: false,
+      parseError: null,
+    },
+    {
+      id: 'antigravity',
+      label: 'Antigravity',
+      format: 'json',
+      configFile: 'C:\\Users\\DemoUser\\.gemini\\antigravity\\mcp_config.json',
+      detected: true,
+      installed: false,
+      upToDate: false,
+      parseError: null,
+    },
+  ]
+}
+
+function makeDemoSkillTargets(): SkillTargetStatus[] {
+  return [
+    {
+      id: 'trae',
+      label: 'TRAE',
+      targetFile: 'C:\\Users\\DemoUser\\.trae\\skills\\agenttrace-install\\SKILL.md',
+      detected: true,
+      installed: true,
+      upToDate: true,
+    },
+    {
+      id: 'cursor',
+      label: 'Cursor',
+      targetFile: 'C:\\Users\\DemoUser\\.cursor\\skills\\agenttrace-install\\SKILL.md',
+      detected: true,
+      installed: true,
+      upToDate: false,
+    },
+    {
+      id: 'claude-desktop',
+      label: 'Claude Desktop',
+      targetFile: 'C:\\Users\\DemoUser\\.claude\\skills\\agenttrace-install\\SKILL.md',
+      detected: true,
+      installed: false,
+      upToDate: false,
+    },
+    {
+      id: 'claude-code',
+      label: 'Claude Code',
+      targetFile: 'C:\\Users\\DemoUser\\.claude\\skills\\agenttrace-install\\SKILL.md',
+      detected: true,
+      installed: true,
+      upToDate: true,
+    },
+    {
+      id: 'codex',
+      label: 'Codex',
+      targetFile: 'C:\\Users\\DemoUser\\.codex\\skills\\agenttrace-install\\SKILL.md',
+      detected: false,
+      installed: false,
+      upToDate: false,
+    },
+    {
+      id: 'antigravity',
+      label: 'Antigravity',
+      targetFile: 'C:\\Users\\DemoUser\\.agents\\skills\\agenttrace-install\\SKILL.md',
+      detected: true,
+      installed: false,
+      upToDate: false,
+    },
+  ]
+}
 
 // 演示用的可调参数：全部存在内存里，密钥只记「是否已配置」，永远不回传值。
 const DEMO_PARAMS: Record<string, AppParam[]> = {
@@ -132,8 +263,11 @@ export function createDemoRepository(): AgentTraceRepository {
   let apps = buildDemoApps(createdAt)
   let ledger = buildDemoLedger(createdAt)
   let draftState = buildDemoDraft(createdAt)
+  let mcpTargetList = makeDemoMcpTargets()
+  let skillTargetList = makeDemoSkillTargets()
   const listeners = new Set<(event: AgentTraceEvent) => void>()
   const pending = new Map<string, { record: Approval; timer: ReturnType<typeof setTimeout> }>()
+  const demoTimers = new Set<ReturnType<typeof setTimeout>>()
   let params = new Map(Object.entries(DEMO_PARAMS).map(([id, list]) => [id, list.map((param) => ({ ...param }))]))
   const secrets = new Map<string, string>()
   let sequence = 0
@@ -238,6 +372,7 @@ export function createDemoRepository(): AgentTraceRepository {
       writeMBpm: app.metrics.at(-1)?.writeMBpm ?? null,
       writeAlert: (app.metrics.at(-1)?.writeMBpm ?? 0) > WRITE_WARN,
       description: app.description,
+      usageHint: app.usageHint,
       envKeyNames: [...app.envKeyNames],
       dataPaths: [...app.dataPaths],
       outputPaths: [...app.outputPaths],
@@ -479,10 +614,18 @@ export function createDemoRepository(): AgentTraceRepository {
       }
     }
     if (patch.icon !== undefined) {
-      if (patch.icon && (!BUILTIN_ICON_NAMES.includes(patch.icon.name) || !ICON_BASES.includes(patch.icon.base))) {
+      if (
+        patch.icon &&
+        (!BUILTIN_ICON_NAMES.includes(patch.icon.name) ||
+          (!isPresetIconBase(patch.icon.base) && !isHexIconBase(patch.icon.base)))
+      ) {
         throw new ApiError('INVALID_ICON', '这个图标不在可选范围内', 400)
       }
-      next.icon = patch.icon ? { kind: 'builtin', name: patch.icon.name, base: patch.icon.base } : null
+      const normalizedBase =
+        patch.icon && isHexIconBase(patch.icon.base)
+          ? (patch.icon.base.toLowerCase() as `#${string}`)
+          : patch.icon?.base
+      next.icon = patch.icon ? { kind: 'builtin', name: patch.icon.name, base: normalizedBase! } : null
     }
     if (patch.dataDir !== undefined) {
       const { support, wiring } = next.dataDir
@@ -786,7 +929,63 @@ export function createDemoRepository(): AgentTraceRepository {
       })
       return { id: app.id, file, removed } satisfies ShortcutResult
     },
-    uninstall: async (id, options) => removeApp(find(id), options),
+    uninstall: async (id, options) => {
+      const app = find(id)
+      const declared = app.externalPaths.map((item) => item.path)
+      const unknown = options.deleteExternalPaths.filter((item) => !declared.includes(item))
+      if (unknown.length > 0) {
+        throw new ApiError('INVALID_EXTERNAL_PATH', `以下路径未在说明书中登记：${unknown.join(', ')}`, 400, {
+          declared,
+        })
+      }
+      if (!IS_TEST_ENV) {
+        const pushStep = (
+          step: UninstallProgressEvent['step'],
+          status: UninstallProgressEvent['status'],
+          message: string,
+        ) => {
+          emit('uninstall_progress', {
+            appId: app.id,
+            name: app.name,
+            step,
+            status,
+            message,
+            at: new Date().toISOString(),
+          } satisfies UninstallProgressEvent)
+        }
+        pushStep('stop', 'running', '正在停止受管进程…')
+        await pause(280)
+        pushStep('stop', 'done', '已停止运行中的进程')
+        pushStep(
+          'backup',
+          options.keepData ? 'running' : 'skipped',
+          options.keepData ? '正在备份笼内 data 与 outputs 目录…' : '按你的选择跳过备份',
+        )
+        await pause(360)
+        if (options.keepData) pushStep('backup', 'done', '数据已完整备份到 backups 目录')
+        pushStep('shortcut', 'running', '正在清理桌面快捷方式…')
+        await pause(240)
+        pushStep('shortcut', 'done', '桌面快捷方式已检查并清理')
+        pushStep('recycle', 'running', '正在将整个软件目录移入回收站…')
+        await pause(360)
+        pushStep('recycle', 'done', '托管目录已移入回收站')
+        pushStep('externalPaths', 'running', '正在核对管理范围外路径…')
+        await pause(220)
+        pushStep('externalPaths', 'done', '管理范围外路径已按设置处理')
+      }
+      const receipt = removeApp(app, options)
+      if (!IS_TEST_ENV) {
+        emit('uninstall_progress', {
+          appId: app.id,
+          name: app.name,
+          step: 'done',
+          status: 'done',
+          message: '安全卸载完成',
+          at: new Date().toISOString(),
+        } satisfies UninstallProgressEvent)
+      }
+      return receipt
+    },
     checkup: async () => {
       const items: CheckupItem[] = []
       for (const app of active()) {
@@ -978,53 +1177,125 @@ export function createDemoRepository(): AgentTraceRepository {
       draftState = next
       return next
     },
-    // 演示沙盒：立即完成，不放任何假进度动画，也不在你电脑里安装任何东西。
+    // 演示沙盒：真实浏览器走分阶段进度推送，单测环境同步完成。
     confirmInstallDraft: async (id, body = {}) => {
       requireDraft(id)
       requirePending()
       const acceptRisk = body.acceptRisk ?? draftState.acceptRisk
-      if (draftState.preflight.security.level === 'red' && acceptRisk !== true) {
-        throw new ApiError('RISK_NOT_ACCEPTED', '这个软件有高危特征，需要你明确同意后才能安装', 409)
+      const needsConsent =
+        draftState.preflight.security.level === 'red' ||
+        (draftState.preflight.requiresUserConsent && draftState.preflight.security.requiresConsent === true)
+      if (needsConsent && acceptRisk !== true) {
+        throw new ApiError('RISK_NOT_ACCEPTED', '这个软件需要你勾选风险确认后才能安装', 409)
       }
-      const at = new Date().toISOString()
-      const next = structuredClone(draftState)
-      next.status = 'installed'
-      next.updatedAt = at
-      next.acceptRisk = acceptRisk
-      next.progress = { phase: 'done', message: '演示模式：虚拟沙盒里已完成，未在你电脑安装任何东西', at }
-      const app = buildDemoAppFromDraft(next, Date.now())
-      apps = [...apps.filter((item) => item.id !== app.id), app]
-      if (next.plan.params.length > 0) {
-        params.set(
-          app.id,
-          next.plan.params.map((item) => ({ ...item })),
-        )
+      const finalizeDraft = () => {
+        const at = new Date().toISOString()
+        const next = structuredClone(draftState)
+        next.status = 'installed'
+        next.updatedAt = at
+        next.acceptRisk = acceptRisk
+        next.progress = { phase: 'done', message: '演示沙盒安装与验活完成（未改动你的本机文件）', at }
+        const app = buildDemoAppFromDraft(next, Date.now())
+        apps = [...apps.filter((item) => item.id !== app.id), app]
+        if (next.plan.params.length > 0) {
+          params.set(
+            app.id,
+            next.plan.params.map((item) => ({ ...item })),
+          )
+        }
+        next.result = {
+          appId: app.id,
+          app: summary(app),
+          verification: { ok: true, note: '演示模式：虚拟沙盒已完成阶段演练，未触碰本机磁盘' },
+          shortcut: app.shortcut ? { file: next.targets.shortcut } : null,
+          handover: {
+            manifest: next.targets.manifest,
+            logFile: next.targets.logsDir + '\\install.log',
+            dataDir: next.targets.dataDir,
+            outputsDir: next.targets.outputsDir,
+            url: app.url,
+          },
+        }
+        draftState = next
+        append({
+          category: 'system',
+          action: 'install.draft.confirm',
+          appId: app.id,
+          status: 'ok',
+          actor: 'user',
+          summary: `演示沙盒：已确认安装 ${app.name}（未在你电脑安装任何东西）`,
+          detail: { draftId: id },
+        })
+        emit('install_progress', {
+          draftId: id,
+          phase: 'done',
+          message: next.progress.message,
+          at,
+        })
+        emit('app_state', { appId: app.id, action: 'installed', at })
+        return next
       }
-      next.result = {
-        appId: app.id,
-        app: summary(app),
-        verification: { ok: true, note: '演示模式：虚拟沙盒未做任何真实验收' },
-        shortcut: app.shortcut ? { file: next.targets.shortcut } : null,
-        handover: {
-          manifest: next.targets.manifest,
-          logFile: next.targets.logsDir + '\\install.log',
-          dataDir: next.targets.dataDir,
-          outputsDir: next.targets.outputsDir,
-          url: null,
-        },
+
+      if (IS_TEST_ENV) return finalizeDraft()
+
+      const startAt = new Date().toISOString()
+      const installing = structuredClone(draftState)
+      installing.status = 'installing'
+      installing.acceptRisk = acceptRisk
+      installing.updatedAt = startAt
+      installing.progress = {
+        phase: 'scaffold',
+        message: '正在创建标准 5 子目录托管笼子并复制程序文件…',
+        at: startAt,
       }
-      draftState = next
-      append({
-        category: 'system',
-        action: 'install.draft.confirm',
-        appId: app.id,
-        status: 'ok',
-        actor: 'user',
-        summary: `演示沙盒：已确认安装 ${app.name}（未在你电脑安装任何东西）`,
-        detail: { draftId: id },
+      draftState = installing
+      emit('install_progress', {
+        draftId: id,
+        phase: 'scaffold',
+        message: installing.progress.message,
+        at: startAt,
       })
-      emit('app_state', { appId: app.id, action: 'installed', at })
-      return next
+
+      const schedule = (ms: number, fn: () => void) => {
+        const timer = setTimeout(() => {
+          demoTimers.delete(timer)
+          fn()
+        }, ms)
+        demoTimers.add(timer)
+      }
+      schedule(900, () => {
+        if (draftState.draftId !== id || draftState.status !== 'installing') return
+        const at = new Date().toISOString()
+        draftState = {
+          ...draftState,
+          updatedAt: at,
+          progress: {
+            phase: 'deps',
+            message: '正在笼内独立虚拟环境安装依赖包（FastAPI / PyMuPDF）…',
+            at,
+          },
+        }
+        emit('install_progress', { draftId: id, phase: 'deps', message: draftState.progress.message, at })
+      })
+      schedule(2400, () => {
+        if (draftState.draftId !== id || draftState.status !== 'installing') return
+        const at = new Date().toISOString()
+        draftState = {
+          ...draftState,
+          updatedAt: at,
+          progress: {
+            phase: 'finalize',
+            message: '正在拉起进程执行真机 HTTP 验活并生成桌面快捷方式…',
+            at,
+          },
+        }
+        emit('install_progress', { draftId: id, phase: 'finalize', message: draftState.progress.message, at })
+      })
+      schedule(3800, () => {
+        if (draftState.draftId !== id || draftState.status !== 'installing') return
+        finalizeDraft()
+      })
+      return installing
     },
     cancelInstallDraft: async (id) => {
       requireDraft(id)
@@ -1075,6 +1346,110 @@ export function createDemoRepository(): AgentTraceRepository {
       throw new ApiError('DEMO_ONLY', '演示模式不能上传图标', 400)
     },
     iconUrl: () => null,
+    setDraftSecret: async (draftId, key, value) => {
+      requireDraft(draftId)
+      requirePending()
+      const param = draftState.plan.params.find((item) => item.key === key && item.type === 'secret')
+      if (!param) throw new ApiError('PARAM_NOT_FOUND', `未找到密钥参数：${key}`, 404)
+      if (typeof value !== 'string' || value.trim() === '') {
+        throw new ApiError('INVALID_PARAM_VALUE', '密钥不能为空', 400)
+      }
+      secrets.set(`${draftId}|${key}`, value)
+      const next = structuredClone(draftState)
+      next.configuredSecrets = { ...(next.configuredSecrets ?? {}), [key]: true }
+      next.updatedAt = new Date().toISOString()
+      draftState = next
+      return { draft: next, key, configured: true }
+    },
+    clearDraftSecret: async (draftId, key) => {
+      requireDraft(draftId)
+      requirePending()
+      const param = draftState.plan.params.find((item) => item.key === key && item.type === 'secret')
+      if (!param) throw new ApiError('PARAM_NOT_FOUND', `未找到密钥参数：${key}`, 404)
+      secrets.delete(`${draftId}|${key}`)
+      const next = structuredClone(draftState)
+      next.configuredSecrets = { ...(next.configuredSecrets ?? {}), [key]: false }
+      next.updatedAt = new Date().toISOString()
+      draftState = next
+      return { draft: next, key, configured: false }
+    },
+    mcpTargets: async () =>
+      ({
+        entry: {
+          command: 'C:\\Program Files\\nodejs\\node.exe',
+          args: [DEMO_ROOT + '\\app\\mcp\\server.mjs'],
+          env: { AGENTTRACE_PORT: '4399' },
+        },
+        targets: mcpTargetList.map((item) => ({ ...item })),
+      }) satisfies McpTargetsStatus,
+    installMcp: async (targets) => {
+      const ids = new Set(
+        targets && targets.length > 0 ? targets : mcpTargetList.filter((t) => t.detected).map((t) => t.id),
+      )
+      const installed: McpInstallResult['installed'] = []
+      mcpTargetList = mcpTargetList.map((item) => {
+        if (!ids.has(item.id)) return item
+        installed.push({
+          id: item.id,
+          label: item.label,
+          format: item.format,
+          configFile: item.configFile,
+          backupFile: item.installed ? item.configFile + '.bak' : null,
+        })
+        return { ...item, installed: true, upToDate: true }
+      })
+      append({
+        category: 'system',
+        action: 'mcp.install',
+        status: 'ok',
+        actor: 'user',
+        summary: `演示沙盒：已模拟写入 MCP 配置到 ${installed.map((i) => i.label).join('、')}`,
+        detail: { targets: [...ids] },
+      })
+      return {
+        entry: {
+          command: 'C:\\Program Files\\nodejs\\node.exe',
+          args: [DEMO_ROOT + '\\app\\mcp\\server.mjs'],
+          env: { AGENTTRACE_PORT: '4399' },
+        },
+        installed,
+        targets: mcpTargetList.map((item) => ({ ...item })),
+      } satisfies McpInstallResult
+    },
+    skillStatus: async () =>
+      ({
+        sourceFile: DEMO_ROOT + '\\app\\skill\\agenttrace-install\\SKILL.md',
+        targets: skillTargetList.map((item) => ({ ...item })),
+      }) satisfies SkillStatus,
+    installSkill: async (targets) => {
+      const ids = new Set(
+        targets && targets.length > 0 ? targets : skillTargetList.filter((t) => t.detected).map((t) => t.id),
+      )
+      const installed: SkillInstallResult['installed'] = []
+      skillTargetList = skillTargetList.map((item) => {
+        if (!ids.has(item.id)) return item
+        installed.push({
+          id: item.id,
+          label: item.label,
+          targetFile: item.targetFile,
+          updated: item.installed && !item.upToDate,
+        })
+        return { ...item, installed: true, upToDate: true }
+      })
+      append({
+        category: 'system',
+        action: 'skill.install',
+        status: 'ok',
+        actor: 'user',
+        summary: `演示沙盒：已模拟安装装机技能到 ${installed.map((i) => i.label).join('、')}`,
+        detail: { targets: [...ids] },
+      })
+      return {
+        sourceFile: DEMO_ROOT + '\\app\\skill\\agenttrace-install\\SKILL.md',
+        installed,
+        targets: skillTargetList.map((item) => ({ ...item })),
+      } satisfies SkillInstallResult
+    },
     mcpConfig: async () =>
       ({
         config: {
@@ -1175,9 +1550,13 @@ export function createDemoRepository(): AgentTraceRepository {
     async resetDemo() {
       for (const item of pending.values()) clearTimeout(item.timer)
       pending.clear()
+      for (const timer of demoTimers) clearTimeout(timer)
+      demoTimers.clear()
       apps = buildDemoApps(Date.now())
       ledger = buildDemoLedger(Date.now())
       draftState = buildDemoDraft(Date.now())
+      mcpTargetList = makeDemoMcpTargets()
+      skillTargetList = makeDemoSkillTargets()
       params = new Map(Object.entries(DEMO_PARAMS).map(([id, list]) => [id, list.map((param) => ({ ...param }))]))
       secrets.clear()
       sequence = 0

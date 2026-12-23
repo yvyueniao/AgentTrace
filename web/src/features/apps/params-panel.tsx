@@ -60,7 +60,6 @@ type RowProps = {
   dirty: boolean
   error: string
   writable: boolean
-  running: boolean
   configured: boolean
   onChange: (key: string, value: ParamValue | null) => void
   onPick: (param: AppParam) => void
@@ -74,7 +73,6 @@ const ParamRow = memo(function ParamRow({
   dirty,
   error,
   writable,
-  running,
   configured,
   onChange,
   onPick,
@@ -185,14 +183,10 @@ const ParamRow = memo(function ParamRow({
               <PillStatus tone={configured ? 'success' : 'neutral'}>
                 {configured ? '已配置 ••••••' : '未配置'}
               </PillStatus>
-              <Pill kind="outline" disabled={!writable || running} onClick={() => setEditing((open) => !open)}>
+              <Pill kind="outline" disabled={!writable} onClick={() => setEditing((open) => !open)}>
                 {configured ? '重新填写' : '填写'}
               </Pill>
-              <Pill
-                kind="ghost"
-                disabled={!writable || running || !configured}
-                onClick={() => onSecretClear(param.key)}
-              >
+              <Pill kind="ghost" disabled={!writable || !configured} onClick={() => onSecretClear(param.key)}>
                 清空
               </Pill>
             </div>
@@ -345,18 +339,22 @@ export function ParamsPanel({
     async (key: string, value: string) => {
       await repository.setParamSecret(appId, key, value)
       setSecrets((current) => ({ ...current, [key]: true }))
+      setSavedHint(type === 'script' ? 'script' : running ? 'running' : 'idle')
+      toast('success', running ? '密钥已保存到笼内 .env，重启软件后生效' : '密钥已保存到笼内 .env')
       onChanged()
     },
-    [repository, appId, onChanged],
+    [repository, appId, type, running, toast, onChanged],
   )
   const clearSecret = useCallback(
     async (key: string) => {
       await repository.clearParamSecret(appId, key)
       setSecrets((current) => ({ ...current, [key]: false }))
       setClearing('')
+      setSavedHint(type === 'script' ? 'script' : running ? 'running' : 'idle')
+      toast('success', running ? '密钥已清空，重启软件后生效' : '密钥已清空')
       onChanged()
     },
-    [repository, appId, onChanged],
+    [repository, appId, type, running, toast, onChanged],
   )
 
   async function save() {
@@ -456,7 +454,6 @@ export function ParamsPanel({
             dirty={dirty.has(param.key)}
             error={errors[param.key] ?? ''}
             writable={writable}
-            running={running}
             configured={Boolean(secrets[param.key] ?? param.configured)}
             onChange={onChange}
             onPick={(item) => void pick(item)}

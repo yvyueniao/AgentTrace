@@ -11,7 +11,34 @@ export const APP_TYPES = Object.freeze(['web_service', 'static_web', 'script', '
 export const CAGE_DIRS = Object.freeze(['app', 'env', 'data', 'outputs', 'logs'])
 export const MANIFEST_FILE = 'agenttrace.app.json'
 
-const DEFAULT_ROOT = process.platform === 'win32' ? 'D:\\AgentTrace' : path.join(os.homedir(), '.agenttrace')
+const WINDOWS_PREFERRED_DRIVE = 'D:\\'
+const WINDOWS_PREFERRED_ROOT = 'D:\\AgentTrace'
+
+export function isDriveUsable(driveRoot) {
+  try {
+    if (!fs.existsSync(driveRoot)) return false
+    const stat = fs.statSync(driveRoot)
+    if (!stat.isDirectory()) return false
+    fs.accessSync(driveRoot, fs.constants.R_OK | fs.constants.W_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function resolveDefaultRoot() {
+  if (process.platform !== 'win32') return path.join(os.homedir(), '.agenttrace')
+  if (fs.existsSync(WINDOWS_PREFERRED_ROOT)) {
+    try {
+      fs.accessSync(WINDOWS_PREFERRED_ROOT, fs.constants.R_OK | fs.constants.W_OK)
+      return WINDOWS_PREFERRED_ROOT
+    } catch {
+      /* D:\AgentTrace 不可写时继续尝试回退 */
+    }
+  }
+  if (isDriveUsable(WINDOWS_PREFERRED_DRIVE)) return WINDOWS_PREFERRED_ROOT
+  return path.join(os.homedir(), 'AgentTrace')
+}
 
 const DEFAULTS = Object.freeze({
   appsDir: 'apps',
@@ -61,7 +88,7 @@ function windowsDesktopDir() {
 
 export function resolveRoot(env = process.env) {
   const raw = env.AGENTTRACE_ROOT?.trim()
-  return path.resolve(raw || DEFAULT_ROOT)
+  return path.resolve(raw || resolveDefaultRoot())
 }
 
 // Root resolution order: AGENTTRACE_ROOT, then the platform default.

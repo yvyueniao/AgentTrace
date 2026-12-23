@@ -26,9 +26,15 @@ const json = (payload, status = 200) => ({
 })
 
 describe('demo repository', () => {
-  it('ships four fictional apps covering every form and state', async () => {
+  it('ships fifteen fictional apps covering every form and state', async () => {
     const apps = await createDemoRepository().listApps()
-    expect(apps.map((app) => app.type).sort()).toEqual(['portable_exe', 'script', 'static_web', 'web_service'])
+    expect(apps).toHaveLength(15)
+    expect([...new Set(apps.map((app) => app.type))].sort()).toEqual([
+      'portable_exe',
+      'script',
+      'static_web',
+      'web_service',
+    ])
     expect(apps.find((app) => app.id === 'course-notes')?.status).toBe('error')
     expect(apps.find((app) => app.id === 'lab-charts')?.idle).toBe(true)
     expect(apps.find((app) => app.id === 'thesis-renamer')?.status).toBe('running')
@@ -106,13 +112,14 @@ describe('demo repository', () => {
     await expect(repository.updateConfig({ appsDir: 'D:\\AgentTraceDemo\\apps' })).rejects.toMatchObject({
       code: 'APPS_DIR_BUSY',
     })
-    await repository.stopApp('thesis-renamer')
-    await repository.stopApp('offline-dict')
+    for (const app of await repository.listApps()) {
+      if (app.running) await repository.stopApp(app.id)
+    }
     await expect(repository.updateConfig({ appsDir: 'D:\\AgentTraceDemo\\apps' })).rejects.toMatchObject({
       code: 'APPS_DIR_NOT_EMPTY',
     })
     const result = await repository.updateConfig({ appsDir: 'D:\\AgentTraceDemo\\apps', migrate: true })
-    expect(result.migrated).toHaveLength(4)
+    expect(result.migrated).toHaveLength(15)
     expect(result.config.appsDir).toBe('D:\\AgentTraceDemo\\apps')
   })
 })
@@ -125,8 +132,8 @@ describe('overview, params and demo console', () => {
     expect(resolveAppState(dict).kind).toBe('write-alert')
     expect(resolveAppState({ ...dict, writeAlert: false }).kind).toBe('external')
     const summary = summarizeApps(apps)
-    expect(summary.total).toBe(4)
-    expect(summary.running).toBe(2)
+    expect(summary.total).toBe(15)
+    expect(summary.running).toBe(9)
     expect(summary.attention).toBe(2)
     expect(summary.failed).toBe(1)
     expect(summary.writeAlert).toBe(1)
@@ -181,7 +188,7 @@ describe('overview, params and demo console', () => {
     expect(pending.some((approval) => approval.kind === 'uninstall')).toBe(true)
     await repository.resetDemo()
     expect(await repository.approvals()).toHaveLength(0)
-    expect(await repository.listApps()).toHaveLength(4)
+    expect(await repository.listApps()).toHaveLength(15)
   })
 
   it('pages the ledger and filters several statuses at once', async () => {
@@ -288,7 +295,9 @@ describe('demo install draft', () => {
     const secretParams = drafts[0].plan.params.filter((item) => item.type === 'secret')
     expect(secretParams.length).toBeGreaterThan(0)
     for (const item of secretParams) expect('value' in item).toBe(false)
-    expect(JSON.stringify(drafts[0]).replaceAll('"type":"secret"', '')).not.toMatch(/token|password|secret/i)
+    expect(
+      JSON.stringify(drafts[0]).replaceAll('"type":"secret"', '').replaceAll('"configuredSecrets"', '"configuredKeys"'),
+    ).not.toMatch(/token|password|secret/i)
     await expect(repository.installDraft('nope')).rejects.toMatchObject({ code: 'DRAFT_NOT_FOUND', status: 404 })
   })
 
@@ -320,12 +329,15 @@ describe('demo install draft', () => {
     const repository = createDemoRepository()
     await repository.updateInstallDraft('demo-sample', {
       dataDir: { mode: 'custom', path: 'D:\\DemoData\\papers' },
-      paramValues: { rule: '姓名-题目', batch: 100, dryRun: false },
+      paramValues: { model: 'deepseek-chat', concurrency: 4, autoIndex: false },
     })
     await expect(
-      repository.updateInstallDraft('demo-sample', { paramValues: { apiKey: 'plain-secret' } }),
+      repository.updateInstallDraft('demo-sample', { paramValues: { llmKey: 'plain-secret' } }),
     ).rejects.toMatchObject({ code: 'SECRET_NOT_OVERRIDABLE' })
-    const installed = await repository.confirmInstallDraft('demo-sample')
+    const staged = await repository.setDraftSecret?.('demo-sample', 'llmKey', 'sk-demo-value')
+    expect(staged?.configured).toBe(true)
+    await expect(repository.confirmInstallDraft('demo-sample')).rejects.toMatchObject({ code: 'RISK_NOT_ACCEPTED' })
+    const installed = await repository.confirmInstallDraft('demo-sample', { acceptRisk: true })
     expect(installed.status).toBe('installed')
     expect(installed.progress.phase).toBe('done')
     expect(installed.result?.handover.dataDir).toBe('D:\\DemoData\\papers')
@@ -335,10 +347,10 @@ describe('demo install draft', () => {
     expect(app?.disk.customDataDir?.path).toBe('D:\\DemoData\\papers')
     const installedParams = await repository.appParams(installed.result?.appId ?? '')
     expect(installedParams.params).toHaveLength(4)
-    expect(installedParams.params.find((item) => item.key === 'rule')?.value).toBe('姓名-题目')
-    expect(installedParams.params.find((item) => item.key === 'batch')?.value).toBe(100)
-    expect(installedParams.params.find((item) => item.key === 'dryRun')?.value).toBe(false)
-    expect(installedParams.secrets.apiKey).toBe(false)
+    expect(installedParams.params.find((item) => item.key === 'model')?.value).toBe('deepseek-chat')
+    expect(installedParams.params.find((item) => item.key === 'concurrency')?.value).toBe(4)
+    expect(installedParams.params.find((item) => item.key === 'autoIndex')?.value).toBe(false)
+    expect(installedParams.secrets.llmKey).toBe(false)
     const receipt = await repository.uninstall(installed.result?.appId ?? '', {
       keepData: true,
       deleteExternalPaths: [],
@@ -348,6 +360,18 @@ describe('demo install draft', () => {
     await expect(repository.updateInstallDraft('demo-sample', { name: '再改' })).rejects.toMatchObject({
       code: 'DRAFT_NOT_PENDING',
     })
+  })
+
+  it('simulates mcp and skill client selection in demo mode', async () => {
+    const repository = createDemoRepository()
+    const mcpBefore = await repository.mcpTargets?.()
+    expect(mcpBefore?.targets.length).toBeGreaterThanOrEqual(6)
+    const mcpAfter = await repository.installMcp?.(['claude-desktop'])
+    expect(mcpAfter?.targets.find((item) => item.id === 'claude-desktop')?.upToDate).toBe(true)
+    const skillBefore = await repository.skillStatus?.()
+    expect(skillBefore?.targets.length).toBeGreaterThanOrEqual(6)
+    const skillAfter = await repository.installSkill?.(['antigravity'])
+    expect(skillAfter?.targets.find((item) => item.id === 'antigravity')?.upToDate).toBe(true)
   })
 
   it('cancels once and never uploads icons in the demo sandbox', async () => {

@@ -29,6 +29,17 @@ export type Character = {
   arms: CharacterArm[]
   seed: number
   lookYaw: number
+  legs?: Group[]
+  thighs?: Group[]
+  greet?: number
+  basePos?: { x: number; y: number; z: number; ry: number; standing: boolean }
+  face?: {
+    normal: Group
+    panic: Group
+    sleep: Group
+    sweat?: Mesh
+    bubble?: Mesh
+  }
 }
 
 // 一套场景主题解析出来的全部配色：房间家具色板 + 不随昼夜变化的小物件颜色。

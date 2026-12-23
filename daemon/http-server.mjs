@@ -22,7 +22,22 @@ import { EventHub } from './core/sse.mjs'
 import { killTrees } from './core/sysprobe.mjs'
 import { SystemLog } from './core/systemLog.mjs'
 import { inspectSkillTargets, installSkillToTargets } from './core/skillInstall.mjs'
+import { inspectMcpTargets, installMcpToTargets } from './core/mcpInstall.mjs'
+import { ensureLauncherIcon } from './core/shortcutIcon.mjs'
 import { uninstall } from './core/uninstaller.mjs'
+
+function ensureNodeInPath() {
+  const nodeDir = path.dirname(process.execPath)
+  const key = Object.keys(process.env).find((item) => item.toUpperCase() === 'PATH') ?? 'PATH'
+  const current = process.env[key] ?? ''
+  const parts = current.split(path.delimiter).filter(Boolean)
+  const norm = process.platform === 'win32' ? nodeDir.toLowerCase() : nodeDir
+  const exists = parts.some((item) => (process.platform === 'win32' ? item.toLowerCase() : item) === norm)
+  if (!exists) {
+    process.env[key] = current ? `${nodeDir}${path.delimiter}${current}` : nodeDir
+  }
+}
+ensureNodeInPath()
 
 const config = loadConfig(process.env)
 ensureLayout(config)
@@ -490,6 +505,14 @@ function directoryFor(body) {
     const app = ctx.registry.get(id)
     return path.normalize(ctx.registry.cageDir(app.id))
   }
+  if (payload.key === 'appOutputs') {
+    const id = nonEmptyString(payload.appId)
+    if (!id) throw new AppError('INVALID_DIR_KEY', '缺少软件编号', 400)
+    const app = ctx.registry.get(id)
+    const outDir = path.join(ctx.registry.cageDir(app.id), 'outputs')
+    fs.mkdirSync(outDir, { recursive: true })
+    return path.normalize(outDir)
+  }
   if (typeof payload.key !== 'string' || !OPEN_KEYS.has(payload.key)) {
     throw new AppError('INVALID_DIR_KEY', '只能打开设置里选过的目录', 400)
   }
@@ -497,39 +520,83 @@ function directoryFor(body) {
 }
 
 const PICK_SCRIPT = [
+  '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
   'Add-Type -AssemblyName System.Windows.Forms',
+  'Add-Type -AssemblyName System.Drawing',
+  '$owner = New-Object System.Windows.Forms.Form',
+  '$owner.ShowInTaskbar = $false',
+  '$owner.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None',
+  '$owner.Size = New-Object System.Drawing.Size(1, 1)',
+  '$owner.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen',
+  '$owner.Opacity = 0',
+  '$owner.TopMost = $true',
   '$dialog = New-Object System.Windows.Forms.FolderBrowserDialog',
   '$dialog.Description = $env:AGENTTRACE_PICK_TITLE',
   '$dialog.ShowNewFolderButton = $true',
   '$start = $env:AGENTTRACE_PICK_INITIAL',
   'if ($start -and (Test-Path -LiteralPath $start -PathType Container)) { $dialog.SelectedPath = $start }',
-  'if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($dialog.SelectedPath) }',
+  'try {',
+  '  $owner.Show()',
+  '  $owner.Activate()',
+  '  if ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($dialog.SelectedPath) }',
+  '} finally {',
+  '  $dialog.Dispose()',
+  '  $owner.Close()',
+  '  $owner.Dispose()',
+  '}',
 ].join('\n')
 
-let picking = false
+let activePicker = null
 
-function pickDirectory({ initialDir, title }) {
-  if (picking) throw new AppError('PICK_BUSY', '文件夹选择框已经开着，先关掉它再试', 409)
+function abortActivePicker(reason = 'cancelled') {
+  const current = activePicker
+  if (!current) return
+  activePicker = null
+  current.abort(reason)
+}
+
+function pickDirectory({ initialDir, title, req }) {
   if (process.platform !== 'win32') throw new AppError('PICK_WINDOWS_ONLY', '文件夹选择框只在 Windows 上可用', 501)
-  picking = true
+  if (activePicker) abortActivePicker('replaced')
   return new Promise((resolve, reject) => {
     // The title and the start folder travel through the environment, never through the command line.
     const child = spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', PICK_SCRIPT], {
       stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
       env: { ...process.env, AGENTTRACE_PICK_TITLE: title, AGENTTRACE_PICK_INITIAL: initialDir },
     })
     let out = ''
     let err = ''
     let settled = false
+    const entry = {
+      abort: (reason) => {
+        try {
+          child.kill()
+        } catch {
+          /* ignore */
+        }
+        finish(resolve, { ok: false, message: reason === 'replaced' ? '已打开新的文件夹选择框' : '已取消选择' })
+      },
+    }
     const finish = (fn, value) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
-      picking = false
+      if (activePicker === entry) activePicker = null
+      req?.off?.('close', onReqClose)
       fn(value)
     }
+    const onReqClose = () => {
+      if (!settled) abortActivePicker('client_closed')
+    }
+    req?.on?.('close', onReqClose)
+    activePicker = entry
     const timer = setTimeout(() => {
-      child.kill()
+      try {
+        child.kill()
+      } catch {
+        /* ignore */
+      }
       finish(reject, new AppError('PICK_TIMEOUT', '文件夹选择框太久没有回应，已自动关闭', 408))
     }, 5 * 60 * 1000)
     timer.unref?.()
@@ -571,7 +638,7 @@ function pickDirectory({ initialDir, title }) {
   })
 }
 
-route('POST', '/api/fs/pick-dir', logged('fs.pick', async ({ body, actor }) => {
+route('POST', '/api/fs/pick-dir', logged('fs.pick', async ({ req, body, actor }) => {
   const payload = bodyObject(body, '请说明要选择哪个目录')
   // 文件夹选择框只能由人触发：AI 不能弹出系统窗口。
   if (actor === 'mcp') throw new AppError('PICK_USER_ONLY', '选择文件夹只能由你本人在电脑上操作，AI 不能代选', 403)
@@ -592,7 +659,7 @@ route('POST', '/api/fs/pick-dir', logged('fs.pick', async ({ body, actor }) => {
         /* 目录不在时退回笼子目录 */
       }
     }
-    return pickDirectory({ initialDir, title: `选择「${param.label}」的文件夹` })
+    return pickDirectory({ initialDir, title: `选择「${param.label}」的文件夹`, req })
   }
   if (payload.key === 'draftDataDir') {
     const draftId = nonEmptyString(payload.draftId)
@@ -606,13 +673,13 @@ route('POST', '/api/fs/pick-dir', logged('fs.pick', async ({ body, actor }) => {
         /* 目录不存在时退回数据根目录 */
       }
     }
-    return pickDirectory({ initialDir, title: '选择数据目录' })
+    return pickDirectory({ initialDir, title: '选择数据目录', req })
   }
   if (typeof payload.key !== 'string' || !PICK_KEYS.has(payload.key)) {
     throw new AppError('INVALID_PICK_REQUEST', '只能更换托管软件目录、快捷方式目录或备份目录', 400)
   }
   const current = path.normalize(ctx.config[payload.key])
-  return pickDirectory({ initialDir: current, title: PICK_TITLES[payload.key] })
+  return pickDirectory({ initialDir: current, title: PICK_TITLES[payload.key], req })
 }))
 
 route('POST', '/api/fs/open-dir', logged('fs.open', async ({ body }) => {
@@ -633,9 +700,10 @@ route('GET', '/api/desktop/shortcut', () => ({
 // The launcher shortcut opens the management console: it starts the background service and then the home page.
 route('POST', '/api/desktop/shortcut', logged('desktop.shortcut.create', async () => {
   const args = `"${CLI_PATH}" launch --root "${ctx.config.root}" --port ${ctx.config.port}`
+  const icon = (await ensureLauncherIcon(ctx.config.root)) ?? process.execPath
   await writeShortcut(path.join(ctx.config.desktopDir, LAUNCHER_FILE), {
     args,
-    icon: process.execPath,
+    icon,
     description: '打开 AgentTrace 管理界面',
   })
   return { file: path.join(ctx.config.desktopDir, LAUNCHER_FILE), args }
@@ -686,6 +754,26 @@ route('GET', '/api/mcp/config', () => ({
   serverPath: MCP_SERVER_PATH,
   daemon: `http://${ctx.config.host}:${ctx.config.port}`,
   note: '把 config 里的 JSON 粘进 TRAE 的 MCP 配置即可；主服务未启动时工具会返回中文提示。',
+}))
+route('GET', '/api/mcp/targets', () =>
+  inspectMcpTargets({ nodePath: process.execPath, serverPath: MCP_SERVER_PATH, port: ctx.config.port }),
+)
+route('POST', '/api/mcp/install', logged('mcp.install', ({ body, actor }) => {
+  if (actor === 'mcp') {
+    throw new AppError('MCP_INSTALL_USER_ONLY', '写入 AI 助手 MCP 配置只能由你本人在界面里操作，AI 不能代改', 403)
+  }
+  if (body !== undefined && body !== null && (typeof body !== 'object' || Array.isArray(body))) {
+    throw new AppError('INVALID_MCP_TARGET', '请求格式不正确', 400)
+  }
+  if (body?.targets !== undefined && !Array.isArray(body.targets)) {
+    throw new AppError('INVALID_MCP_TARGET', 'targets 必须是字符串数组', 400)
+  }
+  return installMcpToTargets({
+    targetIds: body?.targets,
+    nodePath: process.execPath,
+    serverPath: MCP_SERVER_PATH,
+    port: ctx.config.port,
+  })
 }))
 route('GET', '/api/skill/status', () => inspectSkillTargets())
 route('POST', '/api/skill/install', logged('skill.install', ({ body, actor }) => {

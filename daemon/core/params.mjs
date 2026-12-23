@@ -86,10 +86,10 @@ function normalizeOne(input, index) {
     if (!ENV_NAME.test(envKey)) {
       throw new AppError('INVALID_PARAM_ENV_KEY', `密钥「${label}」的环境变量名不合法：${envKey}`, 400)
     }
-    return { key, label, ...(desc ? { desc } : {}), type, envKey }
+    return { key, label, ...(desc ? { desc } : {}), ...(input.required === true ? { required: true } : {}), type, envKey }
   }
 
-  const param = { key, label, ...(desc ? { desc } : {}), type }
+  const param = { key, label, ...(desc ? { desc } : {}), ...(input.required === true ? { required: true } : {}), type }
   if (input.envKey !== undefined) {
     const envKey = text(input.envKey)
     if (!envKey || !ENV_NAME.test(envKey)) {

@@ -1,9 +1,20 @@
 import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react'
 import { useOutletContext, useSearchParams } from 'react-router'
 import { Button, Modal, Switch } from '../../components/primitives/ui'
-import { Activity, Check, FolderKanban, ImagePlus, Layers3, RefreshCw, RotateCcw, Trash2, Users } from 'lucide-react'
+import {
+  Activity,
+  Check,
+  FolderKanban,
+  ImagePlus,
+  Layers3,
+  Palette,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+  Users,
+} from 'lucide-react'
 import { navigationTheme as tokens } from '../../theme/navigation.generated'
-import { background, densities, initial, modes, useMedia } from '../../theme/appearance'
+import { background, densities, initial, isCustomHex, modes, useMedia, wallpaperTuning } from '../../theme/appearance'
 import type { PreferencesState } from '../../theme/appearance'
 import { MAX_WALLPAPERS } from '../../theme/wallpaper'
 import { PageActions } from '../../layouts/actions'
@@ -45,10 +56,20 @@ function Group({
 function Preview({ state }: { state: PreferencesState }) {
   const { value: p, index, customWallpaper } = state
   const isCustom = p.skin === 'custom' && Boolean(customWallpaper)
-  const skinName = isCustom ? '自定义壁纸' : (tokens.skins.find((s) => s.id === p.skin)?.name ?? '默认')
+  const skinName = isCustom
+    ? '自定义壁纸'
+    : isCustomHex(p.skin)
+      ? '自选 ' + p.skin.toUpperCase()
+      : (tokens.skins.find((s) => s.id === p.skin)?.name ?? '默认')
   const cardName =
-    p.cardSkin === 'follow' ? '跟随壁纸磨砂' : (tokens.skins.find((s) => s.id === p.cardSkin)?.name ?? '跟随壁纸磨砂')
-  const accent = tokens.accents.find((a) => a.id === p.accent)!
+    p.cardSkin === 'follow'
+      ? '跟随壁纸'
+      : isCustomHex(p.cardSkin)
+        ? '自选 ' + p.cardSkin.toUpperCase()
+        : (tokens.skins.find((s) => s.id === p.cardSkin)?.name ?? '跟随壁纸')
+  const accentName = isCustomHex(p.accent)
+    ? '自选 ' + p.accent.toUpperCase()
+    : (tokens.accents.find((a) => a.id === p.accent)?.name ?? '海盐蓝')
   return (
     <figure className="livePreview">
       <figcaption>实时预览</figcaption>
@@ -90,7 +111,8 @@ function Preview({ state }: { state: PreferencesState }) {
       <p>
         {skinName} · 背景 {p.skin === 'default' ? 0 : p.strength}% · 卡片 {p.skin === 'default' ? 0 : p.cardStrength}% ·{' '}
         {isCustom ? `卡片底色 ${cardName} · ` : ''}
-        {accent.name} · {index ? '深色' : '浅色'} · {p.density}
+        {isCustom ? `遮罩 ${p.wallpaperScrim}% · 模糊 ${p.wallpaperBlur}px · 磨砂 ${p.cardFrost}px · ` : ''}
+        {accentName} · {index ? '深色' : '浅色'} · {p.density}
       </p>
     </figure>
   )
@@ -120,6 +142,8 @@ export function SettingsPage() {
   const activeId = active?.id ?? null
   const isCustom = p.skin === 'custom' && Boolean(customWallpaper)
   const full = wallpapers.length >= MAX_WALLPAPERS
+  // 减少透明效果（系统或手动）开启时，遮罩、模糊、磨砂一律不生效。
+  const reduced = p.reduceTransparency || state.systemTransparency
   const guard = (task: () => Promise<void>) => {
     setWallpaperError('')
     void task().catch((err) => {
@@ -178,6 +202,9 @@ export function SettingsPage() {
                     strength: initial.strength,
                     cardStrength: initial.cardStrength,
                     cardSkin: initial.cardSkin,
+                    wallpaperScrim: initial.wallpaperScrim,
+                    wallpaperBlur: initial.wallpaperBlur,
+                    cardFrost: initial.cardFrost,
                     accent: initial.accent,
                     mode: initial.mode,
                   })
@@ -186,22 +213,49 @@ export function SettingsPage() {
                 <fieldset>
                   <legend>背景主题</legend>
                   <div className="choices skins">
-                    {tokens.skins.map((s) =>
-                      option(
-                        'skin',
-                        s.id,
-                        s.name,
-                        <span
-                          className="swatch"
-                          style={{
-                            background: background(s.id, index),
-                            backgroundColor: 'var(--color-canvas)',
-                          }}
-                        >
-                          {p.skin === s.id && <Check size={18} />}
-                        </span>,
-                      ),
-                    )}
+                    {tokens.skins
+                      .filter((s) => s.id !== 'warm-sand')
+                      .map((s) =>
+                        option(
+                          'skin',
+                          s.id,
+                          s.name,
+                          <span
+                            className="swatch"
+                            style={{
+                              background: background(s.id, index),
+                              backgroundColor: 'var(--color-canvas)',
+                            }}
+                          >
+                            {p.skin === s.id && <Check size={18} />}
+                          </span>,
+                        ),
+                      )}
+                    <label
+                      className="colorPickerOption"
+                      data-selected={isCustomHex(p.skin) ? 'true' : undefined}
+                      title={isCustomHex(p.skin) ? '自选背景 ' + p.skin.toUpperCase() : '从颜色盘自选背景主题'}
+                    >
+                      <input
+                        type="color"
+                        className="hiddenColorInput"
+                        aria-label="自选背景主题"
+                        value={isCustomHex(p.skin) ? p.skin : tokens.skins[1].colors[index][0]}
+                        onInput={(e) => change({ skin: e.currentTarget.value.toLowerCase() })}
+                        onChange={(e) => change({ skin: e.currentTarget.value.toLowerCase() })}
+                      />
+                      <span
+                        className={'swatch' + (isCustomHex(p.skin) ? '' : ' swatchPicker')}
+                        style={
+                          isCustomHex(p.skin)
+                            ? { background: background(p.skin, index), backgroundColor: 'var(--color-canvas)' }
+                            : undefined
+                        }
+                      >
+                        {isCustomHex(p.skin) ? <Check size={18} /> : <Palette size={16} className="swatchPickerIcon" />}
+                      </span>
+                      <span>自选颜色</span>
+                    </label>
                     {wallpapers.map((item) => (
                       <label key={item.id}>
                         <input
@@ -296,29 +350,62 @@ export function SettingsPage() {
                         <input
                           type="radio"
                           name="cardSkin"
-                          aria-label="跟随壁纸磨砂"
+                          aria-label="跟随壁纸"
                           checked={p.cardSkin === 'follow'}
                           onChange={() => change({ cardSkin: 'follow' })}
                         />
                         <span className="swatch swatchFollow" />
-                        <span>跟随壁纸磨砂</span>
+                        <span>跟随壁纸</span>
                       </label>
-                      {tokens.skins.map((s) =>
-                        option(
-                          'cardSkin',
-                          s.id,
-                          s.name,
-                          <span
-                            className="swatch"
-                            style={{
-                              background: background(s.id, index),
-                              backgroundColor: 'var(--color-canvas)',
-                            }}
-                          >
-                            {p.cardSkin === s.id && <Check size={18} />}
-                          </span>,
-                        ),
-                      )}
+                      {tokens.skins
+                        .filter((s) => s.id !== 'warm-sand')
+                        .map((s) =>
+                          option(
+                            'cardSkin',
+                            s.id,
+                            s.name,
+                            <span
+                              className="swatch"
+                              style={{
+                                background: background(s.id, index),
+                                backgroundColor: 'var(--color-canvas)',
+                              }}
+                            >
+                              {p.cardSkin === s.id && <Check size={18} />}
+                            </span>,
+                          ),
+                        )}
+                      <label
+                        className="colorPickerOption"
+                        data-selected={isCustomHex(p.cardSkin) ? 'true' : undefined}
+                        title={
+                          isCustomHex(p.cardSkin) ? '自选颜色 ' + p.cardSkin.toUpperCase() : '从颜色盘自选卡片底色'
+                        }
+                      >
+                        <input
+                          type="color"
+                          className="hiddenColorInput"
+                          aria-label="自选卡片底色"
+                          value={isCustomHex(p.cardSkin) ? p.cardSkin : tokens.skins[1].colors[index][0]}
+                          onInput={(e) => change({ cardSkin: e.currentTarget.value.toLowerCase() })}
+                          onChange={(e) => change({ cardSkin: e.currentTarget.value.toLowerCase() })}
+                        />
+                        <span
+                          className={'swatch' + (isCustomHex(p.cardSkin) ? '' : ' swatchPicker')}
+                          style={
+                            isCustomHex(p.cardSkin)
+                              ? { background: 'linear-gradient(135deg, ' + p.cardSkin + ', var(--color-surface))' }
+                              : undefined
+                          }
+                        >
+                          {isCustomHex(p.cardSkin) ? (
+                            <Check size={18} />
+                          ) : (
+                            <Palette size={16} className="swatchPickerIcon" />
+                          )}
+                        </span>
+                        <span>自选颜色</span>
+                      </label>
                     </div>
                   </fieldset>
                 )}
@@ -348,19 +435,105 @@ export function SettingsPage() {
                     onChange={(e) => change({ cardStrength: +e.target.value })}
                   />
                 </label>
+                {isCustom && (
+                  <div className="skinTuning" role="group" aria-labelledby="skin-tuning-title">
+                    <div className="skinTuningHead">
+                      <span id="skin-tuning-title" className="skinTuningTitle">
+                        壁纸遮罩与磨砂
+                      </span>
+                      <Button
+                        size="small"
+                        icon={<RotateCcw size={14} />}
+                        onClick={() =>
+                          change({
+                            wallpaperScrim: initial.wallpaperScrim,
+                            wallpaperBlur: initial.wallpaperBlur,
+                            cardFrost: initial.cardFrost,
+                          })
+                        }
+                      >
+                        重置
+                      </Button>
+                    </div>
+                    <label className="strength">
+                      遮罩强度 <output>{p.wallpaperScrim}%</output>
+                      <input
+                        aria-label="遮罩强度"
+                        type="range"
+                        min={wallpaperTuning.scrim.min}
+                        max={wallpaperTuning.scrim.max}
+                        step="1"
+                        value={p.wallpaperScrim}
+                        onChange={(e) => change({ wallpaperScrim: +e.target.value })}
+                      />
+                    </label>
+                    <label className="strength">
+                      背景模糊 <output>{p.wallpaperBlur} px</output>
+                      <input
+                        aria-label="背景模糊"
+                        type="range"
+                        min={wallpaperTuning.blur.min}
+                        max={wallpaperTuning.blur.max}
+                        step="1"
+                        value={p.wallpaperBlur}
+                        onChange={(e) => change({ wallpaperBlur: +e.target.value })}
+                      />
+                    </label>
+                    <label className="strength">
+                      卡片磨砂强度 <output>{p.cardFrost} px</output>
+                      <input
+                        aria-label="卡片磨砂强度"
+                        type="range"
+                        min={wallpaperTuning.frost.min}
+                        max={wallpaperTuning.frost.max}
+                        step="1"
+                        value={p.cardFrost}
+                        onChange={(e) => change({ cardFrost: +e.target.value })}
+                      />
+                    </label>
+                    <p className="skinTuningNote">
+                      {reduced
+                        ? '已开启「减少透明效果」，遮罩、模糊与磨砂暂不生效。'
+                        : '只作用于自定义壁纸，整页与右侧预览实时联动。'}
+                    </p>
+                  </div>
+                )}
                 <fieldset>
                   <legend>交互主色</legend>
                   <div className="choices accents">
-                    {tokens.accents.map((a) =>
-                      option(
-                        'accent',
-                        a.id,
-                        a.name,
-                        <span className="colorDot" style={{ background: a.colors[index][0] }}>
-                          {p.accent === a.id && <Check size={17} />}
-                        </span>,
-                      ),
-                    )}
+                    {tokens.accents
+                      .filter((a) => a.id !== 'indigo')
+                      .map((a) =>
+                        option(
+                          'accent',
+                          a.id,
+                          a.name,
+                          <span className="colorDot" style={{ background: a.colors[index][0] }}>
+                            {p.accent === a.id && <Check size={17} />}
+                          </span>,
+                        ),
+                      )}
+                    <label
+                      className="colorPickerOption"
+                      data-selected={isCustomHex(p.accent) ? 'true' : undefined}
+                      title={isCustomHex(p.accent) ? '自选主色 ' + p.accent.toUpperCase() : '从颜色盘自选交互主色'}
+                    >
+                      <input
+                        type="color"
+                        className="hiddenColorInput"
+                        aria-label="自选交互主色"
+                        value={isCustomHex(p.accent) ? p.accent : tokens.accents[0].colors[index][0]}
+                        onInput={(e) => change({ accent: e.currentTarget.value.toLowerCase() })}
+                        onChange={(e) => change({ accent: e.currentTarget.value.toLowerCase() })}
+                      />
+                      <span
+                        className={'colorDot' + (isCustomHex(p.accent) ? '' : ' colorDotPicker')}
+                        style={isCustomHex(p.accent) ? { background: p.accent } : undefined}
+                      >
+                        {isCustomHex(p.accent) && <Check size={17} />}
+                      </span>
+                      <span>自选颜色</span>
+                    </label>
                   </div>
                 </fieldset>
                 <fieldset>

@@ -7,6 +7,8 @@ import {
   Boxes,
   CircleAlert,
   ExternalLink,
+  FolderOpen,
+  Info,
   LayoutGrid,
   Link2,
   Moon,
@@ -32,7 +34,7 @@ import { plainText, runResultText } from '../plain'
 import { dirOpener } from '../open-dir'
 import { OverviewBar, type AppsFilter } from './overview-bar'
 import { resolveAppState, summarizeApps } from './status'
-import { diskSegments, formatBytes, formatMemory, splitSize, typeLabel } from './format'
+import { diskSegments, formatBytes, formatMemory, splitSize, typeLabel, usageGuideFor } from './format'
 import { TypeIcon } from './type-icon'
 import type { AppSummary } from '../../domain/agenttrace'
 import './apps.css'
@@ -154,6 +156,7 @@ function AppCard({
   const stateBadgeText = view.kind === 'external' ? '从其他地方打开' : view.kind === 'stopped' ? '未运行' : view.label
   const stateNumberText =
     view.kind === 'running' || view.kind === 'external' ? (app.static ? '内置服务' : formatMemory(app.memMB)) : ''
+  const guide = usageGuideFor(app)
 
   return (
     <article
@@ -183,6 +186,9 @@ function AppCard({
             items: [
               { key: 'detail', icon: <ScrollText size={14} />, label: '查看详情' },
               ...(!demo ? [{ key: 'openDir', icon: <Boxes size={14} />, label: '打开软件目录' }] : []),
+              ...(!demo && app.type === 'script'
+                ? [{ key: 'openOutputs', icon: <FolderOpen size={14} />, label: '打开产出目录' }]
+                : []),
               ...(app.url ? [{ key: 'openUrl', icon: <AppWindow size={14} />, label: '打开网页' }] : []),
               { key: 'shortcut', icon: <Package size={14} />, label: '生成桌面快捷方式' },
               { key: 'uninstall', icon: <ShieldAlert size={14} />, label: '安全卸载', danger: true },
@@ -215,6 +221,12 @@ function AppCard({
           </span>
           {stateNumberText && <span className="stateNum">{stateNumberText}</span>}
           <span className="typeTag">{typeLabel(app.type)}</span>
+          {guide && (
+            <p className="cardUsageHint" title={guide}>
+              <Info size={12} aria-hidden="true" />
+              <span>{guide}</span>
+            </p>
+          )}
         </div>
       </div>
       <footer className="cardFoot">
@@ -288,18 +300,22 @@ function DemoGuideBar({
   onCheckup,
   onEscalation,
   onUninstall,
+  onOffice,
+  onReset,
 }: {
   idleApp: AppSummary | null
   onInstallTheater: () => void
   onCheckup: () => void
   onEscalation: () => void
   onUninstall: () => void
+  onOffice: () => void
+  onReset: () => void
 }) {
   const [open, setOpen] = useState(true)
   if (!open) return null
   return (
     <div className="demoGuide" role="region" aria-label="60 秒体验导览">
-      <span className="demoGuideTag">公网演示版 · 虚拟科研示例</span>
+      <span className="demoGuideTag">公网演示版 · 15 个双层科研与效率示例</span>
       <div className="demoGuideSteps">
         <Pill kind="ghost" onClick={onInstallTheater}>
           ① 体验 AI 装机剧场
@@ -312,6 +328,12 @@ function DemoGuideBar({
         </Pill>
         <Pill kind="ghost" disabled={!idleApp} onClick={onUninstall}>
           ④ 体验保数据卸载
+        </Pill>
+        <Pill kind="ghost" onClick={onOffice}>
+          ⑤ 逛双层 3D 办公室
+        </Pill>
+        <Pill kind="outline" onClick={onReset}>
+          重置演示
         </Pill>
       </div>
       <button type="button" className="demoGuideClose" aria-label="收起导览" onClick={() => setOpen(false)}>
@@ -336,6 +358,14 @@ export function AppsPage() {
   const [view, setView] = useState<'cards' | 'office'>(() => (params.get('view') === 'office' ? 'office' : 'cards'))
   const [officeError, setOfficeError] = useState('')
   const [busyId, setBusyId] = useState('')
+  const [lastRun, setLastRun] = useState<{
+    appId: string
+    appName: string
+    ok: boolean
+    durationMs: number
+    exitCode: number | null
+    snippet: string
+  } | null>(null)
   const [toast, holder] = useToast()
   const writable = can('apps.write')
   const demo = trace.mode === 'demo'
@@ -410,13 +440,24 @@ export function AppsPage() {
     try {
       if (action === 'start') {
         await repository.startApp(app.id)
-        toast('success', `已启动「${app.name}」`)
+        const guide = !app.url ? usageGuideFor(app) : ''
+        toast('success', guide ? `已启动「${app.name}」：${guide}` : `已启动「${app.name}」`)
       } else if (action === 'stop') {
         await repository.stopApp(app.id)
         toast('success', `已停止「${app.name}」`)
       } else {
         const result = await repository.runOnce(app.id)
-        toast(result.exitCode === 0 && !result.timedOut ? 'success' : 'warning', runResultText(app.name, result))
+        const ok = result.exitCode === 0 && !result.timedOut
+        const snippet = result.output.trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' | ')
+        setLastRun({
+          appId: app.id,
+          appName: app.name,
+          ok,
+          durationMs: result.durationMs,
+          exitCode: result.exitCode,
+          snippet,
+        })
+        toast(ok ? 'success' : 'warning', runResultText(app.name, result))
       }
     } catch (error) {
       toast('error', plainText(failureText(error)))
@@ -430,6 +471,7 @@ export function AppsPage() {
     if (key === 'uninstall') return open(app.id, true)
     if (key === 'openUrl' && app.url) return window.open(app.url, '_blank', 'noopener')
     if (key === 'openDir') return void openDir({ key: 'app', appId: app.id })
+    if (key === 'openOutputs') return void openDir({ key: 'appOutputs', appId: app.id })
     if (!repository || !writable) return
     try {
       if (key === 'shortcut') {
@@ -513,6 +555,14 @@ export function AppsPage() {
           onCheckup={() => navigate('/checkup')}
           onEscalation={() => void guideEscalation()}
           onUninstall={() => idleApp && open(idleApp.id, true)}
+          onOffice={() => setView('office')}
+          onReset={() => {
+            if (!repository?.resetDemo) return
+            void repository.resetDemo().then(async () => {
+              await load(true)
+              toast('success', '演示沙盒已恢复初始状态（15 个软件与待确认装机草稿已重置）')
+            })
+          }}
         />
       )}
       {holder}
@@ -537,6 +587,39 @@ export function AppsPage() {
         />
       ) : (
         <>
+          {view === 'cards' && lastRun && (
+            <div className="scriptRunBanner" data-tone={lastRun.ok ? 'success' : 'warning'} role="status">
+              <div className="scriptRunText">
+                <strong>
+                  「{lastRun.appName}」{lastRun.ok ? '已运行完成' : `运行异常（退出码 ${lastRun.exitCode ?? '未知'}）`}{' '}
+                  · 用时 {Math.max(1, Math.round(lastRun.durationMs / 1000))} 秒
+                </strong>
+                <span>{lastRun.snippet || '本次运行无终端输出，可点击右侧打开产出目录或查看详情日志。'}</span>
+              </div>
+              <div className="scriptRunActions">
+                {!demo && (
+                  <Pill
+                    kind="solid"
+                    icon={<FolderOpen size={13} />}
+                    onClick={() => void openDir({ key: 'appOutputs', appId: lastRun.appId })}
+                  >
+                    打开产出目录
+                  </Pill>
+                )}
+                <Pill kind="outline" onClick={() => open(lastRun.appId)}>
+                  查看详情
+                </Pill>
+                <button
+                  type="button"
+                  className="appMore"
+                  aria-label="关闭运行结果提示"
+                  onClick={() => setLastRun(null)}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+          )}
           {view === 'cards' && (
             <OverviewBar summary={summary} filter={filter} sort={sort} onFilter={setFilter} onSort={setSort} />
           )}

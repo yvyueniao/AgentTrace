@@ -1,10 +1,71 @@
-import { useState } from 'react'
-import { CheckCircle2, Power, ShieldCheck, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { CheckCircle2, CircleDashed, CircleSlash, Loader2, Power, ShieldCheck, Trash2, XCircle } from 'lucide-react'
 import { Checkbox, Modal } from '../../components/primitives/ui'
 import { InlineError } from '../../components/overlays/feedback-controls'
 import { failureText } from '../../services/agenttrace-api'
 import { formatBytes } from './format'
-import type { AgentTraceRepository, AppDetail, UninstallReceipt } from '../../domain/agenttrace'
+import type { AgentTraceRepository, AppDetail, UninstallProgressEvent, UninstallReceipt } from '../../domain/agenttrace'
+
+const PROGRESS_STEPS: { step: UninstallProgressEvent['step']; label: string }[] = [
+  { step: 'stop', label: '停掉进程' },
+  { step: 'backup', label: '备份数据' },
+  { step: 'shortcut', label: '移除快捷方式' },
+  { step: 'recycle', label: '移入回收站' },
+  { step: 'externalPaths', label: '处理管理范围之外的路径' },
+]
+
+// 卸载进行中的实时进度：每步显示最新一条事件，进行中转圈、已完成绿勾、跳过灰标。
+function ProgressView({ events, elapsedSec }: { events: UninstallProgressEvent[]; elapsedSec: number }) {
+  const latest = new Map<UninstallProgressEvent['step'], UninstallProgressEvent>()
+  for (const event of events) latest.set(event.step, event)
+  const finished = PROGRESS_STEPS.filter((item) => {
+    const status = latest.get(item.step)?.status
+    return status === 'done' || status === 'skipped' || status === 'failed'
+  }).length
+  const percent = Math.round((finished / PROGRESS_STEPS.length) * 100)
+  const lastEvent = events[events.length - 1]
+  return (
+    <div className="uninstallProgress">
+      <div className="uninstallProgressHead" role="status">
+        <Loader2 size={16} className="uninstallSpin" aria-hidden="true" />
+        <strong>正在安全卸载中，请勿关闭窗口</strong>
+        <span className="uninstallElapsed">已耗时 {elapsedSec} 秒</span>
+      </div>
+      <div className="uninstallProgressBar" aria-hidden="true">
+        <i style={{ width: `${Math.max(8, percent)}%` }} />
+      </div>
+      <ol className="wizardSteps uninstallProgressSteps">
+        {PROGRESS_STEPS.map((item) => {
+          const event = latest.get(item.step)
+          const status = event?.status ?? 'pending'
+          return (
+            <li key={item.step} data-status={status} aria-current={status === 'running' ? 'step' : undefined}>
+              <span className="wizardStepIcon" aria-hidden="true">
+                {status === 'running' ? (
+                  <Loader2 size={16} className="uninstallSpin" />
+                ) : status === 'done' ? (
+                  <CheckCircle2 size={16} />
+                ) : status === 'skipped' ? (
+                  <CircleSlash size={16} />
+                ) : status === 'failed' ? (
+                  <XCircle size={16} />
+                ) : (
+                  <CircleDashed size={16} />
+                )}
+              </span>
+              <div className="wizardStepBody">
+                <strong>{item.label}</strong>
+                <p>{event?.message ?? '等待执行'}</p>
+              </div>
+            </li>
+          )
+        })}
+      </ol>
+      <p className="uninstallProgressFoot">{lastEvent?.message ?? '正在准备卸载…'}</p>
+      <p className="uninstallProgressWarn">正在安全卸载中，请勿关闭窗口</p>
+    </div>
+  )
+}
 
 function ReceiptView({ receipt }: { receipt: UninstallReceipt }) {
   const stop = receipt.steps.find((step) => step.step === 'stop')
@@ -107,12 +168,37 @@ export function UninstallWizard({
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
   const [receipt, setReceipt] = useState<UninstallReceipt | null>(null)
+  const [progress, setProgress] = useState<UninstallProgressEvent[]>([])
+  const [elapsedSec, setElapsedSec] = useState(0)
+
+  // 弹窗打开期间就建好订阅：连接提前就绪，避免漏掉首条 stop:running 事件；只收当前软件的事件，关闭后释放。
+  useEffect(() => {
+    if (!open) return
+    return repository.subscribe((event) => {
+      if (event.type !== 'uninstall_progress') return
+      const payload = event.payload as UninstallProgressEvent | null
+      if (!payload || payload.appId !== app.id) return
+      setProgress((current) => [...current, payload])
+    })
+  }, [repository, app.id, open])
+
+  useEffect(() => {
+    if (!running) return
+    const startedAt = Date.now()
+    setElapsedSec(0)
+    const timer = window.setInterval(() => setElapsedSec(Math.floor((Date.now() - startedAt) / 1000)), 1000)
+    return () => window.clearInterval(timer)
+  }, [running])
 
   async function confirm() {
     setRunning(true)
     setError('')
+    setProgress([])
     try {
       const result = await repository.uninstall(app.id, { keepData, deleteExternalPaths: external })
+      // 切到回执视图：临时进度状态不再需要，直接清掉。
+      setProgress([])
+      setElapsedSec(0)
       setReceipt(result)
       onUninstalled()
     } catch (failure) {
@@ -125,6 +211,8 @@ export function UninstallWizard({
     if (running) return
     setReceipt(null)
     setError('')
+    setProgress([])
+    setElapsedSec(0)
     onClose()
   }
   function toggle(path: string, checked: boolean) {
@@ -148,6 +236,8 @@ export function UninstallWizard({
       <div className="uninstallWizard" data-astra-page="/apps">
         {receipt ? (
           <ReceiptView receipt={receipt} />
+        ) : running ? (
+          <ProgressView events={progress} elapsedSec={elapsedSec} />
         ) : (
           <>
             <ol className="wizardSteps">

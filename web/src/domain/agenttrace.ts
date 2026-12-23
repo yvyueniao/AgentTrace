@@ -1,8 +1,9 @@
 // AgentTrace 数据契约：本机真实仓库（HTTP + SSE）与公网演示仓库共用同一组类型与接口。
 export type AppType = 'web_service' | 'static_web' | 'script' | 'portable_exe'
 export type AppStatus = 'running' | 'stopped' | 'error'
-// 图标：内置 28 个图形 + 8 套渐变底座，或装机时上传的一张自定义图片。
-export type IconBase = 'blue' | 'teal' | 'orange' | 'purple' | 'emerald' | 'rose' | 'indigo' | 'slate'
+// 图标：内置 72 个图形 + 8 套渐变底座（或 #RRGGBB 自定义底色），或装机时上传的一张自定义图片。
+export type IconBasePreset = 'blue' | 'teal' | 'orange' | 'purple' | 'emerald' | 'rose' | 'indigo' | 'slate'
+export type IconBase = IconBasePreset | `#${string}`
 export type BuiltinIconName =
   | 'notebook'
   | 'book'
@@ -32,10 +33,54 @@ export type BuiltinIconName =
   | 'calendar'
   | 'wrench'
   | 'rocket'
+  | 'cpu'
+  | 'server'
+  | 'cloud'
+  | 'wifi'
+  | 'shield'
+  | 'lock'
+  | 'key'
+  | 'bug'
+  | 'flame'
+  | 'compass'
+  | 'map-pin'
+  | 'lightbulb'
+  | 'palette'
+  | 'pen-tool'
+  | 'layers'
+  | 'scissors'
+  | 'headphones'
+  | 'mic'
+  | 'film'
+  | 'gamepad'
+  | 'trophy'
+  | 'heart'
+  | 'star'
+  | 'bookmark'
+  | 'tag'
+  | 'mail'
+  | 'message'
+  | 'bell'
+  | 'link'
+  | 'download'
+  | 'archive'
+  | 'clipboard'
+  | 'check-square'
+  | 'timer'
+  | 'trending-up'
+  | 'pie-chart'
+  | 'receipt'
+  | 'wallet'
+  | 'briefcase'
+  | 'leaf'
+  | 'sun'
+  | 'moon'
+  | 'coffee'
+  | 'flask'
 export type AppIconSpec =
   | { kind: 'builtin'; name: BuiltinIconName; base: IconBase }
   | { kind: 'custom'; file: string; bytes?: number; mime?: string }
-// 展示顺序即后端白名单顺序：向导按这个顺序铺 28 个内置图标与 8 套底座。
+// 展示顺序即后端白名单顺序：向导按这个顺序铺 72 个内置图标与 8 套底座。
 export const BUILTIN_ICON_NAMES: readonly BuiltinIconName[] = [
   'notebook',
   'book',
@@ -65,8 +110,52 @@ export const BUILTIN_ICON_NAMES: readonly BuiltinIconName[] = [
   'calendar',
   'wrench',
   'rocket',
+  'cpu',
+  'server',
+  'cloud',
+  'wifi',
+  'shield',
+  'lock',
+  'key',
+  'bug',
+  'flame',
+  'compass',
+  'map-pin',
+  'lightbulb',
+  'palette',
+  'pen-tool',
+  'layers',
+  'scissors',
+  'headphones',
+  'mic',
+  'film',
+  'gamepad',
+  'trophy',
+  'heart',
+  'star',
+  'bookmark',
+  'tag',
+  'mail',
+  'message',
+  'bell',
+  'link',
+  'download',
+  'archive',
+  'clipboard',
+  'check-square',
+  'timer',
+  'trending-up',
+  'pie-chart',
+  'receipt',
+  'wallet',
+  'briefcase',
+  'leaf',
+  'sun',
+  'moon',
+  'coffee',
+  'flask',
 ]
-export const ICON_BASES: readonly IconBase[] = [
+export const ICON_BASES: readonly IconBasePreset[] = [
   'blue',
   'teal',
   'orange',
@@ -76,6 +165,12 @@ export const ICON_BASES: readonly IconBase[] = [
   'indigo',
   'slate',
 ]
+export function isPresetIconBase(value: string): value is IconBasePreset {
+  return (ICON_BASES as readonly string[]).includes(value)
+}
+export function isHexIconBase(value: string): value is `#${string}` {
+  return /^#[0-9a-fA-F]{6}$/.test(value)
+}
 export type RunMode = 'managed' | 'external'
 export type RepositoryMode = 'local' | 'demo'
 export type PolicyMode = 'deny' | 'ask' | 'allow'
@@ -130,6 +225,7 @@ export type AppSummary = {
   writeMBpm: number | null
   writeAlert: boolean
   description: string
+  usageHint?: string
   envKeyNames: string[]
   dataPaths: string[]
   outputPaths: string[]
@@ -358,6 +454,25 @@ export type McpConfig = {
   daemon: string
   note: string
 }
+export type McpTarget = {
+  id: string
+  label: string
+  format: 'json' | 'toml'
+  detected: boolean
+  installed: boolean
+  upToDate: boolean
+  configFile: string
+  parseError: string | null
+}
+export type McpTargetsStatus = {
+  entry: { command: string; args: string[]; env: Record<string, string> }
+  targets: McpTarget[]
+}
+export type McpInstallResult = {
+  entry: { command: string; args: string[]; env: Record<string, string> }
+  installed: { id: string; label: string; format: 'json' | 'toml'; configFile: string; backupFile: string | null }[]
+  targets: McpTarget[]
+}
 export type DaemonConfig = {
   root: string
   appsDir: string
@@ -380,7 +495,7 @@ export type ConfigPatch = { appsDir?: string; desktopDir?: string; backupsDir?: 
 export type ConfigUpdateResult = { config: DaemonConfig; migrated: string[]; previousAppsDir: string }
 // 目录只能用白名单 key 指代，接口不接收任意路径字符串。
 export type DirKey = 'appsDir' | 'desktopDir' | 'root' | 'backupsDir' | 'skill'
-export type OpenDirTarget = { key: DirKey } | { key: 'app'; appId: string }
+export type OpenDirTarget = { key: DirKey } | { key: 'app' | 'appOutputs'; appId: string }
 export type PickDirResult = { ok: true; path: string } | { ok: false; message: string }
 export type LauncherShortcut = { file: string; exists: boolean }
 export type SkillTargetStatus = {
@@ -412,13 +527,41 @@ export type Health = {
   extensions: Record<string, boolean>
 }
 export type AgentTraceEvent = {
-  type: 'pending_approval' | 'approval_resolved' | 'system_log' | 'app_state' | 'install_draft' | 'install_progress'
+  type:
+    | 'pending_approval'
+    | 'approval_resolved'
+    | 'system_log'
+    | 'app_state'
+    | 'install_draft'
+    | 'install_progress'
+    | 'uninstall_progress'
   payload: unknown
+}
+export type UninstallProgressEvent = {
+  appId: string
+  name: string
+  step: 'stop' | 'backup' | 'shortcut' | 'recycle' | 'externalPaths' | 'done' | 'failed'
+  status: 'running' | 'done' | 'skipped' | 'failed'
+  message: string
+  at: string
+  code?: string | null
 }
 
 // 装机草稿：AI 只能提方案，落盘必须由人在图形化向导里点「确认安装」。
 export type InstallDraftStatus = 'pending' | 'installing' | 'installed' | 'failed' | 'cancelled' | 'expired'
 export type InstallPhase = 'idle' | 'scaffold' | 'deps' | 'finalize' | 'done' | 'failed'
+export type InstallRiskTier = 'high' | 'medium' | 'low'
+export type InstallSecurityFinding = {
+  severity: 'red' | 'yellow' | string
+  rule?: string
+  title?: string
+  file?: string
+  line?: number
+  snippet?: string
+  riskTier?: InstallRiskTier
+  riskLabel?: string
+  plainReason?: string
+}
 export type InstallDraft = {
   draftId: string
   status: InstallDraftStatus
@@ -432,6 +575,7 @@ export type InstallDraft = {
     type: AppType
     name: string
     description: string
+    usageHint?: string
     source: { kind: 'local' | 'zip' | 'git'; path?: string; url?: string; ref?: string }
     port: number | null
     requirements?: { node?: string; python?: string; diskMB?: number; gpu?: boolean }
@@ -452,6 +596,7 @@ export type InstallDraft = {
   }
   icon: AppIconSpec | null
   acceptRisk: boolean
+  configuredSecrets?: Record<string, boolean>
   preflight: {
     ok: boolean
     environment?: unknown
@@ -464,6 +609,7 @@ export type InstallDraft = {
       blocked: boolean
       requiresConsent?: boolean
       redCount?: number
+      tierCounts?: { high: number; medium: number; low: number }
       reason?: string
       coverage?: string
     }
@@ -556,4 +702,12 @@ export interface AgentTraceRepository {
   createLauncherShortcut?(): Promise<{ file: string }>
   skillStatus?(signal?: AbortSignal): Promise<SkillStatus>
   installSkill?(targets?: string[]): Promise<SkillInstallResult>
+  mcpTargets?(signal?: AbortSignal): Promise<McpTargetsStatus>
+  installMcp?(targets?: string[]): Promise<McpInstallResult>
+  setDraftSecret?(
+    draftId: string,
+    key: string,
+    value: string,
+  ): Promise<{ draft: InstallDraft; key: string; configured: boolean }>
+  clearDraftSecret?(draftId: string, key: string): Promise<{ draft: InstallDraft; key: string; configured: boolean }>
 }

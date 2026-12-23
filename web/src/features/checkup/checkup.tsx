@@ -29,6 +29,7 @@ import type { AppSummary, AppType, CheckupItem, CheckupResult, Severity } from '
 import './checkup.css'
 
 const SEVERITY_ORDER: Record<Severity, number> = { high: 0, medium: 1, low: 2 }
+const checkupCache = new Map<string, { result: CheckupResult; apps: AppSummary[]; appsChanged: number }>()
 const RING_R = 31
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_R
 
@@ -176,6 +177,10 @@ export function CheckupPage() {
   const [toast, holder] = useToast()
   const writable = can('apps.write')
 
+  const appsChanged = trace.appsChanged
+  const appsChangedRef = useRef(appsChanged)
+  appsChangedRef.current = appsChanged
+
   const run = useCallback(
     async (signal?: AbortSignal) => {
       if (!repository) return
@@ -183,6 +188,7 @@ export function CheckupPage() {
       try {
         const [next, rows] = await Promise.all([repository.checkup(), repository.listApps({}, signal)])
         if (signal?.aborted) return
+        checkupCache.set(repository.mode, { result: next, apps: rows, appsChanged: appsChangedRef.current })
         setResult(next)
         setApps(rows)
         setPhase('ready')
@@ -197,15 +203,24 @@ export function CheckupPage() {
     [repository],
   )
   useEffect(() => {
-    setResult(null)
     setDoneKey('')
     setSeverityFilter('all')
+    if (!repository) return
+    const cached = checkupCache.get(repository.mode)
+    if (cached && cached.appsChanged === appsChangedRef.current) {
+      setResult(cached.result)
+      setApps(cached.apps)
+      setPhase('ready')
+      setMessage('')
+      setNow(Date.now())
+      return
+    }
+    setResult(null)
     const controller = new AbortController()
     void run(controller.signal)
     return () => controller.abort()
-  }, [run])
+  }, [repository, run])
   // 抽屉里停掉或卸载了软件：体检结果跟着刷新，但保留当前筛选与展开状态。
-  const appsChanged = trace.appsChanged
   const seenChanged = useRef(appsChanged)
   useEffect(() => {
     if (appsChanged === seenChanged.current) return

@@ -18,8 +18,8 @@ import type {
 
 export type ConnectionMode = 'probing' | RepositoryMode
 
-// AI 提交装机方案时的提示：只记草稿编号与名字，核对内容在装机向导里看。
-export type InstallNotice = { draftId: string; name: string }
+// AI 提交装机方案时的提示：同时跟踪待确认与后台安装中的草稿，关掉页面再重开也能接回进度。
+export type InstallNotice = { draftId: string; name: string; status: 'pending' | 'installing' }
 
 // 全站软件详情抽屉的请求：任何页面都能就地滑出详情，不再跳回「我的软件」。
 export type AppDetailRequest = { appId: string; title: string; autoUninstall: boolean; seq: number }
@@ -96,18 +96,34 @@ function createStore(): AgentTraceStore {
     }
     if (event.type === 'install_draft') {
       const payload = event.payload as { action?: string; draftId?: string; name?: string; status?: string }
-      const stillPending = payload.status === 'pending'
+      const activeStatus = payload.status === 'installing' || payload.status === 'pending' ? payload.status : null
       const same = snapshot.draftNotice?.draftId === payload.draftId
       publish({
         draftNotice:
-          payload.draftId && stillPending
-            ? { draftId: payload.draftId, name: payload.name ?? '未命名软件' }
+          payload.draftId && activeStatus
+            ? { draftId: payload.draftId, name: payload.name ?? '未命名软件', status: activeStatus }
             : same
               ? null
               : snapshot.draftNotice,
+        appsChanged: payload.status === 'installed' ? snapshot.appsChanged + 1 : snapshot.appsChanged,
         revision: snapshot.revision + 1,
       })
       return
+    }
+    if (event.type === 'install_progress') {
+      const payload = event.payload as { draftId?: string; phase?: string }
+      if (payload.phase === 'done' || payload.phase === 'failed') {
+        const same = Boolean(payload.draftId && snapshot.draftNotice?.draftId === payload.draftId)
+        publish({
+          draftNotice: same ? null : snapshot.draftNotice,
+          appsChanged: payload.phase === 'done' ? snapshot.appsChanged + 1 : snapshot.appsChanged,
+          revision: snapshot.revision + 1,
+        })
+        return
+      }
+    }
+    if ((event.type as string) === 'hello' && snapshot.repository && snapshot.draftNotice) {
+      void syncPendingDrafts(snapshot.repository, { reconcile: true })
     }
     publish({ revision: snapshot.revision + 1 })
   }
@@ -125,12 +141,33 @@ function createStore(): AgentTraceStore {
       /* 读取待审批失败不影响连接 */
     }
   }
-  async function syncPendingDrafts(repository: AgentTraceRepository) {
+  async function syncPendingDrafts(repository: AgentTraceRepository, { reconcile = false } = {}) {
     try {
       const drafts = await repository.installDrafts()
-      const pending = drafts.find((item) => item.status === 'pending')
-      if (pending && !snapshot.draftNotice) {
-        publish({ draftNotice: { draftId: pending.draftId, name: pending.plan.name || '未命名软件' } })
+      const active =
+        drafts.find((item) => item.status === 'installing') ?? drafts.find((item) => item.status === 'pending')
+      if (reconcile) {
+        if (active) {
+          publish({
+            draftNotice: {
+              draftId: active.draftId,
+              name: active.plan.name || '未命名软件',
+              status: active.status === 'installing' ? 'installing' : 'pending',
+            },
+          })
+        } else if (snapshot.draftNotice !== null) {
+          publish({ draftNotice: null })
+        }
+        return
+      }
+      if (active && !snapshot.draftNotice) {
+        publish({
+          draftNotice: {
+            draftId: active.draftId,
+            name: active.plan.name || '未命名软件',
+            status: active.status === 'installing' ? 'installing' : 'pending',
+          },
+        })
       }
     } catch {
       /* 读取待确认草稿失败不影响连接 */
@@ -285,7 +322,7 @@ export function ApprovalBanner() {
         <Status tone="warning">{approvalKindLabel(notice.kind)}</Status>
         <strong>{notice.title}</strong>
       </div>
-      <Link className="link" to="/logs?focus=approvals">
+      <Link className="bannerAction" to="/logs?focus=approvals">
         去审批
       </Link>
       <Button type="text" size="small" aria-label="关闭审批提示" onClick={agentTrace.dismissNotice}>
@@ -302,15 +339,20 @@ export function InstallDraftBanner() {
   if (!draftNotice) return null
   // 已经在这张草稿的向导页里，就不再重复提示「去核对」。
   if (installMatch?.params.draftId === draftNotice.draftId) return null
+  const installing = draftNotice.status === 'installing'
   return (
     <div className="approvalBanner" role="alert">
       <PackagePlus size={18} aria-hidden />
       <div className="bannerText">
-        <Status tone="info">装机确认</Status>
-        <strong>AI 提交了装机方案「{draftNotice.name}」，需要你核对后确认</strong>
+        <Status tone="info">{installing ? '正在安装' : '装机确认'}</Status>
+        <strong>
+          {installing
+            ? `「${draftNotice.name}」正在后台安装中，点击可查看实时进度`
+            : `AI 提交了装机方案「${draftNotice.name}」，需要你核对后确认`}
+        </strong>
       </div>
-      <Link className="link" to={`/install/${draftNotice.draftId}`}>
-        去核对
+      <Link className="bannerAction" to={`/install/${draftNotice.draftId}`}>
+        {installing ? '查看进度' : '去核对'}
       </Link>
       <Button type="text" size="small" aria-label="关闭装机提示" onClick={agentTrace.dismissDraftNotice}>
         <X size={15} />

@@ -25,6 +25,10 @@ export const initial = {
   cardStrength: 20,
   // 卡片底色：follow = 跟随壁纸磨砂；也可以指定一套主题（素白 / 雾蓝 / 森林 / 暮紫 / 暖沙）。
   cardSkin: 'follow',
+  // 自定义壁纸下的三档手感：遮罩浓度（%）、背景模糊（px）、卡片磨砂（px）。
+  wallpaperScrim: 0,
+  wallpaperBlur: 8,
+  cardFrost: 14,
   // 皮肤库里当前选中的壁纸 id；没选中或已删除时回落到第一张。
   wallpaperId: null as string | null,
   folded: false,
@@ -41,9 +45,45 @@ const PageSize = createContext(defaultPageSize)
 export const useDefaultPageSize = () => useContext(PageSize)
 export const modes = ['浅色', '深色', '跟随系统']
 export const densities: string[] = presets.map((p) => p.name)
+// 自定义皮肤三档手感的取值范围：遮罩浓度（%）、背景模糊（px）、卡片磨砂（px）。
+export const wallpaperTuning = {
+  scrim: { min: 0, max: 85 },
+  blur: { min: 0, max: 24 },
+  frost: { min: 0, max: 28 },
+} as const
+
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
+export function isCustomHex(value: string): boolean {
+  return HEX_COLOR.test(value)
+}
+
+function shiftHex(hex: string, ratio: number): string {
+  const r = parseInt(hex.slice(1, 3), 16)
+  const g = parseInt(hex.slice(3, 5), 16)
+  const b = parseInt(hex.slice(5, 7), 16)
+  const mix = (channel: number) =>
+    Math.min(255, Math.max(0, Math.round(ratio < 0 ? channel * (1 + ratio) : channel + (255 - channel) * ratio)))
+  return `#${[mix(r), mix(g), mix(b)].map((n) => n.toString(16).padStart(2, '0')).join('')}`
+}
+
+function contrastOnHex(hex: string): string {
+  const r = parseInt(hex.slice(1, 3), 16)
+  const g = parseInt(hex.slice(3, 5), 16)
+  const b = parseInt(hex.slice(5, 7), 16)
+  const brightness = (r * 299 + g * 587 + b * 114) / 1000
+  return brightness > 160 ? '#0F172A' : '#FFFFFF'
+}
+
+function skinGradientPair(hex: string, dark: boolean): readonly [string, string] {
+  return dark ? [shiftHex(hex, -0.68), shiftHex(hex, -0.78)] : [shiftHex(hex, 0.56), shiftHex(hex, 0.72)]
+}
 
 function clampPercent(raw: unknown, fallback: number) {
   return typeof raw === 'number' && Number.isFinite(raw) ? Math.min(100, Math.max(0, Math.round(raw))) : fallback
+}
+
+function clampRange(raw: unknown, fallback: number, min: number, max: number) {
+  return typeof raw === 'number' && Number.isFinite(raw) ? Math.min(max, Math.max(min, Math.round(raw))) : fallback
 }
 
 function read(pages: StartPages): Preferences {
@@ -55,12 +95,37 @@ function read(pages: StartPages): Preferences {
       strength: clampPercent(saved.strength, initial.strength),
       cardStrength: clampPercent(saved.cardStrength, initial.cardStrength),
       cardSkin:
-        saved.cardSkin === 'follow' || tokens.skins.some((s) => s.id === saved.cardSkin)
-          ? saved.cardSkin
+        saved.cardSkin === 'follow' ||
+        tokens.skins.some((s) => s.id === saved.cardSkin) ||
+        (typeof saved.cardSkin === 'string' && isCustomHex(saved.cardSkin))
+          ? typeof saved.cardSkin === 'string' && isCustomHex(saved.cardSkin)
+            ? saved.cardSkin.toLowerCase()
+            : saved.cardSkin
           : initial.cardSkin,
+      wallpaperScrim: clampRange(
+        saved.wallpaperScrim,
+        initial.wallpaperScrim,
+        wallpaperTuning.scrim.min,
+        wallpaperTuning.scrim.max,
+      ),
+      wallpaperBlur: clampRange(
+        saved.wallpaperBlur,
+        initial.wallpaperBlur,
+        wallpaperTuning.blur.min,
+        wallpaperTuning.blur.max,
+      ),
+      cardFrost: clampRange(saved.cardFrost, initial.cardFrost, wallpaperTuning.frost.min, wallpaperTuning.frost.max),
       wallpaperId: typeof saved.wallpaperId === 'string' ? saved.wallpaperId : null,
-      skin: saved.skin === 'custom' ? 'custom' : (tokens.skins.find((s) => s.id === saved.skin)?.id ?? initial.skin),
-      accent: tokens.accents.find((s) => s.id === saved.accent)?.id ?? initial.accent,
+      skin:
+        saved.skin === 'custom'
+          ? 'custom'
+          : typeof saved.skin === 'string' && isCustomHex(saved.skin)
+            ? saved.skin.toLowerCase()
+            : (tokens.skins.find((s) => s.id === saved.skin)?.id ?? initial.skin),
+      accent:
+        typeof saved.accent === 'string' && isCustomHex(saved.accent)
+          ? saved.accent.toLowerCase()
+          : (tokens.accents.find((s) => s.id === saved.accent)?.id ?? initial.accent),
       folded: saved.folded === true,
       reduceMotion: saved.reduceMotion === true,
       reduceTransparency: saved.reduceTransparency === true,
@@ -88,7 +153,9 @@ export function useMedia(query: string) {
 }
 
 export function background(id: string, index: number) {
-  const [a, b] = tokens.skins.find((s) => s.id === id)!.colors[index]
+  const [a, b] = isCustomHex(id)
+    ? skinGradientPair(id, index === 1)
+    : (tokens.skins.find((s) => s.id === id) ?? tokens.skins[0]).colors[index]
   if (id === 'default') return a
   return (
     'radial-gradient(85% 76% at 8% 0%, ' +
@@ -176,7 +243,17 @@ export function usePreferences(startPages: StartPages = [], pageId?: string) {
   const reducedTransparency = value.reduceTransparency || systemTransparency
   const dark = value.mode === '深色' || (value.mode === '跟随系统' && system)
   const index = dark ? 1 : 0
-  const [accent, hover, active] = tokens.accents.find((a) => a.id === value.accent)!.colors[index]
+  const accentPreset = tokens.accents.find((a) => a.id === value.accent)
+  const [accent, hover, active] = accentPreset
+    ? accentPreset.colors[index]
+    : isCustomHex(value.accent)
+      ? [value.accent, shiftHex(value.accent, dark ? 0.16 : -0.12), shiftHex(value.accent, dark ? 0.3 : -0.22)]
+      : tokens.accents[0].colors[index]
+  const onAccent = accentPreset
+    ? tokens.colors['color.onAccent'][index]
+    : isCustomHex(value.accent)
+      ? contrastOnHex(value.accent)
+      : tokens.colors['color.onAccent'][index]
   // DESIGN_REFERENCE §3.3, error foreground is independent of the interaction accent.
   const colorError = dark ? '#FDA4AF' : '#BE123C'
   const softControl = { colorBorder: tokens.colors['color.border'][index], colorError }
@@ -199,31 +276,44 @@ export function usePreferences(startPages: StartPages = [], pageId?: string) {
       root.style.setProperty('--' + name.replaceAll('.', '-'), pair[index])
     // Use opaque surfaces so the perceived tint stays even across scrolling content.
     const isCustomWallpaper = value.skin === 'custom' && customWallpaper !== null
+    const isCustomSkinColor = isCustomHex(value.skin)
     const skinEntry = tokens.skins.find((s) => s.id === value.skin) ?? tokens.skins.find((s) => s.id === initial.skin)!
-    const [a, b] = skinEntry.colors[index]
-    // 卡片底色：跟随壁纸磨砂，或用指定主题的色调；两者都跟着「卡片背景强度」联动。
+    const [a, b] = isCustomSkinColor ? skinGradientPair(value.skin, dark) : skinEntry.colors[index]
+    // 卡片底色：跟随壁纸磨砂，指定预设主题或自定义颜色；强度都跟着「卡片背景强度」联动。
+    const isCustomCardColor = isCustomHex(value.cardSkin)
     const cardEntry = tokens.skins.find((s) => s.id === value.cardSkin)
     const [ca, cb] = (cardEntry ?? skinEntry).colors[index]
     const tint = value.skin === 'default' || isCustomWallpaper ? 0 : Math.sqrt(value.strength / 100)
     const cardRatio = value.skin === 'default' ? 0 : value.cardStrength / 100
     if (isCustomWallpaper) root.dataset.wallpaper = 'true'
     else delete root.dataset.wallpaper
-    root.dataset.cardSkin = cardEntry ? value.cardSkin : 'follow'
+    root.dataset.cardSkin = isCustomCardColor ? 'custom' : cardEntry ? value.cardSkin : 'follow'
     const safeUrl = isCustomWallpaper ? customWallpaper.replace(/["\\]/g, '\\$&') : ''
+    // 减少透明效果开启时，遮罩、模糊、磨砂一律不生效，交回给实色表面。
+    const scrim = reducedTransparency ? 0 : value.wallpaperScrim
+    const blur = reducedTransparency ? 0 : value.wallpaperBlur
+    const frost = reducedTransparency ? 0 : value.cardFrost
     const vars = {
       'skin-tone': 'color-mix(in srgb, ' + a + ' 70%, ' + b + ')',
       'sidebar-weight': tint * (dark ? 74 : 46) + '%',
       'header-weight': tint * (dark ? 60 : 36) + '%',
       'card-weight': cardRatio * (dark ? 56 : 40) + '%',
-      'card-tone': 'color-mix(in srgb, ' + ca + ' 70%, ' + cb + ')',
+      'card-tone': isCustomCardColor ? value.cardSkin : 'color-mix(in srgb, ' + ca + ' 70%, ' + cb + ')',
       // 跟随壁纸：卡片只留一层淡白雾（18%–66%），壁纸直接透出来；强度越高白雾越浓。
       'wallpaper-card-opacity': isCustomWallpaper ? Math.round(18 + (value.cardStrength / 100) * 48) + '%' : '100%',
+      // 三档手感走 CSS 变量：整页与设置页的「实时预览」小窗共用同一组值。
+      'wallpaper-scrim': scrim > 0 ? `color-mix(in srgb, var(--color-canvas) ${scrim}%, transparent)` : 'transparent',
+      'wallpaper-blur': blur + 'px',
+      'card-frost': frost + 'px',
+      'color-onAccent': onAccent,
       accent,
-      skin: isCustomWallpaper ? `center / cover no-repeat url("${safeUrl}")` : background(skinEntry.id, index),
+      skin: isCustomWallpaper
+        ? `center / cover no-repeat url("${safeUrl}")`
+        : background(isCustomSkinColor ? value.skin : skinEntry.id, index),
       strength: String(isCustomWallpaper ? 0.14 + (value.strength / 100) * 0.68 : value.strength / 100),
     }
     for (const [name, v] of Object.entries(vars)) root.style.setProperty('--' + name, v)
-  }, [value, customWallpaper, dark, density, index, accent, reducedMotion, reducedTransparency])
+  }, [value, customWallpaper, dark, density, index, accent, onAccent, reducedMotion, reducedTransparency])
   useEffect(() => {
     try {
       localStorage.setItem(key, JSON.stringify(value))
@@ -287,7 +377,7 @@ export function usePreferences(startPages: StartPages = [], pageId?: string) {
         colorBgContainer: tokens.colors['color.surface'][index],
         colorBgElevated: tokens.colors['color.surface.elevated'][index],
         colorBorder: tokens.colors['color.border'][index],
-        colorTextLightSolid: tokens.colors['color.onAccent'][index],
+        colorTextLightSolid: onAccent,
       },
       components: {
         Modal: { borderRadiusLG: radii.lg },
@@ -313,7 +403,7 @@ export function usePreferences(startPages: StartPages = [], pageId?: string) {
           colorPrimary: accent,
           colorPrimaryHover: hover,
           colorPrimaryActive: active,
-          primaryColor: tokens.colors['color.onAccent'][index],
+          primaryColor: onAccent,
         },
         Form: { colorError, itemMarginBottom: density.block * scale, verticalLabelPadding: '0 0 var(--space-2)' },
         Input: { ...softControl, paddingInline: spaces[3] * scale },

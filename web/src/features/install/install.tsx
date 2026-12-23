@@ -8,7 +8,9 @@ import {
   Bot,
   Box,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
+  Copy,
   Cpu,
   Database,
   FileCode2,
@@ -17,6 +19,7 @@ import {
   HardDriveDownload,
   HelpCircle,
   KeyRound,
+  Loader2,
   PackageCheck,
   PackagePlus,
   Pencil,
@@ -36,17 +39,24 @@ import { Flash, Pill, PillStatus, useFlash } from '../../components/patterns/kit
 import { agentTrace, agentTraceScope, useTrace } from '../../app/bootstrap/agenttrace'
 import { useStore } from '../../app/bootstrap/scope'
 import { ApiError, failureText } from '../../services/agenttrace-api'
+import { copyText } from '../../lib/clipboard'
 import { BUILTIN_ICON_LABELS, ICON_BASE_LABELS, TypeIcon } from '../apps/type-icon'
+import { usageGuideFor } from '../apps/format'
 import {
+  DAEMON_CLOSED_LOOP,
   DEMO_AI_PROMPT,
   DEMO_MCP_PAYLOAD,
   DEMO_RECON_STEPS,
-  INSTALL_PIPELINE_STAGES,
+  MCP_FORBIDDEN_ACTIONS,
+  MCP_TOOLS_GROUPS,
+  parseInlineMarkdown,
+  parseSkillMarkdown,
   REAL_SKILL_MD,
 } from './demo-protocol'
 import {
   BUILTIN_ICON_NAMES,
   ICON_BASES,
+  isHexIconBase,
   type AppParam,
   type AppType,
   type BuiltinIconName,
@@ -59,6 +69,27 @@ import {
 import './install.css'
 
 const plainText = (text: string | null | undefined) => text ?? ''
+
+function buildInstallFailurePrompt(draft: InstallDraft, logLines: string[]): string {
+  const src = draft.plan.source
+  const sourceText =
+    src.kind === 'git'
+      ? `Git(${src.url ?? ''})`
+      : src.kind === 'zip'
+        ? `Zip(${src.path ?? ''})`
+        : `Local(${src.path ?? ''})`
+  const lines = [
+    `我在 AgentTrace 安装「${draft.plan.name || draft.plan.id}」（形态：${draft.plan.type}，来源：${sourceText}）时失败了，请帮我分析原因并给出修复方案（如需修改参数或补充兼容适配，请重新生成装机草稿）：`,
+    `- 草稿 ID：${draft.draftId}`,
+    `- 错误码：${draft.error?.code ?? 'UNKNOWN'}`,
+    `- 错误信息：${draft.error?.message ?? '安装中途出错了'}`,
+  ]
+  const tail = logLines.slice(-25)
+  if (tail.length > 0) {
+    lines.push('- 安装日志尾部：', '```', ...tail, '```')
+  }
+  return lines.join('\n')
+}
 
 const NAME_MAX = 40
 const DESC_MAX = 200
@@ -87,6 +118,13 @@ const ICON_EXTENSIONS: Record<string, string> = {
   '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+}
+// 72 个内置图标按 4×6 分页：每页 24 个，共 3 页。
+const ICONS_PER_PAGE = 24
+const ICON_PAGES = Array.from({ length: Math.ceil(BUILTIN_ICON_NAMES.length / ICONS_PER_PAGE) }, (_, index) => index)
+function iconPageOf(name: BuiltinIconName) {
+  const index = BUILTIN_ICON_NAMES.indexOf(name)
+  return index < 0 ? 0 : Math.floor(index / ICONS_PER_PAGE)
 }
 const TYPE_TITLES: Record<AppType, string> = {
   web_service: '网页工具',
@@ -147,6 +185,9 @@ type SecurityFinding = {
   title: string
   detail: string
   location: string
+  riskTier: 'high' | 'medium' | 'low'
+  riskLabel: string
+  plainReason: string
 }
 
 type SecurityBucket = {
@@ -213,7 +254,16 @@ function iconMime(file: File) {
 
 function parseFinding(raw: unknown): SecurityFinding {
   if (typeof raw === 'string') {
-    return { severity: 'yellow', rule: 'other', title: '安全提醒', detail: plainText(raw), location: '' }
+    return {
+      severity: 'yellow',
+      rule: 'other',
+      title: '安全提醒',
+      detail: plainText(raw),
+      location: '',
+      riskTier: 'medium',
+      riskLabel: '需留意 · 无法判断意图',
+      plainReason: '静态扫描无法完全确认具体意图，请确认软件来源可信。',
+    }
   }
   if (raw && typeof raw === 'object') {
     const record = raw as Record<string, unknown>
@@ -230,9 +280,58 @@ function parseFinding(raw: unknown): SecurityFinding {
     const file = typeof record.file === 'string' ? record.file.trim() : ''
     const line = typeof record.line === 'number' && record.line > 0 ? `第 ${record.line} 行` : ''
     const location = [file, line].filter(Boolean).join(' · ')
-    return { severity, rule, title: String(title), detail: String(detail), location }
+    const riskTier =
+      record.riskTier === 'high' || record.riskTier === 'medium' || record.riskTier === 'low'
+        ? record.riskTier
+        : severity === 'red'
+          ? 'high'
+          : 'medium'
+    const riskLabel =
+      typeof record.riskLabel === 'string' && record.riskLabel.trim()
+        ? record.riskLabel.trim()
+        : riskTier === 'high'
+          ? '高风险 · 危险操作'
+          : riskTier === 'low'
+            ? '低风险 · 常见正常行为'
+            : '需留意 · 无法判断意图'
+    const plainReason =
+      typeof record.plainReason === 'string' && record.plainReason.trim()
+        ? record.plainReason.trim()
+        : riskTier === 'high'
+          ? '命中明确的高危操作规则，请谨慎核对来源。'
+          : '静态扫描无法完全确认具体意图，请确认软件来源可信。'
+    return { severity, rule, title: String(title), detail: String(detail), location, riskTier, riskLabel, plainReason }
   }
-  return { severity: 'yellow', rule: 'other', title: String(raw), detail: '', location: '' }
+  return {
+    severity: 'yellow',
+    rule: 'other',
+    title: String(raw),
+    detail: '',
+    location: '',
+    riskTier: 'medium',
+    riskLabel: '需留意 · 无法判断意图',
+    plainReason: '静态扫描无法完全确认具体意图，请确认软件来源可信。',
+  }
+}
+
+function renderFindingItem(item: SecurityFinding, key: number) {
+  return (
+    <li key={key} className="installFindingItem" data-tier={item.riskTier}>
+      <div className="installFindingHead">
+        <span className="installRiskTag" data-tier={item.riskTier}>
+          {item.riskLabel}
+        </span>
+        <strong>{item.title}</strong>
+      </div>
+      <p className="installFindingReason">{item.plainReason}</p>
+      {(item.detail || item.location) && (
+        <div className="installFindingCode">
+          {item.detail && <span className="installMono">{item.detail}</span>}
+          {item.location && <span className="installNote">{item.location}</span>}
+        </div>
+      )}
+    </li>
+  )
 }
 
 function buildSecurityBuckets(security: InstallDraft['preflight']['security']): SecurityBucket[] {
@@ -267,6 +366,27 @@ function stepIndex(phase: InstallPhase) {
   return index < 0 ? 0 : index
 }
 
+function renderInlineMd(text: string) {
+  return parseInlineMarkdown(text).map((part, idx) => {
+    if (part.kind === 'bold') return <strong key={idx}>{part.text}</strong>
+    if (part.kind === 'code') {
+      return (
+        <code key={idx} className="installMdCode">
+          {part.text}
+        </code>
+      )
+    }
+    if (part.kind === 'link') {
+      return (
+        <span key={idx} className="installMdRef" title={part.href}>
+          {part.label}
+        </span>
+      )
+    }
+    return <span key={idx}>{part.text}</span>
+  })
+}
+
 export function InstallPage() {
   const { draftId = '' } = useParams()
   const { store } = useStore(agentTraceScope)
@@ -285,6 +405,9 @@ export function InstallPage() {
   const [modalBucketKey, setModalBucketKey] = useState<string | null>(null)
   const [iconPopoverOpen, setIconPopoverOpen] = useState(false)
   const [iconTab, setIconTab] = useState<'builtin' | 'upload'>('builtin')
+  const [iconPage, setIconPage] = useState(0)
+  // 取色器拖动期间的即时底色：先本地预览，停手后再落盘。
+  const [pickerHex, setPickerHex] = useState('')
 
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -295,13 +418,24 @@ export function InstallPage() {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [askCancel, setAskCancel] = useState(false)
+  const [askMissingSecrets, setAskMissingSecrets] = useState(false)
   const [saved, bumpSaved] = useFlash()
+  const [copiedPrompt, bumpCopiedPrompt] = useFlash()
+  const [elapsedSec, setElapsedSec] = useState(0)
+  const [iconUploading, setIconUploading] = useState(false)
+  const [secretEditor, setSecretEditor] = useState<Record<string, boolean>>({})
+  const [secretValue, setSecretValue] = useState<Record<string, string>>({})
+  const [secretErrors, setSecretErrors] = useState<Record<string, string>>({})
+  const [secretBusy, setSecretBusy] = useState('')
 
   const fileInput = useRef<HTMLInputElement>(null)
   const iconAnchorRef = useRef<HTMLDivElement>(null)
   const iconPopoverRef = useRef<HTMLDivElement>(null)
   const defaultParamsRef = useRef<{ draftId: string; values: Record<string, ParamValue> } | null>(null)
   const saveSeqRef = useRef(0)
+  const colorTimerRef = useRef<number | null>(null)
+
+  const parsedSkill = useMemo(() => parseSkillMarkdown(REAL_SKILL_MD), [])
 
   const applyDraft = useCallback((next: InstallDraft) => {
     setDraft(next)
@@ -346,6 +480,13 @@ export function InstallPage() {
     setProtocolOpen(false)
     setModalBucketKey(null)
     setIconPopoverOpen(false)
+    setIconPage(0)
+    setPickerHex('')
+    setIconUploading(false)
+    setSecretEditor({})
+    setSecretValue({})
+    setSecretErrors({})
+    setSecretBusy('')
     const controller = new AbortController()
     void load(controller.signal)
     return () => controller.abort()
@@ -404,8 +545,11 @@ export function InstallPage() {
             }
           : current,
       )
+      if (payload.phase === 'done' || payload.phase === 'failed') {
+        void load()
+      }
     })
-  }, [repository, draftId])
+  }, [repository, draftId, load])
 
   useEffect(() => {
     if (!repository || draft?.status !== 'installing') return
@@ -414,6 +558,18 @@ export function InstallPage() {
     }, POLL_MS)
     return () => window.clearInterval(timer)
   }, [repository, draftId, draft?.status, applyDraft])
+
+  useEffect(() => {
+    if (draft?.status !== 'installing') {
+      setElapsedSec(0)
+      return
+    }
+    const anchor = Date.parse(draft.updatedAt || draft.progress?.at || '') || Date.now()
+    const tick = () => setElapsedSec(Math.max(0, Math.floor((Date.now() - anchor) / 1000)))
+    tick()
+    const timer = window.setInterval(tick, 1000)
+    return () => window.clearInterval(timer)
+  }, [draft?.status, draft?.updatedAt, draft?.progress?.at])
 
   const buckets = useMemo(() => (draft ? buildSecurityBuckets(draft.preflight.security) : []), [draft])
   const activeBucket = useMemo(
@@ -506,7 +662,29 @@ export function InstallPage() {
   }
 
   async function chooseIcon(iconName: BuiltinIconName, base: IconBase) {
+    // 手动选图标或底色时取消排队中的取色保存，避免旧颜色回写盖掉新选择。
+    if (colorTimerRef.current !== null) {
+      window.clearTimeout(colorTimerRef.current)
+      colorTimerRef.current = null
+    }
     await save({ icon: { kind: 'builtin', name: iconName, base } }, 'saved')
+  }
+
+  // 颜料盘拖动时每个像素都会触发事件：先本地预览，停顿后再写草稿。
+  function previewCustomBase(hex: string) {
+    if (!isHexIconBase(hex)) return
+    setPickerHex(hex)
+    if (colorTimerRef.current !== null) window.clearTimeout(colorTimerRef.current)
+    colorTimerRef.current = window.setTimeout(() => {
+      colorTimerRef.current = null
+      void chooseIcon(currentName, hex)
+    }, 220)
+  }
+
+  // 打开选图框前先等在途保存落盘：名称/简介的失焦保存还在途时，图标上传会和它抢同一个草稿。
+  async function pickIconFile() {
+    await waitForSaves()
+    fileInput.current?.click()
   }
 
   async function uploadIcon(file: File) {
@@ -520,7 +698,10 @@ export function InstallPage() {
       return
     }
     if (!repository) return
+    // 选图期间窗口失焦会触发名称/简介的 onBlur 保存，这里再等一次，避免上传结果被旧草稿覆盖。
+    await waitForSaves()
     setBusy('icon')
+    setIconUploading(true)
     try {
       applyDraft(await repository.uploadDraftIcon(draftId, file))
       bumpSaved()
@@ -529,6 +710,7 @@ export function InstallPage() {
       setError(failureText(failure, '图标没有上传成功'))
     } finally {
       setBusy('')
+      setIconUploading(false)
     }
   }
 
@@ -680,6 +862,10 @@ export function InstallPage() {
   const modifiedParamCount = draft.plan.params.filter(
     (item) => item.type !== 'secret' && paramDraft[item.key] !== defaultParamValues[item.key],
   ).length
+  const secretWritable = Boolean(repository.setDraftSecret && repository.clearDraftSecret)
+  const missingRequiredSecrets = draft.plan.params.filter(
+    (param) => param.type === 'secret' && param.required === true && !draft.configuredSecrets?.[param.key],
+  )
 
   async function commitParamValue(param: AppParam, nextValue: ParamValue) {
     const err = validateSingleParam(param, nextValue)
@@ -688,6 +874,48 @@ export function InstallPage() {
     if (nextValue === param.value) return true
     await save({ paramValues: { [param.key]: nextValue } }, 'saved')
     return true
+  }
+
+  // 密钥就地填写：只落本机独立暂存/笼内 .env，接口不回显明文，草稿里只记是否已配置。
+  async function saveSecret(param: AppParam) {
+    if (!repository || !repository.setDraftSecret) return
+    const value = (secretValue[param.key] ?? '').trim()
+    if (value === '') {
+      setSecretErrors((prev) => ({ ...prev, [param.key]: '密钥不能为空' }))
+      return
+    }
+    setSecretBusy(param.key)
+    setSecretErrors((prev) => ({ ...prev, [param.key]: '' }))
+    setError('')
+    try {
+      const result = await repository.setDraftSecret(draftId, param.key, value)
+      applyDraft(result.draft)
+      setSecretValue((prev) => ({ ...prev, [param.key]: '' }))
+      setSecretEditor((prev) => ({ ...prev, [param.key]: false }))
+      bumpSaved()
+    } catch (failure) {
+      setSecretErrors((prev) => ({ ...prev, [param.key]: failureText(failure, '密钥没有保存成功') }))
+    } finally {
+      setSecretBusy('')
+    }
+  }
+
+  async function clearSecret(param: AppParam) {
+    if (!repository || !repository.clearDraftSecret) return
+    setSecretBusy(param.key)
+    setSecretErrors((prev) => ({ ...prev, [param.key]: '' }))
+    setError('')
+    try {
+      const result = await repository.clearDraftSecret(draftId, param.key)
+      applyDraft(result.draft)
+      setSecretValue((prev) => ({ ...prev, [param.key]: '' }))
+      setSecretEditor((prev) => ({ ...prev, [param.key]: false }))
+      bumpSaved()
+    } catch (failure) {
+      setSecretErrors((prev) => ({ ...prev, [param.key]: failureText(failure, '密钥没有清空成功') }))
+    } finally {
+      setSecretBusy('')
+    }
   }
 
   async function resetParamsToDefault() {
@@ -726,6 +954,9 @@ export function InstallPage() {
   const currentIcon: InstallDraft['icon'] = draft.icon
   const currentBase: IconBase = currentIcon?.kind === 'builtin' ? currentIcon.base : 'blue'
   const currentName: BuiltinIconName = currentIcon?.kind === 'builtin' ? currentIcon.name : 'notebook'
+  const previewBase: IconBase = isHexIconBase(pickerHex) ? pickerHex : currentBase
+  const pickerValue = isHexIconBase(pickerHex) ? pickerHex : isHexIconBase(currentBase) ? currentBase : ''
+  const pageIcons = BUILTIN_ICON_NAMES.slice(iconPage * ICONS_PER_PAGE, (iconPage + 1) * ICONS_PER_PAGE)
   const failureDetails = (draft.error?.details ?? null) as {
     rollback?: { rolledBack?: boolean; recycleError?: { message?: string } } | null
     logTail?: { runtime?: string[]; install?: string[] } | null
@@ -751,7 +982,7 @@ export function InstallPage() {
             {demo && draft.draftId === 'demo-sample' && (
               <div className="installHeaderTools">
                 <Pill kind="soft" icon={<FileCode2 size={13} />} onClick={() => setProtocolOpen(true)}>
-                  查看三层真实协议
+                  三层协作架构与协议演示
                 </Pill>
                 {editable && theaterStage === 'done' && (
                   <Pill kind="ghost" icon={<Sparkles size={13} />} onClick={() => setTheaterStage('prompt')}>
@@ -791,6 +1022,21 @@ export function InstallPage() {
             </nav>
           )}
         </header>
+
+        {/* 选图用的 input 常驻挂载：气泡在选图期间关闭也不会卸载它，onChange 不会丢。 */}
+        <input
+          ref={fileInput}
+          className="installFile"
+          type="file"
+          accept="image/png,image/jpeg,image/svg+xml,image/x-icon,image/vnd.microsoft.icon,.png,.jpg,.jpeg,.svg,.ico"
+          aria-label="上传自定义图标"
+          disabled={demo}
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (file) void uploadIcon(file)
+          }}
+        />
 
         {error && (
           <p className="installError" role="alert">
@@ -912,7 +1158,9 @@ export function InstallPage() {
                   </HoverCard>
                 </div>
                 <span className="installNote">
-                  已扫描 {security.scannedFiles} 个文件 · 共 {security.findingCount} 条特征提醒
+                  {security.tierCounts && security.findingCount > 0
+                    ? `已扫描 ${security.scannedFiles} 个文件 · 高风险 ${security.tierCounts.high} · 需留意 ${security.tierCounts.medium} · 低风险常规 ${security.tierCounts.low}`
+                    : `已扫描 ${security.scannedFiles} 个文件 · 共 ${security.findingCount} 条特征提醒`}
                 </span>
               </div>
             </div>
@@ -1024,7 +1272,11 @@ export function InstallPage() {
                     void save({ acceptRisk: checked })
                   }}
                 />
-                <span>我已阅读上述高危特征并了解风险，仍继续安装</span>
+                <span>
+                  {security.level === 'red'
+                    ? '我已阅读上述高危特征并了解风险，仍继续安装'
+                    : '我已了解上述常规联网/脚本提醒，确认继续安装'}
+                </span>
               </label>
             )}
 
@@ -1059,7 +1311,12 @@ export function InstallPage() {
                   title="点击更换软件图标或底色"
                   aria-label="更换软件图标"
                   aria-expanded={iconPopoverOpen}
-                  onClick={() => setIconPopoverOpen((v) => !v)}
+                  aria-busy={iconUploading}
+                  onClick={() => {
+                    // 每次打开气泡都定位到当前已选图标所在的那一页。
+                    if (!iconPopoverOpen) setIconPage(iconPageOf(currentName))
+                    setIconPopoverOpen(!iconPopoverOpen)
+                  }}
                 >
                   <TypeIcon
                     type={draft.plan.type}
@@ -1073,7 +1330,14 @@ export function InstallPage() {
                     <Pencil size={11} />
                   </span>
                 </button>
-                <span className="installIconHint">点图标换样式</span>
+                {iconUploading ? (
+                  <span className="installIconHint" data-busy="true" role="status">
+                    <Loader2 size={12} className="installSpin anticon-spin" aria-hidden="true" />
+                    正在上传图标…
+                  </span>
+                ) : (
+                  <span className="installIconHint">点图标换样式</span>
+                )}
 
                 {iconPopoverOpen && (
                   <div className="installIconPopover" ref={iconPopoverRef} role="dialog" aria-label="选择软件图标">
@@ -1117,12 +1381,33 @@ export function InstallPage() {
                               data-selected={
                                 currentIcon?.kind === 'builtin' && currentIcon.base === base ? 'true' : undefined
                               }
-                              onClick={() => void chooseIcon(currentName, base)}
+                              onClick={() => {
+                                setPickerHex('')
+                                void chooseIcon(currentName, base)
+                              }}
                             />
                           ))}
+                          <label
+                            className="installColorPick"
+                            data-selected={isHexIconBase(previewBase) ? 'true' : undefined}
+                            title={isHexIconBase(previewBase) ? '自选底色 ' + previewBase : '自选底色'}
+                          >
+                            <input
+                              type="color"
+                              className="installColorInput"
+                              aria-label="自选底色"
+                              value={pickerValue}
+                              onInput={(event) => previewCustomBase(event.currentTarget.value)}
+                              onChange={(event) => previewCustomBase(event.currentTarget.value)}
+                            />
+                          </label>
                         </div>
-                        <div className="installIconGrid" role="group" aria-label="内置图标">
-                          {BUILTIN_ICON_NAMES.map((item) => (
+                        <div
+                          className="installIconGrid"
+                          role="group"
+                          aria-label={'内置图标 第 ' + (iconPage + 1) + ' 页'}
+                        >
+                          {pageIcons.map((item) => (
                             <button
                               key={item}
                               type="button"
@@ -1133,38 +1418,58 @@ export function InstallPage() {
                               data-selected={
                                 currentIcon?.kind === 'builtin' && currentIcon.name === item ? 'true' : undefined
                               }
-                              onClick={() => void chooseIcon(item, currentBase)}
+                              onClick={() => void chooseIcon(item, previewBase)}
                             >
                               <TypeIcon
                                 type={draft.plan.type}
-                                icon={{ kind: 'builtin', name: item, base: currentBase }}
+                                icon={{ kind: 'builtin', name: item, base: previewBase }}
                               />
                             </button>
                           ))}
                         </div>
+                        <div className="installIconPager" role="group" aria-label="图标分页">
+                          <button
+                            type="button"
+                            className="installIconPagerBtn"
+                            aria-label="上一页"
+                            disabled={iconPage === 0}
+                            onClick={() => setIconPage((page) => Math.max(0, page - 1))}
+                          >
+                            <ChevronLeft size={14} aria-hidden="true" />
+                          </button>
+                          {ICON_PAGES.map((index) => (
+                            <button
+                              key={index}
+                              type="button"
+                              className="installIconPagerBtn"
+                              data-active={iconPage === index ? 'true' : undefined}
+                              aria-label={'第 ' + (index + 1) + ' 页'}
+                              aria-current={iconPage === index ? 'page' : undefined}
+                              onClick={() => setIconPage(index)}
+                            >
+                              {index + 1}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            className="installIconPagerBtn"
+                            aria-label="下一页"
+                            disabled={iconPage === ICON_PAGES.length - 1}
+                            onClick={() => setIconPage((page) => Math.min(ICON_PAGES.length - 1, page + 1))}
+                          >
+                            <ChevronRight size={14} aria-hidden="true" />
+                          </button>
+                        </div>
                       </div>
                     ) : (
                       <div className="installPopoverBody">
-                        <input
-                          ref={fileInput}
-                          className="installFile"
-                          type="file"
-                          accept="image/png,image/jpeg,image/svg+xml,image/x-icon,image/vnd.microsoft.icon,.png,.jpg,.jpeg,.svg,.ico"
-                          aria-label="上传自定义图标"
-                          disabled={demo}
-                          onChange={(event) => {
-                            const file = event.target.files?.[0]
-                            event.target.value = ''
-                            if (file) void uploadIcon(file)
-                          }}
-                        />
                         <div className="installActions">
                           <Pill
                             kind="outline"
                             icon={<PackagePlus size={13} />}
                             disabled={demo || busy !== ''}
                             loading={busy === 'icon'}
-                            onClick={() => fileInput.current?.click()}
+                            onClick={() => void pickIconFile()}
                           >
                             选择本地图片
                           </Pill>
@@ -1180,9 +1485,11 @@ export function InstallPage() {
                           )}
                         </div>
                         <span className="installNote">
-                          {demo
-                            ? '演示模式不能上传本地文件；本机使用时支持 PNG / JPG / SVG / ICO（512 KB 内）'
-                            : '支持 PNG / JPG / SVG / ICO，不超过 512 KB'}
+                          {iconUploading
+                            ? '正在上传图标…'
+                            : demo
+                              ? '演示模式不能上传本地文件；本机使用时支持 PNG / JPG / SVG / ICO（512 KB 内）'
+                              : '支持 PNG / JPG / SVG / ICO，不超过 512 KB'}
                         </span>
                       </div>
                     )}
@@ -1379,6 +1686,9 @@ export function InstallPage() {
                 const value = paramDraft[param.key]
                 const rowError = paramErrors[param.key] ?? ''
                 const modified = param.type !== 'secret' && value !== defaultParamValues[param.key]
+                const secretConfigured = param.type === 'secret' && draft.configuredSecrets?.[param.key] === true
+                const secretEditing = secretEditor[param.key] === true
+                const secretError = secretErrors[param.key] ?? ''
                 return (
                   <div key={param.key} className="installParamRow" data-error={rowError || undefined}>
                     <div className="installParamInfo">
@@ -1398,8 +1708,14 @@ export function InstallPage() {
                             <HelpCircle size={14} />
                           </button>
                         </HoverCard>
+                        {param.required === true && <span className="installParamRequired">启动前必填</span>}
                         {modified && <span className="installParamModified">已修改</span>}
                       </div>
+                      {param.required === true && (
+                        <span className="installParamRequiredHint">
+                          该软件启动前需要配置该项，未填写可能导致安装验收或启动失败。
+                        </span>
+                      )}
                     </div>
 
                     <div className="installParamControl">
@@ -1490,12 +1806,78 @@ export function InstallPage() {
                       )}
 
                       {param.type === 'secret' && (
-                        <div className="installSecretNote">
-                          <PillStatus tone="info">
-                            <KeyRound size={12} aria-hidden="true" />
-                            装好后在软件详情填写
-                          </PillStatus>
-                          <span>仅存本机 .env，草稿阶段不保存明文</span>
+                        <div className="installSecret">
+                          <div className="installSecretNote">
+                            <PillStatus tone={secretConfigured ? 'success' : 'neutral'}>
+                              <KeyRound size={12} aria-hidden="true" />
+                              {secretConfigured ? '已配置 ••••••' : '未配置'}
+                            </PillStatus>
+                            {secretWritable ? (
+                              <>
+                                <Pill
+                                  kind="outline"
+                                  disabled={secretBusy !== ''}
+                                  onClick={() =>
+                                    setSecretEditor((prev) => ({ ...prev, [param.key]: !prev[param.key] }))
+                                  }
+                                >
+                                  {secretEditing ? '收起' : secretConfigured ? '重新填写' : '填写'}
+                                </Pill>
+                                <Pill
+                                  kind="ghost"
+                                  disabled={secretBusy !== '' || !secretConfigured}
+                                  onClick={() => void clearSecret(param)}
+                                >
+                                  清空
+                                </Pill>
+                              </>
+                            ) : (
+                              <span>装好后在软件详情填写</span>
+                            )}
+                          </div>
+                          {secretWritable && secretEditing && (
+                            <div className="installSecretEditor">
+                              <input
+                                type="password"
+                                className="installInput"
+                                aria-label={param.label + ' 的密钥'}
+                                value={secretValue[param.key] ?? ''}
+                                placeholder="粘贴密钥，保存后不再回显"
+                                autoComplete="off"
+                                disabled={secretBusy !== ''}
+                                onChange={(event) => {
+                                  const nextVal = event.target.value
+                                  setSecretValue((prev) => ({ ...prev, [param.key]: nextVal }))
+                                  setSecretErrors((prev) => ({ ...prev, [param.key]: '' }))
+                                }}
+                              />
+                              <div className="installActions">
+                                <Pill
+                                  kind="soft"
+                                  disabled={secretBusy !== ''}
+                                  loading={secretBusy === param.key}
+                                  onClick={() => void saveSecret(param)}
+                                >
+                                  保存密钥
+                                </Pill>
+                                <Pill
+                                  kind="ghost"
+                                  disabled={secretBusy !== ''}
+                                  onClick={() => {
+                                    setSecretEditor((prev) => ({ ...prev, [param.key]: false }))
+                                    setSecretValue((prev) => ({ ...prev, [param.key]: '' }))
+                                    setSecretErrors((prev) => ({ ...prev, [param.key]: '' }))
+                                  }}
+                                >
+                                  取消
+                                </Pill>
+                              </div>
+                            </div>
+                          )}
+                          <span className="installNote">
+                            密钥仅保存于本机独立暂存/笼内 .env，不会写入说明书或日志。
+                          </span>
+                          {secretError && <p className="installError">{secretError}</p>}
                         </div>
                       )}
 
@@ -1527,11 +1909,7 @@ export function InstallPage() {
                   </Pill>
                 )}
               </div>
-              <Pill
-                kind="solid"
-                icon={<ArrowRight size={14} />}
-                onClick={() => void nextFromParams()}
-              >
+              <Pill kind="solid" icon={<ArrowRight size={14} />} onClick={() => void nextFromParams()}>
                 下一步
               </Pill>
             </footer>
@@ -1622,6 +2000,45 @@ export function InstallPage() {
               )}
             </div>
 
+            {askMissingSecrets && missingRequiredSecrets.length > 0 && (
+              <div
+                className="installNotice"
+                data-tone="warning"
+                role="dialog"
+                aria-modal="true"
+                aria-label={`还有 ${missingRequiredSecrets.length} 项启动前必填密钥未填写`}
+              >
+                <strong>还有 {missingRequiredSecrets.length} 项启动前必填密钥未填写</strong>
+                <p>以下参数为该软件启动前必填项，未填写可能导致安装验收或启动失败：</p>
+                <ul>
+                  {missingRequiredSecrets.map((param) => (
+                    <li key={param.key}>{param.label}</li>
+                  ))}
+                </ul>
+                <div className="installActions">
+                  <Pill
+                    kind="solid"
+                    autoFocus
+                    onClick={() => {
+                      setAskMissingSecrets(false)
+                      setWizardStep('params')
+                    }}
+                  >
+                    去填写
+                  </Pill>
+                  <Pill
+                    kind="outline"
+                    onClick={() => {
+                      setAskMissingSecrets(false)
+                      void confirm()
+                    }}
+                  >
+                    仍继续安装
+                  </Pill>
+                </div>
+              </div>
+            )}
+
             <footer className="installFooter">
               <Pill
                 kind="ghost"
@@ -1631,7 +2048,19 @@ export function InstallPage() {
               >
                 返回修改
               </Pill>
-              <Pill kind="solid" disabled={confirmDisabled} loading={busy === 'confirm'} onClick={() => void confirm()}>
+              <Pill
+                kind="solid"
+                disabled={confirmDisabled}
+                loading={busy === 'confirm'}
+                onClick={() => {
+                  if (missingRequiredSecrets.length > 0) {
+                    setAskMissingSecrets(true)
+                    return
+                  }
+                  setAskMissingSecrets(false)
+                  void confirm()
+                }}
+              >
                 确认并开始安装
               </Pill>
             </footer>
@@ -1640,7 +2069,7 @@ export function InstallPage() {
 
         {draft.status === 'installing' && (
           <div className="installBody">
-            <div className="installSummaryCard">
+            <div className="installSummaryCard installInstallingCard">
               <TypeIcon
                 type={draft.plan.type}
                 name={draft.plan.name}
@@ -1650,8 +2079,20 @@ export function InstallPage() {
                 iconUrl={iconUrl}
               />
               <div className="installSummaryMeta">
-                <strong>正在安装「{draft.plan.name}」</strong>
+                <strong className="installInstallingTitle">
+                  <Loader2 size={16} className="installSpin anticon-spin" aria-hidden="true" />
+                  <span>正在安装「{draft.plan.name}」</span>
+                  <span className="installElapsed">已用 {elapsedSec} 秒</span>
+                </strong>
                 <span>{plainText(draft.progress.message || '正在处理中，请稍候…')}</span>
+                {elapsedSec >= 15 && (
+                  <span className="installNote">
+                    正在下载或安装依赖，网速较慢时可能需要 1～2 分钟，后台正在持续推进，请稍候…
+                  </span>
+                )}
+              </div>
+              <div className="installProgressBar" aria-hidden="true">
+                <i style={{ width: `${Math.min(96, Math.max(8, step * 25 + 8 + (elapsedSec % 12) * 1.3))}%` }} />
               </div>
             </div>
             <ol className="installSteps">
@@ -1668,6 +2109,13 @@ export function InstallPage() {
                 </li>
               ))}
             </ol>
+            <div className="installBgHint">
+              <Sparkles size={14} aria-hidden="true" />
+              <span>
+                安装由本机后台服务独立运行，即使暂时关闭此页面或退出 AI
+                助手也不会中断；稍后重新打开面板即可继续查看进度。
+              </span>
+            </div>
           </div>
         )}
 
@@ -1688,22 +2136,41 @@ export function InstallPage() {
               </div>
             </div>
             <dl className="installConfirmFacts">
-              <div>
-                <dt>软件文件夹</dt>
-                <dd className="installMono">{draft.targets.cage}</dd>
-              </div>
-              <div>
-                <dt>数据目录</dt>
-                <dd className="installMono">{draft.result.handover.dataDir}</dd>
-              </div>
-              <div>
-                <dt>安装日志</dt>
-                <dd className="installMono">{draft.result.handover.logFile}</dd>
-              </div>
-              <div>
-                <dt>访问地址</dt>
-                <dd className="installMono">{draft.result.handover.url ?? '这个软件没有网页地址'}</dd>
-              </div>
+              {(() => {
+                const guide = usageGuideFor({
+                  type: draft.plan.type,
+                  usageHint: draft.plan.usageHint,
+                  url: draft.result.handover.url,
+                })
+                return (
+                  <>
+                    <div>
+                      <dt>软件文件夹</dt>
+                      <dd className="installMono">{draft.targets.cage}</dd>
+                    </div>
+                    <div>
+                      <dt>数据目录</dt>
+                      <dd className="installMono">{draft.result.handover.dataDir}</dd>
+                    </div>
+                    <div>
+                      <dt>安装日志</dt>
+                      <dd className="installMono">{draft.result.handover.logFile}</dd>
+                    </div>
+                    <div>
+                      <dt>访问地址</dt>
+                      <dd className="installMono">
+                        {draft.result.handover.url ?? '无网页地址（请按下方「使用方式」打开或查看产出）'}
+                      </dd>
+                    </div>
+                    {guide && (
+                      <div>
+                        <dt>使用方式</dt>
+                        <dd>{guide}</dd>
+                      </div>
+                    )}
+                  </>
+                )
+              })()}
             </dl>
             <footer className="installFooter">
               <Pill
@@ -1746,17 +2213,32 @@ export function InstallPage() {
               <Pill kind="ghost" onClick={() => void navigate('/apps')}>
                 返回
               </Pill>
-              <Pill kind="outline" disabled={busy !== ''} onClick={() => void load()}>
-                重新读取
-              </Pill>
-              <Pill
-                kind="solid"
-                disabled={busy !== '' || rollbackFailed}
-                loading={busy === 'retry'}
-                onClick={() => void retryInstall()}
-              >
-                重试安装
-              </Pill>
+              <div className="installActions">
+                <Flash token={copiedPrompt}>已复制给 AI</Flash>
+                <Pill
+                  kind="outline"
+                  icon={<Copy size={14} />}
+                  onClick={() => {
+                    void copyText(buildInstallFailurePrompt(draft, failureLogLines)).then((ok) => {
+                      if (ok) bumpCopiedPrompt()
+                      else setError('浏览器拒绝了复制，请手动展开日志复制给 AI')
+                    })
+                  }}
+                >
+                  复制报错给 AI
+                </Pill>
+                <Pill kind="outline" disabled={busy !== ''} onClick={() => void load()}>
+                  重新读取
+                </Pill>
+                <Pill
+                  kind="solid"
+                  disabled={busy !== '' || rollbackFailed}
+                  loading={busy === 'retry'}
+                  onClick={() => void retryInstall()}
+                >
+                  重试安装
+                </Pill>
+              </div>
             </footer>
           </div>
         )}
@@ -1807,12 +2289,12 @@ export function InstallPage() {
                 className="installModalCard installProtocolModal"
                 role="dialog"
                 aria-modal="true"
-                aria-label="AgentTrace 三层真实装机协议"
+                aria-label="AgentTrace 三层协作架构与协议演示"
               >
                 <header className="installModalHead">
                   <div className="installModalTitle">
-                    <strong>AgentTrace 三层真实装机协议</strong>
-                    <p>构建时直接读取仓库真实 SKILL.md，对应本机真实 MCP 网关与确定性安装流水线。</p>
+                    <strong>AgentTrace 三层协作架构与协议演示</strong>
+                    <p>展示装机技能（Skill）、12 个 MCP 协作接口与确定性守护引擎的完整分工边界。</p>
                   </div>
                   <button
                     type="button"
@@ -1831,7 +2313,7 @@ export function InstallPage() {
                     data-active={protocolTab === 'skill' ? 'true' : undefined}
                     onClick={() => setProtocolTab('skill')}
                   >
-                    装机技能 SKILL.md
+                    1. Skill 装机规范内容
                   </button>
                   <button
                     type="button"
@@ -1840,7 +2322,7 @@ export function InstallPage() {
                     data-active={protocolTab === 'mcp' ? 'true' : undefined}
                     onClick={() => setProtocolTab('mcp')}
                   >
-                    MCP 调用载荷
+                    2. MCP 接口与作用（12 个）
                   </button>
                   <button
                     type="button"
@@ -1849,21 +2331,145 @@ export function InstallPage() {
                     data-active={protocolTab === 'pipeline' ? 'true' : undefined}
                     onClick={() => setProtocolTab('pipeline')}
                   >
-                    确定性装机流水线
+                    3. 确定性守护引擎
                   </button>
                 </div>
                 <div className="installModalBody">
-                  {protocolTab === 'skill' && <pre className="installProtocolPre">{REAL_SKILL_MD}</pre>}
+                  {protocolTab === 'skill' && (
+                    <article className="installMdDoc" aria-label="装机技能 SKILL.md 原文">
+                      {parsedSkill.meta && (parsedSkill.meta.name || parsedSkill.meta.description) && (
+                        <div className="installMdMeta">
+                          {parsedSkill.meta.name && <span className="installMdMetaTag">{parsedSkill.meta.name}</span>}
+                          {parsedSkill.meta.description && <p>{parsedSkill.meta.description}</p>}
+                        </div>
+                      )}
+                      {parsedSkill.blocks.map((block, idx) => {
+                        if (block.kind === 'hr') return <hr key={idx} className="installMdHr" />
+                        if (block.kind === 'h1') {
+                          return (
+                            <h3 key={idx} className="installMdH1">
+                              {renderInlineMd(block.text)}
+                            </h3>
+                          )
+                        }
+                        if (block.kind === 'h2') {
+                          return (
+                            <h4 key={idx} className="installMdH2">
+                              {renderInlineMd(block.text)}
+                            </h4>
+                          )
+                        }
+                        if (block.kind === 'h3') {
+                          return (
+                            <h5 key={idx} className="installMdH3">
+                              {renderInlineMd(block.text)}
+                            </h5>
+                          )
+                        }
+                        if (block.kind === 'p') {
+                          return (
+                            <p key={idx} className="installMdP">
+                              {renderInlineMd(block.text)}
+                            </p>
+                          )
+                        }
+                        if (block.kind === 'ul') {
+                          return (
+                            <ul key={idx} className="installMdList">
+                              {block.items.map((item, j) => (
+                                <li key={j}>{renderInlineMd(item)}</li>
+                              ))}
+                            </ul>
+                          )
+                        }
+                        if (block.kind === 'ol') {
+                          return (
+                            <ol key={idx} className="installMdList">
+                              {block.items.map((item, j) => (
+                                <li key={j}>{renderInlineMd(item)}</li>
+                              ))}
+                            </ol>
+                          )
+                        }
+                        if (block.kind === 'checklist') {
+                          return (
+                            <ul key={idx} className="installMdCheckList">
+                              {block.items.map((item, j) => (
+                                <li key={j}>
+                                  <CheckCircle2 size={14} aria-hidden="true" />
+                                  <span>{renderInlineMd(item.text)}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          )
+                        }
+                        if (block.kind === 'table') {
+                          return (
+                            <div key={idx} className="installMdTableWrap">
+                              <table className="installMdTable">
+                                <thead>
+                                  <tr>
+                                    {block.headers.map((head, j) => (
+                                      <th key={j}>{renderInlineMd(head)}</th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {block.rows.map((row, r) => (
+                                    <tr key={r}>
+                                      {row.map((cell, c) => (
+                                        <td key={c}>{renderInlineMd(cell)}</td>
+                                      ))}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )
+                        }
+                        return null
+                      })}
+                    </article>
+                  )}
                   {protocolTab === 'mcp' && (
-                    <pre className="installProtocolPre">{JSON.stringify(DEMO_MCP_PAYLOAD, null, 2)}</pre>
+                    <div className="installProtoStack">
+                      {MCP_TOOLS_GROUPS.map((group) => (
+                        <div key={group.group} className="installProtoBlock">
+                          <div className="installProtoGroupHead">
+                            <strong>{group.group}</strong>
+                            <Status tone={group.tone}>{group.badge}</Status>
+                          </div>
+                          <div className="installProtoToolList">
+                            {group.tools.map((tool) => (
+                              <div key={tool.name} className="installProtoToolRow">
+                                <code>{tool.name}</code>
+                                <span>{tool.role}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                      <div className="installProtoBlock" data-tone="warn">
+                        <strong>服务端硬拦截（以下操作 AI 调用一律 403 拒绝）</strong>
+                        <div className="installProtoPills">
+                          {MCP_FORBIDDEN_ACTIONS.map((item) => (
+                            <span key={item} className="installProtoPill" data-tone="warn">
+                              {item}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <details className="installProtoPayloadFold">
+                        <summary>查看本次演示装机 MCP 调用载荷（JSON 示例）</summary>
+                        <pre className="installProtocolPre">{JSON.stringify(DEMO_MCP_PAYLOAD, null, 2)}</pre>
+                      </details>
+                    </div>
                   )}
                   {protocolTab === 'pipeline' && (
                     <ul className="installFindingList">
-                      {INSTALL_PIPELINE_STAGES.map((stage) => (
+                      {DAEMON_CLOSED_LOOP.map((stage) => (
                         <li key={stage.step}>
-                          <strong>
-                            {stage.step} · {stage.title}
-                          </strong>
+                          <strong>{stage.step}</strong>
                           <span>{stage.desc}</span>
                         </li>
                       ))}
@@ -1913,17 +2519,50 @@ export function InstallPage() {
                 </header>
                 <div className="installModalBody">
                   {activeBucket.note && <p className="installNote">{activeBucket.note}</p>}
-                  {activeBucket.items.length > 0 && (
-                    <ul className="installFindingList">
-                      {activeBucket.items.map((item, idx) => (
-                        <li key={idx}>
-                          <strong>{item.title}</strong>
-                          {item.detail && <span>{item.detail}</span>}
-                          {item.location && <span className="installMono">{item.location}</span>}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                  {activeBucket.items.length > 0 &&
+                    (() => {
+                      const highItems = activeBucket.items.filter((item) => item.riskTier === 'high')
+                      const mediumItems = activeBucket.items.filter((item) => item.riskTier === 'medium')
+                      const lowItems = activeBucket.items.filter((item) => item.riskTier === 'low')
+                      const primaryItems = [...highItems, ...mediumItems]
+                      return (
+                        <>
+                          <div className="installTierSummary" aria-label="风险等级统计">
+                            <span className="installTierChip" data-tier="high">
+                              高风险 {highItems.length} 处
+                            </span>
+                            <span className="installTierChip" data-tier="medium">
+                              需留意意图 {mediumItems.length} 处
+                            </span>
+                            <span className="installTierChip" data-tier="low">
+                              低风险常规 {lowItems.length} 处
+                            </span>
+                          </div>
+                          {primaryItems.length > 0 ? (
+                            <ul className="installFindingList">
+                              {primaryItems.map((item, idx) => renderFindingItem(item, idx))}
+                            </ul>
+                          ) : (
+                            <p className="installNote">
+                              当前分类未发现高危或不明意图操作，以下均为软件常见的常规行为。
+                            </p>
+                          )}
+                          {lowItems.length > 0 && (
+                            <details
+                              className="installLowGroup"
+                              open={primaryItems.length === 0 && lowItems.length <= 3}
+                            >
+                              <summary>
+                                展开查看 {lowItems.length} 条低风险常规操作（如访问本机服务、调用本地接口等）
+                              </summary>
+                              <ul className="installFindingList">
+                                {lowItems.map((item, idx) => renderFindingItem(item, idx))}
+                              </ul>
+                            </details>
+                          )}
+                        </>
+                      )
+                    })()}
                 </div>
                 <footer className="installModalFoot">
                   <Pill kind="solid" onClick={() => setModalBucketKey(null)}>

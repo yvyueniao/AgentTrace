@@ -60,6 +60,8 @@
 }
 ```
 
+> **启动前必填提醒**：如果软件在启动自检阶段就强依赖某项参数或密钥（例如源码缺少 `OPENAI_API_KEY` / `ZHIPU_API_KEY` 就会直接报错退出），务必在该项 `param` 上标记 `"required": true`，并在 `desc` 中写清“启动前必填，不填会导致安装验收/启动失败”。
+
 ### 2.2 `static_web`（纯静态网页 / 已构建 `dist` 产物）
 ```json
 {
@@ -89,6 +91,7 @@
     "type": "script",
     "name": "成绩汇总脚本",
     "description": "读取表格并生成汇总结果到输出目录",
+    "usageHint": "无常驻界面，点击「运行一次」后会将汇总表格保存到 outputs 目录",
     "source": { "kind": "local", "path": "D:\\MyTools\\成绩统计.py" },
     "requirements": { "python": ">=3.10", "diskMB": 500 },
     "shortcut": false,
@@ -113,6 +116,7 @@
     "type": "portable_exe",
     "name": "绿色本地看图器",
     "description": "单文件免安装看图工具",
+    "usageHint": "无网页界面，启动后请查看桌面窗口或右下角系统托盘图标",
     "source": { "kind": "local", "path": "D:\\MyTools\\viewer.exe" },
     "shortcut": true
   },
@@ -125,8 +129,8 @@
 
 ## 3. 内置图标与配色底座白名单
 
-- **8 套底座颜色（`base`）**：`blue`、`teal`、`orange`、`purple`、`emerald`、`rose`、`indigo`、`slate`
-- **常用内置图标（`name`）**：`notebook`、`book`、`pen`、`chart`、`sync`、`search`、`translate`、`graduation`、`microscope`、`calculator`、`image`、`sheet`、`terminal`、`globe`、`bot`、`sparkles`、`brain`、`code`、`database`、`file-text`、`folder`、`music`、`video`、`camera`、`clock`、`calendar`、`wrench`、`rocket`（共 28 个，白名单外的名字会被 400 拒绝；不确定时可省略 `icon` 字段使用形态默认图标）。
+- **底座颜色（`base`）**：支持 8 套预设色（`blue`、`teal`、`orange`、`purple`、`emerald`、`rose`、`indigo`、`slate`）或 `#RRGGBB` 十六进制色值（如 `#3b82f6`）。
+- **常用内置图标（`name`）**：`notebook`、`book`、`pen`、`chart`、`sync`、`search`、`translate`、`graduation`、`microscope`、`calculator`、`image`、`sheet`、`terminal`、`globe`、`bot`、`sparkles`、`brain`、`code`、`database`、`file-text`、`folder`、`music`、`video`、`camera`、`clock`、`calendar`、`wrench`、`rocket`、`cpu`、`server`、`cloud`、`wifi`、`shield`、`lock`、`key`、`bug`、`flame`、`compass`、`map-pin`、`lightbulb`、`palette`、`pen-tool`、`layers`、`scissors`、`headphones`、`mic`、`film`、`gamepad`、`trophy`、`heart`、`star`、`bookmark`、`tag`、`mail`、`message`、`bell`、`link`、`download`、`archive`、`clipboard`、`check-square`、`timer`、`trending-up`、`pie-chart`、`receipt`、`wallet`、`briefcase`、`leaf`、`sun`、`moon`、`coffee`、`flask`（共 72 个，白名单外的名字会被 400 拒绝；不确定时可省略 `icon` 字段使用形态默认图标）。
 - **自定义图标**：只能由用户在图形化向导界面亲自上传 PNG / JPG / SVG / ICO（<= 512KB），AI 不可代传。
 
 ---

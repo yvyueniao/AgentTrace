@@ -143,11 +143,53 @@
   .choices label:hover {
     border-color: var(--color-border-control);
   }
-  .choices label:has(:checked) {
+  .choices label:has(:checked),
+  .choices label[data-selected='true'] {
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--selected);
     font-weight: var(--title-card-weight);
     color: var(--link);
+  }
+  .hiddenColorInput {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    width: 100%;
+    height: 100%;
+    cursor: pointer;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .swatchPicker {
+    align-items: center;
+    justify-content: center;
+    background: conic-gradient(
+      from 45deg,
+      color-mix(in srgb, var(--tile-blue) 42%, var(--color-surface)),
+      color-mix(in srgb, var(--tile-teal) 42%, var(--color-surface)),
+      color-mix(in srgb, var(--tile-orange) 42%, var(--color-surface)),
+      color-mix(in srgb, var(--status-error) 42%, var(--color-surface)),
+      color-mix(in srgb, var(--tile-purple) 42%, var(--color-surface)),
+      color-mix(in srgb, var(--tile-blue) 42%, var(--color-surface))
+    );
+  }
+  .swatchPickerIcon {
+    background: transparent;
+    color: var(--color-text);
+    padding: 0;
+  }
+  .colorDotPicker {
+    background: conic-gradient(
+      from 0deg,
+      var(--tile-blue),
+      var(--tile-teal),
+      var(--tile-orange),
+      var(--status-error),
+      var(--tile-purple),
+      var(--tile-blue)
+    );
+    box-shadow: inset 0 0 0 2px var(--color-surface);
   }
   .swatch {
     display: flex;
@@ -183,6 +225,31 @@
   }
   .strength output {
     color: var(--link);
+  }
+  .skinTuning {
+    display: grid;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--color-surface) 58%, transparent);
+  }
+  .skinTuningHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .skinTuningTitle {
+    color: var(--color-text);
+    font-weight: var(--title-card-weight);
+  }
+  .skinTuningNote {
+    margin: 0;
+    min-width: 0;
+    color: var(--ink-3);
+    font: var(--font-text-meta);
   }
   .colorDot {
     height: 28px;
@@ -714,7 +781,7 @@
     font: var(--font-text-meta);
   }
 
-  /* 连接 AI 助手：3 步步骤条 + 3 张真实状态诊断卡 + 桌面快捷方式卡 */
+  /* 连接 AI 助手：紧凑状态栏 + 分卡配置 + 桌面快捷方式卡 */
   .mcpHeadingText {
     display: grid;
     gap: var(--space-1);
@@ -724,128 +791,166 @@
     color: var(--ink-3);
     font: var(--font-text-meta);
   }
-  .mcpStepsGrid,
-  .mcpStatusGrid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .mcpStatusStrip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: var(--space-3);
+    flex-wrap: wrap;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--card-ring);
+    background: color-mix(in srgb, var(--paper-sunken) 45%, var(--card-bg));
   }
-  .mcpStepCard {
+  .mcpStatusItems {
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--card-ring);
-    border-radius: var(--radius-md);
-    background: color-mix(in srgb, var(--paper-sunken) 45%, var(--card-bg));
+    flex-wrap: wrap;
     min-width: 0;
   }
-  .mcpStepCard[data-state='active'] {
-    border-color: var(--accent-line);
-    background: color-mix(in srgb, var(--accent-soft) 55%, var(--card-bg));
-  }
-  .mcpStepCard[data-state='done'] {
-    border-color: color-mix(in srgb, var(--status-success) 30%, transparent);
-    background: color-mix(in srgb, var(--tone-success-soft) 55%, var(--card-bg));
-  }
-  .mcpStepNum {
-    display: inline-grid;
-    place-items: center;
-    flex: none;
-    width: var(--tile);
-    height: var(--tile);
+  .mcpStatusItem {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-3);
     border-radius: var(--radius-pill);
-    background: color-mix(in srgb, var(--line-strong) 45%, transparent);
+    border: 1px solid var(--line-subtle);
+    background: var(--card-bg);
     color: var(--ink-2);
-    font: var(--font-text-control);
-  }
-  .mcpStepCard[data-state='active'] .mcpStepNum {
-    background: var(--accent);
-    color: var(--color-onAccent);
-  }
-  .mcpStepCard[data-state='done'] .mcpStepNum {
-    background: var(--status-success);
-    color: var(--color-onAccent);
-  }
-  .mcpStepBody {
-    display: grid;
-    gap: 0;
-    min-width: 0;
-  }
-  .mcpStepBody strong {
-    font: var(--font-text-control);
-    color: var(--ink-1);
-  }
-  .mcpStepBody span {
-    color: var(--ink-3);
     font: var(--font-text-meta);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
-
-  .mcpStatusCard {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--card-ring);
-    border-radius: var(--radius-md);
-    background: color-mix(in srgb, var(--paper-sunken) 45%, var(--card-bg));
-    min-width: 0;
-  }
-  .mcpStatusCard[data-tone='ok'] {
+  .mcpStatusItem[data-tone='ok'] {
     border-color: color-mix(in srgb, var(--status-success) 30%, transparent);
     background: color-mix(in srgb, var(--tone-success-soft) 65%, var(--card-bg));
-  }
-  .mcpStatusCard[data-tone='warn'] {
-    border-color: color-mix(in srgb, var(--status-warning) 35%, transparent);
-    background: color-mix(in srgb, var(--tone-warning-soft) 65%, var(--card-bg));
-  }
-  .mcpStatusIcon {
-    display: inline-grid;
-    place-items: center;
-    flex: none;
-    margin-top: var(--space-1);
-    color: var(--ink-3);
-  }
-  .mcpStatusCard[data-tone='ok'] .mcpStatusIcon {
     color: var(--status-success);
   }
-  .mcpStatusCard[data-tone='warn'] .mcpStatusIcon {
+  .mcpStatusItem[data-tone='warn'] {
+    border-color: color-mix(in srgb, var(--status-warning) 35%, transparent);
+    background: color-mix(in srgb, var(--tone-warning-soft) 65%, var(--card-bg));
     color: var(--status-warning);
   }
-  .mcpStatusBody {
+  .targetPickerPanel {
+    display: grid;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--line-subtle);
+    background: color-mix(in srgb, var(--paper-sunken) 40%, var(--card-bg));
+  }
+  .targetPickerHead {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .targetPickerTitle {
     display: grid;
     gap: var(--space-1);
     min-width: 0;
   }
-  .mcpStatusBody strong {
-    font: var(--font-text-control);
+  .targetPickerTitle strong {
+    font: var(--font-title-card);
     color: var(--ink-1);
   }
-  .mcpStatusBody span {
+  .targetPickerSub {
     color: var(--ink-3);
     font: var(--font-text-meta);
-    overflow-wrap: anywhere;
   }
-
-  .mcpActionBar {
+  .targetPanelFoot {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    padding-top: var(--space-3);
+    border-top: 1px solid color-mix(in srgb, var(--line-subtle) 70%, transparent);
+  }
+  .targetInstalledNote {
+    margin-left: auto;
+    color: var(--ink-3);
+    font: var(--font-text-meta);
+  }
+  .targetPickerActions {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     flex-wrap: wrap;
   }
-  .skillStatusBar {
+  .targetQuickBtn {
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--line-subtle);
+    background: var(--card-bg);
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+    cursor: pointer;
+    transition:
+      border-color var(--motion-fast) var(--ease-out),
+      color var(--motion-fast) var(--ease-out);
+  }
+  .targetQuickBtn:hover {
+    border-color: var(--accent-line);
+    color: var(--link);
+  }
+  .targetGrid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+  .targetCheckCard {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-control);
-    border: 1px solid color-mix(in srgb, var(--line-subtle) 80%, transparent);
-    background: color-mix(in srgb, var(--paper-sunken) 48%, var(--card-bg));
-    color: var(--ink-2);
+    border: 1px solid var(--line-subtle);
+    background: var(--card-bg);
+    cursor: pointer;
+    min-width: 0;
+    transition:
+      border-color var(--motion-fast) var(--ease-out),
+      background-color var(--motion-fast) var(--ease-out);
+  }
+  .targetCheckCard[data-checked] {
+    border-color: var(--accent-line);
+    background: color-mix(in srgb, var(--accent-soft) 50%, var(--card-bg));
+  }
+  .targetCheckCard input[type='checkbox'] {
+    flex: none;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .targetLabel {
+    flex: 1 1 auto;
+    min-width: 0;
+    font: var(--font-text-control);
+    color: var(--ink-1);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .targetBadges {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex-shrink: 0;
+  }
+  .targetBadge {
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--paper-sunken);
+    color: var(--ink-3);
     font: var(--font-text-meta);
+  }
+  .targetBadge[data-tone='ok'] {
+    background: color-mix(in srgb, var(--tone-success-soft) 70%, var(--card-bg));
+    color: var(--status-success);
+  }
+  .targetBadge[data-tone='warn'] {
+    background: var(--tone-warning-soft);
+    color: var(--status-warning);
   }
   .mcpFold {
     margin-top: 0;
@@ -912,9 +1017,11 @@
 
   @container (width < 900px) {
     .policyGrid,
-    .mcpStepsGrid,
-    .mcpStatusGrid {
+    .targetGrid {
       grid-template-columns: minmax(0, 1fr);
+    }
+    .targetInstalledNote {
+      margin-left: 0;
     }
   }
   @container (width < 720px) {

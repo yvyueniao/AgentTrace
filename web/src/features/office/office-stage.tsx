@@ -8,10 +8,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { buildRoom, releaseTree, type Room } from './build'
 import { defaultOfficeKits } from './default-kits'
 import type { Anchor, OfficeKits, Robot } from './kits'
-import { officeApps } from './layout'
+import { FLOOR_CAPACITY, officeFloors } from './layout'
 import type { SceneTheme } from './scene-palette'
 import { buildSceneContent } from './scene-content'
 import { resolveAppState, type AppStateView } from './state'
+import { studioBackdropTexture } from './textures'
 import type { Workstation } from './workstation'
 import { createWallScreen } from './wall-screen'
 import { OfficeOverlay, type OfficeRecent, type OfficeThemeMode, type OfficeView } from './overlay'
@@ -38,8 +39,8 @@ type Props = {
 // 精确相机参数：主视角与俯视各一组，巡视在主视角附近缓慢摆动。
 // 俯视沿原方向退到 45：1280×720 下房间四角与后墙大屏都完整入画，上下留边，不贴边不裁切。
 const VIEWS = {
-  main: { pos: [13.9, 12.9, 18.8], tgt: [-0.6, 0.9, 0.2] },
-  top: { pos: [0.77, 43.85, 9.76], tgt: [0, 0, -0.3] },
+  main: { pos: [14.4, 13.4, 19.9], tgt: [-0.4, 0.9, 0.1] },
+  top: { pos: [0.77, 46.2, 10.2], tgt: [0, 0, -0.3] },
 } as const
 
 type Tween = { t0: number; dur: number; p0: THREE.Vector3; q0: THREE.Vector3; p1: THREE.Vector3; q1: THREE.Vector3 }
@@ -61,15 +62,18 @@ export default function OfficeStage({
   const labelLayerRef = useRef<HTMLDivElement>(null)
   const quickRef = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<OfficeView>('main')
+  const [floor, setFloor] = useState(1)
   const [themeMode, setThemeMode] = useState<OfficeThemeMode>('auto')
   const [dark, setDark] = useState(() => document.documentElement.dataset.dark === 'true')
   const [hoverId, setHoverId] = useState<string | null>(null)
   const [recent, setRecent] = useState<OfficeRecent[]>([])
 
   const viewRef = useRef<OfficeView>('main')
+  const floorRef = useRef(1)
   const hoverRef = useRef<string | null>(null)
   const apiRef = useRef<{
     fly: (view: OfficeView) => void
+    flyFloor: (delta: number) => void
     refresh: () => void
     keepHover: () => void
     scheduleCloseHover: () => void
@@ -89,13 +93,19 @@ export default function OfficeStage({
     if (sort !== 'disk') return filtered
     return [...filtered].sort((a, b) => b.disk.totalBytes - a.disk.totalBytes)
   }, [apps, filter, sort, states])
-  const { shown, hidden } = officeApps(visible)
+  const { floors, totalFloors } = useMemo(() => officeFloors(visible, FLOOR_CAPACITY), [visible])
+  const safeFloor = Math.min(Math.max(1, floor), totalFloors)
+  const shown = floors[safeFloor - 1] ?? []
   const signature = shown
     .map((app) => `${app.id}:${states.get(app.id)?.kind}:${Math.round(app.memMB ?? 0)}:${app.daysIdle}:${app.name}`)
     .join('|')
 
-  const latest = useRef({ shown, states, approvals, apps })
-  latest.current = { shown, states, approvals, apps }
+  useEffect(() => {
+    if (floor !== safeFloor) setFloor(safeFloor)
+  }, [floor, safeFloor])
+
+  const latest = useRef({ shown, states, approvals, apps, floor: safeFloor, totalFloors })
+  latest.current = { shown, states, approvals, apps, floor: safeFloor, totalFloors }
   const callbacks = useRef({ onOpenApp, onOpenApprovals, onFallback })
   callbacks.current = { onOpenApp, onOpenApprovals, onFallback }
 
@@ -123,8 +133,13 @@ export default function OfficeStage({
 
   const approvalKey = approvals.map((item) => `${item.id}:${item.kind}:${item.appId}`).join('|')
   useEffect(() => {
+    const prev = floorRef.current
+    floorRef.current = safeFloor
+    if (prev !== safeFloor) {
+      apiRef.current?.flyFloor(safeFloor - prev)
+    }
     apiRef.current?.refresh()
-  }, [signature, theme, approvalKey])
+  }, [signature, theme, approvalKey, safeFloor])
 
   // 最近动态用真实操作账本，取最近 3 条。
   useEffect(() => {
@@ -209,6 +224,7 @@ export default function OfficeStage({
 
     let env: Room | null = null
     let built: SceneTheme | null = null
+    let builtFloor = 0
     let dyn: THREE.Group | null = null
     let chars: Workstation[] = []
     let robot: Robot | null = null
@@ -229,8 +245,6 @@ export default function OfficeStage({
     function syncCharacterFocus() {
       const activeId = hoverRef.current ?? bodyHoverId
       for (const c of chars) {
-        // 被悬浮的小人回头看你；外部启动的小人本来就背对镜头，不再拧头。
-        c.character.lookYaw = activeId === c.id && c.state.kind !== 'external' ? 3.8 : 0
         c.ring.visible = activeId === c.id
       }
     }
@@ -271,13 +285,20 @@ export default function OfficeStage({
       }
     }
 
-    // 房间随昼夜重建；大屏、工位、小人、机器人随软件列表与审批重建。
+    // 房间随昼夜或楼层重建；大屏、工位、小人、机器人随软件列表与审批重建。
     function refresh() {
-      const { shown: list, states: map, approvals: pending, apps: all } = latest.current
+      const {
+        shown: list,
+        states: map,
+        approvals: pending,
+        apps: all,
+        floor: curFloor,
+        totalFloors: totFloors,
+      } = latest.current
       const want = themeRef.current
       const kits = kitsRef.current
       const themeTokens = kits.theme.resolve(want)
-      if (!env || built !== want) {
+      if (!env || built !== want || builtFloor !== curFloor) {
         if (env) {
           scene.remove(env.group)
           releaseTree(env.group)
@@ -286,11 +307,16 @@ export default function OfficeStage({
             light.dispose()
           }
         }
-        env = buildRoom(themeTokens)
+        env = buildRoom(themeTokens, { floor: curFloor })
         built = want
+        builtFloor = curFloor
         scene.add(env.group)
         scene.add(env.lights.hemi, env.lights.amb, env.lights.sun, ...env.lights.lamps)
-        scene.background = new THREE.Color(themeTokens.palette.bg)
+        if (scene.background && (scene.background as THREE.Texture).isTexture) {
+          ;(scene.background as THREE.Texture).dispose()
+        }
+        scene.background = studioBackdropTexture(themeTokens.palette)
+        scene.fog = new THREE.Fog(themeTokens.palette.bg, 38, 86)
       }
       if (dyn) {
         scene.remove(dyn)
@@ -309,7 +335,33 @@ export default function OfficeStage({
       robot = content.robot
       scene.add(dyn)
       measure()
-      screen.draw({ apps: all, states: map, palette: themeTokens.palette, ink: themeTokens.ink, key: want })
+      screen.draw({
+        apps: all,
+        states: map,
+        palette: themeTokens.palette,
+        ink: themeTokens.ink,
+        key: want,
+        floor: curFloor,
+        totalFloors: totFloors,
+        floorApps: list,
+      })
+    }
+
+    function flyFloor(delta: number) {
+      if (reduced() || delta === 0) return
+      const offsetY = delta > 0 ? 1.8 : -1.8
+      const endPos = camera.position.clone()
+      const endTgt = controls.target.clone()
+      camera.position.y -= offsetY
+      controls.target.y -= offsetY * 0.65
+      tween = {
+        t0: performance.now(),
+        dur: 420,
+        p0: camera.position.clone(),
+        q0: controls.target.clone(),
+        p1: endPos,
+        q1: endTgt,
+      }
     }
 
     function fly(next: OfficeView) {
@@ -472,6 +524,7 @@ export default function OfficeStage({
 
     let last = performance.now()
     let t = 0
+    const headPos = new THREE.Vector3()
     function animate(now: number) {
       raf = requestAnimationFrame(animate)
       const dt = Math.min(0.05, (now - last) / 1000)
@@ -507,18 +560,43 @@ export default function OfficeStage({
         env.clockHands[0].rotation.z = -(((clock.getHours() % 12) + clock.getMinutes() / 60) / 12) * Math.PI * 2
         env.clockHands[1].rotation.z = -((clock.getMinutes() + clock.getSeconds() / 60) / 60) * Math.PI * 2
         env.clockHands[2].rotation.z = -(clock.getSeconds() / 60) * Math.PI * 2
+        if (env.serverLeds) {
+          env.serverLeds.forEach((led) => {
+            const ph = (led.userData.phase as number) ?? 0
+            led.material.opacity = 0.35 + 0.6 * (0.5 + 0.5 * Math.sin(t * 3.2 + ph))
+          })
+        }
       }
 
       const characterKit = kitsRef.current.character
       for (const c of chars) {
-        characterKit.pose(c.character, c.state.kind, t, (hoverRef.current ?? bodyHoverId) === c.id, still)
+        const hoveredChar = (hoverRef.current ?? bodyHoverId) === c.id
+        characterKit.pose(c.character, c.state.kind, t, hoveredChar, still)
+        c.character.head.getWorldPosition(headPos)
+        const g = c.character.greet ?? 0
+        // 悬停在名牌文字本身时只抬高不横向溜走（防抽搐）；悬停 3D 小人时名牌随小人一起侧步起身并避开挥手
+        if (hoverRef.current === c.id) {
+          c.anchor.set(c.baseAnchor.x, Math.max(c.baseAnchor.y, headPos.y + 0.62) + g * 0.28, c.baseAnchor.z)
+        } else {
+          c.anchor.set(headPos.x, headPos.y + 0.62 + g * 0.24, headPos.z)
+        }
         if (c.bang) c.bang.position.y = 1.9 + Math.sin(t * 4 + c.character.seed) * 0.04
         if (c.state.kind === 'failed') c.screen.material.opacity = 0.6 + 0.4 * Math.sin(t * 7)
+        if (c.led) {
+          const speed = c.state.kind === 'failed' ? 8 : c.state.kind === 'write-alert' ? 6 : 2.2
+          c.led.material.opacity = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * speed + c.character.seed))
+        }
         for (const puff of c.smoke) {
           const p = (t * 0.42 + puff.p) % 1
           puff.mesh.position.set(puff.x + Math.sin(p * 6 + puff.p * 9) * 0.12, 0.55 + p * 1.7, puff.z)
           puff.mesh.scale.setScalar(0.1 + p * 0.26)
           puff.mesh.material.opacity = (1 - p) * 0.55
+        }
+        for (const spark of c.sparks ?? []) {
+          const p = (t * 0.9 + spark.p) % 1
+          spark.mesh.position.set(spark.x + Math.sin(p * 12 + spark.p * 7) * 0.18, 0.52 + p * 0.75, spark.z)
+          spark.mesh.scale.setScalar(0.045 * (1 - p * 0.6))
+          spark.mesh.material.opacity = (1 - p) * 0.9
         }
         for (const mark of c.sleeps) {
           const p = (t * 0.28 + mark.p) % 1
@@ -544,7 +622,7 @@ export default function OfficeStage({
     controls.target.set(...VIEWS.main.tgt)
     controls.update()
     refresh()
-    apiRef.current = { fly, refresh, keepHover, scheduleCloseHover }
+    apiRef.current = { fly, flyFloor, refresh, keepHover, scheduleCloseHover }
     raf = requestAnimationFrame(animate)
 
     return () => {
@@ -567,6 +645,9 @@ export default function OfficeStage({
         releaseTree(env.group)
         for (const light of [env.lights.hemi, env.lights.amb, env.lights.sun, ...env.lights.lamps]) light.dispose()
       }
+      if (scene.background && (scene.background as THREE.Texture).isTexture) {
+        ;(scene.background as THREE.Texture).dispose()
+      }
       screen.dispose()
       renderer.dispose()
       canvas.remove()
@@ -581,7 +662,9 @@ export default function OfficeStage({
         apps={apps}
         states={states}
         approvals={approvals}
-        hidden={hidden}
+        floor={safeFloor}
+        floors={floors}
+        onFloor={setFloor}
         themeMode={themeMode}
         onThemeMode={setThemeMode}
         view={view}

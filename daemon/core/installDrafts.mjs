@@ -14,7 +14,7 @@ import { readJson, writeJsonAtomic } from './fsx.mjs'
 import { detectLaunchFor, finalize, installDeps, normalizeSource, preflight, rollback, scaffold } from './installer.mjs'
 import { openBrowser } from './launch.mjs'
 import { shortcutFile } from './lifecycle.mjs'
-import { normalizeParams, validateParamValues } from './params.mjs'
+import { envFileFor, normalizeParams, readEnvFile, removeEnvKey, validateParamValues, writeEnvKey } from './params.mjs'
 import { APP_TYPES } from './paths.mjs'
 import { normalizeDataDir, pathsOverlap, scanSensitive, validateManifestOverride } from './registry.mjs'
 import { COPY_SKIP_DIRS, resolveContentRoot } from './source.mjs'
@@ -54,6 +54,25 @@ function draftFile(ctx, draftId) {
 
 function stageDir(ctx, draftId) {
   return path.join(draftsDir(ctx), draftId)
+}
+
+function draftEnvFile(ctx, draftId) {
+  return path.join(stageDir(ctx, draftId), '.env')
+}
+
+function computeConfiguredSecrets(ctx, draft) {
+  const params = Array.isArray(draft?.plan?.params) ? draft.plan.params : []
+  const secrets = params.filter((item) => item.type === 'secret')
+  if (secrets.length === 0) return {}
+  const stored = readEnvFile(draftEnvFile(ctx, draft.draftId))
+  return Object.fromEntries(
+    secrets.map((item) => [item.key, typeof stored.get(item.envKey) === 'string' && stored.get(item.envKey) !== '']),
+  )
+}
+
+function decorateDraft(ctx, draft) {
+  if (!draft || typeof draft !== 'object') return draft
+  return { ...draft, configuredSecrets: computeConfiguredSecrets(ctx, draft) }
 }
 
 function audit(ctx, { action, draftId, appId = null, actor = 'system', status = 'ok', summary, detail, startedAt }) {
@@ -109,8 +128,10 @@ function newDraftId(ctx) {
 }
 
 function saveDraft(ctx, draft) {
-  writeJsonAtomic(draftFile(ctx, draft.draftId), draft)
-  return draft
+  const clean = { ...draft }
+  delete clean.configuredSecrets
+  writeJsonAtomic(draftFile(ctx, clean.draftId), clean)
+  return clean
 }
 
 function expireIfNeeded(ctx, draft) {
@@ -209,6 +230,7 @@ function normalizePlan(ctx, input) {
   }
   const name = typeof input.name === 'string' && input.name.trim() !== '' ? input.name.trim().slice(0, 80) : id
   const description = typeof input.description === 'string' ? input.description.trim().slice(0, 500) : ''
+  const usageHint = typeof input.usageHint === 'string' ? input.usageHint.trim().slice(0, 240) : ''
   const source = normalizeSource(input.source)
   const envKeyNames = Array.isArray(input.envKeyNames)
     ? input.envKeyNames.map((key) => String(key ?? '').trim()).filter(Boolean)
@@ -230,6 +252,7 @@ function normalizePlan(ctx, input) {
     type,
     name,
     description,
+    usageHint,
     source,
     port: type === 'web_service' && Number.isInteger(Number(input.port)) && Number(input.port) > 0 ? Number(input.port) : null,
     requirements,
@@ -425,7 +448,7 @@ async function createDraft(ctx, body, actor) {
       message: browser.message ?? (browser.ok ? '已在默认浏览器打开装机确认页' : '无法自动打开浏览器，请手动复制向导链接'),
     }
   }
-  return { draft, opened }
+  return { draft: decorateDraft(ctx, draft), opened }
 }
 
 function updateDraft(ctx, draftId, body, actor) {
@@ -502,7 +525,7 @@ function updateDraft(ctx, draftId, body, actor) {
     detail: { status: updated.status },
     startedAt,
   })
-  return { draft: updated }
+  return { draft: decorateDraft(ctx, updated) }
 }
 
 function sendJson(res, status, payload) {
@@ -554,10 +577,15 @@ async function uploadDraftIcon(ctx, { req, res, params, actor }) {
   }
   const chunks = []
   let size = 0
-  for await (const chunk of req) {
-    size += chunk.length
-    if (size > MAX_ICON_BYTES) throw new AppError('ICON_TOO_LARGE', '图标文件不能超过 512KB', 413)
-    chunks.push(chunk)
+  try {
+    for await (const chunk of req) {
+      size += chunk.length
+      if (size > MAX_ICON_BYTES) throw new AppError('ICON_TOO_LARGE', '图标文件不能超过 512KB', 413)
+      chunks.push(chunk)
+    }
+  } catch (error) {
+    if (error instanceof AppError) throw error
+    throw new AppError('UPLOAD_INTERRUPTED', '图标上传中断，请重新选择图片再试', 400)
   }
   const buffer = Buffer.concat(chunks)
   if (buffer.length === 0) throw new AppError('ICON_FORMAT_UNSUPPORTED', '图标文件是空的', 415)
@@ -590,8 +618,54 @@ async function uploadDraftIcon(ctx, { req, res, params, actor }) {
       detail: { file, bytes: buffer.length },
       startedAt,
     })
-    sendJson(res, 200, { ok: true, data: { draft: updated } })
+    sendJson(res, 200, { ok: true, data: { draft: decorateDraft(ctx, updated) } })
   })
+}
+
+function setDraftSecret(ctx, draftId, key, body, actor) {
+  const startedAt = Date.now()
+  if (actor === 'mcp') throw new AppError('SECRET_USER_ONLY', '密钥只能由你本人在界面里填写，AI 不能代填', 403)
+  const draft = loadDraft(ctx, draftId)
+  if (draft.status === 'expired') throw new AppError('DRAFT_EXPIRED', '这张装机草稿已过期，请让 AI 重新提交', 409)
+  if (draft.status !== 'pending') throw new AppError('DRAFT_NOT_PENDING', '只有待确认的草稿可以填写密钥', 409)
+  const param = (draft.plan?.params ?? []).find((item) => item.key === key)
+  if (!param) throw new AppError('PARAM_NOT_FOUND', `未找到参数：${key}`, 404)
+  if (param.type !== 'secret') throw new AppError('NOT_SECRET_PARAM', `「${param.label}」不是密钥参数`, 400)
+  writeEnvKey(draftEnvFile(ctx, draftId), param.envKey, body?.value)
+  const updated = decorateDraft(ctx, draft)
+  audit(ctx, {
+    action: 'install.draft.secret.set',
+    draftId,
+    appId: draft.plan.id,
+    actor,
+    summary: `填写安装前密钥：${param.key}`,
+    detail: { key: param.key, envKey: param.envKey },
+    startedAt,
+  })
+  return { draft: updated, key: param.key, configured: true }
+}
+
+function clearDraftSecret(ctx, draftId, key, actor) {
+  const startedAt = Date.now()
+  if (actor === 'mcp') throw new AppError('SECRET_USER_ONLY', '密钥只能由你本人在界面里清空，AI 不能代改', 403)
+  const draft = loadDraft(ctx, draftId)
+  if (draft.status === 'expired') throw new AppError('DRAFT_EXPIRED', '这张装机草稿已过期，请让 AI 重新提交', 409)
+  if (draft.status !== 'pending') throw new AppError('DRAFT_NOT_PENDING', '只有待确认的草稿可以清空密钥', 409)
+  const param = (draft.plan?.params ?? []).find((item) => item.key === key)
+  if (!param) throw new AppError('PARAM_NOT_FOUND', `未找到参数：${key}`, 404)
+  if (param.type !== 'secret') throw new AppError('NOT_SECRET_PARAM', `「${param.label}」不是密钥参数`, 400)
+  removeEnvKey(draftEnvFile(ctx, draftId), param.envKey)
+  const updated = decorateDraft(ctx, draft)
+  audit(ctx, {
+    action: 'install.draft.secret.clear',
+    draftId,
+    appId: draft.plan.id,
+    actor,
+    summary: `清空安装前密钥：${param.key}`,
+    detail: { key: param.key, envKey: param.envKey },
+    startedAt,
+  })
+  return { draft: updated, key: param.key, configured: false }
 }
 
 function clearDraftIcon(ctx, draftId, actor) {
@@ -616,7 +690,7 @@ function clearDraftIcon(ctx, draftId, actor) {
     detail: { cleared: true },
     startedAt,
   })
-  return { draft: updated }
+  return { draft: decorateDraft(ctx, updated) }
 }
 
 function validateCustomDataDirForConfirm(ctx, draft) {
@@ -710,7 +784,7 @@ function confirmDraft(ctx, draftId, body, actor) {
   setImmediate(() => {
     runPipeline(ctx, draftId).catch((error) => ctx.onError?.(error))
   })
-  return { draft: updated }
+  return { draft: decorateDraft(ctx, updated) }
 }
 
 async function runPipeline(ctx, draftId) {
@@ -767,6 +841,17 @@ async function runPipeline(ctx, draftId) {
       finalDataDir = normalizeDataDir(draft.dataDir.path, ctx.config)
       fs.mkdirSync(finalDataDir, { recursive: true })
     }
+    const stagedSecrets = readEnvFile(draftEnvFile(ctx, draftId))
+    if (stagedSecrets.size > 0) {
+      const targetEnv = envFileFor(cage)
+      for (const param of plan.params ?? []) {
+        if (param.type !== 'secret') continue
+        const val = stagedSecrets.get(param.envKey)
+        if (typeof val === 'string' && val !== '') {
+          writeEnvKey(targetEnv, param.envKey, val)
+        }
+      }
+    }
     setPhase('deps', '正在安装依赖…')
     await installDeps(ctx, { id, rollbackOnFailure: true })
     setPhase('finalize', '正在真机验收并写入说明书…')
@@ -786,6 +871,7 @@ async function runPipeline(ctx, draftId) {
 
     const manifestOverride = {
       description: plan.description ?? '',
+      usageHint: plan.usageHint ?? '',
       icon: finalIcon,
       ...(finalDataDir ? { dataDir: finalDataDir } : {}),
     }
@@ -881,6 +967,7 @@ async function runPipeline(ctx, draftId) {
     removeStageDir(ctx, draftId)
     saveDraft(ctx, draft)
     emitProgress(ctx, draft, 'failed', draft.progress.message, at)
+    emitDraft(ctx, 'failed', draft)
     audit(ctx, {
       action: 'install.draft.confirm',
       draftId,
@@ -909,6 +996,7 @@ async function runPipeline(ctx, draftId) {
   removeStageDir(ctx, draftId)
   saveDraft(ctx, draft)
   emitProgress(ctx, draft, 'done', draft.progress.message, at)
+  emitDraft(ctx, 'installed', draft)
   ctx.events?.emit('app_state', { appId: id, action: 'installed', at })
   audit(ctx, {
     action: 'install.draft.confirm',
@@ -938,7 +1026,7 @@ function cancelDraft(ctx, draftId, actor) {
     summary: `取消装机草稿：${draft.plan.name}（${draft.plan.id}）`,
     detail: { status: 'cancelled' },
   })
-  return { draft: updated }
+  return { draft: decorateDraft(ctx, updated) }
 }
 
 // 失败后重试：只把失败草稿重置回待确认，重新跑一次真实预检，绝不代替用户点安装。
@@ -997,7 +1085,7 @@ async function retryDraft(ctx, draftId, actor) {
     detail: { status: 'pending' },
     startedAt,
   })
-  return { draft: updated }
+  return { draft: decorateDraft(ctx, updated) }
 }
 
 export function reconcileInterruptedDrafts(ctx) {
@@ -1083,10 +1171,26 @@ export function reconcileInterruptedDrafts(ctx) {
 
 export function registerInstallDraftRoutes(ctx, route) {
   route('POST', '/api/install/drafts', async ({ body, actor }) => createDraft(ctx, body, actor))
-  route('GET', '/api/install/drafts', () => ({ drafts: listDrafts(ctx) }))
-  route('GET', '/api/install/drafts/:draftId', ({ params }) => ({ draft: loadDraft(ctx, params.draftId) }))
+  route('GET', '/api/install/drafts', () => ({ drafts: listDrafts(ctx).map((item) => decorateDraft(ctx, item)) }))
+  route('GET', '/api/install/drafts/:draftId', ({ params }) => ({
+    draft: decorateDraft(ctx, loadDraft(ctx, params.draftId)),
+  }))
   route('PUT', '/api/install/drafts/:draftId', ({ params, body, actor }) =>
     withDraftLock(params.draftId, () => updateDraft(ctx, params.draftId, body, actor)),
+  )
+  route(
+    'PUT',
+    '/api/install/drafts/:draftId/secrets/:key',
+    ({ params, body, actor }) =>
+      withDraftLock(params.draftId, () => setDraftSecret(ctx, params.draftId, params.key, body, actor)),
+    { sensitive: true },
+  )
+  route(
+    'DELETE',
+    '/api/install/drafts/:draftId/secrets/:key',
+    ({ params, actor }) =>
+      withDraftLock(params.draftId, () => clearDraftSecret(ctx, params.draftId, params.key, actor)),
+    { sensitive: true },
   )
   route(
     'POST',

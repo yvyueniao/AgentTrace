@@ -365,6 +365,102 @@
     flex: 1;
   }
 
+  /* 右侧竖排电梯楼层切换条 */
+  .officeElevator {
+    position: absolute;
+    right: 0.875rem;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2);
+    border-radius: var(--radius-card);
+    background: color-mix(in srgb, var(--glass-ink) 84%, transparent);
+    box-shadow: var(--shadow-control);
+    pointer-events: auto;
+  }
+  .elevHeader {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    padding: var(--space-1) 0;
+    color: color-mix(in srgb, var(--glass-fg) 70%, transparent);
+    font: var(--font-text-meta);
+  }
+  .elevBtn {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-width: 4.5rem;
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--glass-fg);
+    font: var(--font-text-meta);
+    cursor: pointer;
+    transition:
+      background-color var(--motion-fast) ease,
+      color var(--motion-fast) ease;
+  }
+  .elevBtn:hover {
+    background: color-mix(in srgb, var(--glass-fg) 14%, transparent);
+  }
+  .elevBtn[aria-pressed='true'] {
+    background: var(--glass-fg);
+    color: var(--glass-ink);
+  }
+  .elevBtn strong {
+    font-weight: var(--title-card-weight);
+  }
+  .elevBtn span {
+    opacity: 0.78;
+    font-variant-numeric: tabular-nums;
+  }
+  .elevDot {
+    position: absolute;
+    right: -0.15rem;
+    top: -0.15rem;
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: var(--radius-pill);
+    background: var(--status-warning);
+  }
+  .elevDot[data-tone='error'] {
+    background: var(--status-error);
+  }
+
+  /* 2F 空楼层预留提示卡 */
+  .officeEmptyFloor {
+    position: absolute;
+    left: 50%;
+    top: 52%;
+    transform: translate(-50%, -50%);
+    display: grid;
+    justify-items: center;
+    gap: var(--space-2);
+    padding: var(--space-4) var(--space-6);
+    border-radius: var(--radius-card);
+    border: 1px solid var(--card-ring);
+    background: color-mix(in srgb, var(--paper-raised) 88%, transparent);
+    backdrop-filter: blur(8px);
+    box-shadow: var(--shadow-popover);
+    text-align: center;
+    pointer-events: auto;
+  }
+  .officeEmptyFloor strong {
+    color: var(--ink-1);
+    font: var(--font-title-card);
+  }
+  .officeEmptyFloor span {
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+  }
+
   @container (width < 56.25rem) {
     .officeHint {
       display: none;

@@ -28,6 +28,18 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+function emitUninstallProgress(ctx, app, step, status, message, extra = {}) {
+  ctx.events?.emit('uninstall_progress', {
+    appId: app.id,
+    name: app.name,
+    step,
+    status,
+    message,
+    at: new Date().toISOString(),
+    ...extra,
+  })
+}
+
 function backupData(ctx, app, cage) {
   const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '')
   let target = path.join(ctx.config.backupsDir, `${app.id}-${stamp}`)
@@ -90,81 +102,117 @@ export async function uninstall(ctx, id, { keepData = false, deleteExternalPaths
     }
   }
 
-  // Step 1: stop every related process tree, including manually started instances.
-  const scan = await scanSystem({ full: false })
-  const entry = ctx.runtime.get(id) ?? {}
-  const roots = new Set(matchCageProcesses(scan, cage).direct)
-  if (entry.pid && scan.byPid.has(entry.pid)) {
-    const proc = scan.byPid.get(entry.pid)
-    if (!entry.processName || proc.name.toLowerCase() === String(entry.processName).toLowerCase()) roots.add(entry.pid)
-  }
-  const stoppedPids = descendants(scan, [...roots])
-  const killed = roots.size > 0 ? await killTrees([...roots]) : []
-  const handle = ctx.statics.get(id)
-  if (handle) {
-    await handle.close()
-    ctx.statics.delete(id)
-  }
-  await sleep(400)
-  const remaining = matchCageProcesses(await scanSystem({ full: false }), cage).all
-  steps.push({ step: 'stop', stoppedPids, killed, staticClosed: Boolean(handle), remaining })
-  if (remaining.length > 0) {
-    throw new AppError('UNINSTALL_BLOCKED', `仍有 ${remaining.length} 个关联进程未退出，已中止卸载`, 409, { remaining })
-  }
-
-  // Step 2: optional backup of user data and outputs.
-  let backup = null
-  if (keepData) {
-    backup = backupData(ctx, app, cage)
-    steps.push({ step: 'backup', ...backup })
-    // 只要有任何一项备份失败，就不能继续动原笼子：部分成功的备份也可能已丢文件。
-    if (backup.failures.length > 0) {
-      throw new AppError(
-        'BACKUP_FAILED',
-        `有 ${backup.failures.length} 项数据备份失败，已中止卸载并完整保留原笼子与用户数据，请处理后重试`,
-        500,
-        { failures: backup.failures, entries: backup.entries, backupTarget: backup.target, cage },
-      )
+  try {
+    // Step 1: stop every related process tree, including manually started instances.
+    emitUninstallProgress(ctx, app, 'stop', 'running', '正在停止关联进程…')
+    const scan = await scanSystem({ full: false })
+    const entry = ctx.runtime.get(id) ?? {}
+    const roots = new Set(matchCageProcesses(scan, cage).direct)
+    if (entry.pid && scan.byPid.has(entry.pid)) {
+      const proc = scan.byPid.get(entry.pid)
+      if (!entry.processName || proc.name.toLowerCase() === String(entry.processName).toLowerCase()) roots.add(entry.pid)
     }
-  } else {
-    steps.push({ step: 'backup', skipped: true })
-  }
+    const stoppedPids = descendants(scan, [...roots])
+    const killed = roots.size > 0 ? await killTrees([...roots]) : []
+    const handle = ctx.statics.get(id)
+    if (handle) {
+      await handle.close()
+      ctx.statics.delete(id)
+    }
+    await sleep(400)
+    const remaining = matchCageProcesses(await scanSystem({ full: false }), cage).all
+    steps.push({ step: 'stop', stoppedPids, killed, staticClosed: Boolean(handle), remaining })
+    if (remaining.length > 0) {
+      throw new AppError('UNINSTALL_BLOCKED', `仍有 ${remaining.length} 个关联进程未退出，已中止卸载`, 409, { remaining })
+    }
+    emitUninstallProgress(
+      ctx,
+      app,
+      'stop',
+      'done',
+      stoppedPids.length > 0 ? `已停止 ${stoppedPids.length} 个相关进程` : '没有正在运行的进程',
+    )
 
-  // 笼外自定义数据目录永不删除，也不复制进备份，只如实登记回执。
-  if (app.dataDir) {
-    const exists = fs.existsSync(app.dataDir)
-    steps.push({
-      step: 'customDataDir',
-      path: app.dataDir,
-      exists,
-      bytes: exists ? pathSize(app.dataDir) : 0,
-      kept: true,
-      note: '你的数据位于该目录，默认完整保留不动',
-    })
-  }
-
-  // Step 3: drop the managed desktop shortcut, then move the whole cage to the Recycle Bin.
-  const shortcut = removeShortcut(ctx.config, app)
-  steps.push({ step: 'shortcut', ...shortcut })
-  const recycled = await sendToRecycleBin(cage)
-  steps.push({ step: 'recycle', cage, recycled })
-  if (!recycled) throw new AppError('RECYCLE_FAILED', '笼子移入回收站失败，请手动处理', 500, { cage })
-
-  // External paths are never touched unless the user explicitly ticked them.
-  const externalPaths = []
-  for (const target of declared) {
-    const exists = fs.existsSync(target)
-    const bytes = exists ? pathSize(target) : 0
-    if (requested.includes(target) && exists) {
-      const removed = await sendToRecycleBin(target)
-      externalPaths.push({ path: target, exists, bytes, requested: true, removed })
+    // Step 2: optional backup of user data and outputs.
+    let backup = null
+    if (keepData) {
+      emitUninstallProgress(ctx, app, 'backup', 'running', '正在备份我的数据与产出…')
+      backup = backupData(ctx, app, cage)
+      steps.push({ step: 'backup', ...backup })
+      // 只要有任何一项备份失败，就不能继续动原笼子：部分成功的备份也可能已丢文件。
+      if (backup.failures.length > 0) {
+        throw new AppError(
+          'BACKUP_FAILED',
+          `有 ${backup.failures.length} 项数据备份失败，已中止卸载并完整保留原笼子与用户数据，请处理后重试`,
+          500,
+          { failures: backup.failures, entries: backup.entries, backupTarget: backup.target, cage },
+        )
+      }
+      emitUninstallProgress(ctx, app, 'backup', 'done', `已备份 ${backup.entries.length} 项数据`)
     } else {
-      externalPaths.push({ path: target, exists, bytes, requested: false, removed: false })
+      steps.push({ step: 'backup', skipped: true })
+      emitUninstallProgress(ctx, app, 'backup', 'skipped', '已跳过数据备份')
     }
-  }
-  steps.push({ step: 'externalPaths', items: externalPaths })
 
-  ctx.runtime.remove(id)
-  ctx.logs.drop(id)
-  return { id, name: app.name, ok: true, keepData, backup, steps, externalPaths, cage, recycled: true }
+    // 笼外自定义数据目录永不删除，也不复制进备份，只如实登记回执。
+    if (app.dataDir) {
+      const exists = fs.existsSync(app.dataDir)
+      steps.push({
+        step: 'customDataDir',
+        path: app.dataDir,
+        exists,
+        bytes: exists ? pathSize(app.dataDir) : 0,
+        kept: true,
+        note: '你的数据位于该目录，默认完整保留不动',
+      })
+    }
+
+    // Step 3: drop the managed desktop shortcut, then move the whole cage to the Recycle Bin.
+    emitUninstallProgress(ctx, app, 'shortcut', 'running', '正在清理桌面快捷方式…')
+    const shortcut = removeShortcut(ctx.config, app)
+    steps.push({ step: 'shortcut', ...shortcut })
+    emitUninstallProgress(
+      ctx,
+      app,
+      'shortcut',
+      'done',
+      shortcut.removed ? '已移除桌面快捷方式' : '桌面上没有对应的快捷方式',
+    )
+
+    emitUninstallProgress(ctx, app, 'recycle', 'running', '正在将软件文件夹移入 Windows 回收站…')
+    const recycled = await sendToRecycleBin(cage)
+    steps.push({ step: 'recycle', cage, recycled })
+    if (!recycled) throw new AppError('RECYCLE_FAILED', '笼子移入回收站失败，请手动处理', 500, { cage })
+    emitUninstallProgress(ctx, app, 'recycle', 'done', '软件文件夹已移入回收站')
+
+    // External paths are never touched unless the user explicitly ticked them.
+    const externalPaths = []
+    if (requested.length > 0) {
+      emitUninstallProgress(ctx, app, 'externalPaths', 'running', '正在清理已勾选的笼外路径…')
+    }
+    for (const target of declared) {
+      const exists = fs.existsSync(target)
+      const bytes = exists ? pathSize(target) : 0
+      if (requested.includes(target) && exists) {
+        const removed = await sendToRecycleBin(target)
+        externalPaths.push({ path: target, exists, bytes, requested: true, removed })
+      } else {
+        externalPaths.push({ path: target, exists, bytes, requested: false, removed: false })
+      }
+    }
+    steps.push({ step: 'externalPaths', items: externalPaths })
+    if (requested.length > 0) {
+      emitUninstallProgress(ctx, app, 'externalPaths', 'done', '已处理勾选的笼外路径')
+    }
+
+    ctx.runtime.remove(id)
+    ctx.logs.drop(id)
+    emitUninstallProgress(ctx, app, 'done', 'done', '卸载完成')
+    return { id, name: app.name, ok: true, keepData, backup, steps, externalPaths, cage, recycled: true }
+  } catch (error) {
+    emitUninstallProgress(ctx, app, 'failed', 'failed', error?.message ?? '卸载失败', {
+      code: error?.code ?? null,
+    })
+    throw error
+  }
 }

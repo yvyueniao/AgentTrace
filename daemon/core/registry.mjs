@@ -261,6 +261,7 @@ function normalizeManifest(input, config) {
     type,
     version: text(input.version) ?? '0.0.0',
     description: text(input.description) ?? '',
+    usageHint: (text(input.usageHint) ?? '').slice(0, 240),
     icon: validateIconSpec(input.icon),
     envKeyNames: list(input.envKeyNames).map((key) => {
       const name = text(key)

@@ -35,6 +35,7 @@ import type {
   DaemonConfig,
   DirKey,
   McpConfig,
+  McpTargetsStatus,
   Policy,
   PolicyMode,
   SkillStatus,
@@ -238,6 +239,10 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
   const [mcp, setMcp] = useState<McpConfig | null>(null)
   const [lastMcp, setLastMcp] = useState<SystemLogEntry | null>(null)
   const [skillStatus, setSkillStatus] = useState<SkillStatus | null>(null)
+  const [mcpTargets, setMcpTargets] = useState<McpTargetsStatus | null>(null)
+  const [selectedMcpIds, setSelectedMcpIds] = useState<string[]>([])
+  const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([])
+  const [installingMcp, setInstallingMcp] = useState(false)
   const [installingSkill, setInstallingSkill] = useState(false)
   const [launcher, setLauncher] = useState<{ file: string; exists: boolean } | null>(null)
   const [phase, setPhase] = useState<'loading' | 'ready' | 'failed'>('loading')
@@ -251,7 +256,6 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
   const [deskFlash, bumpDesk] = useFlash()
   const [backupsFlash, bumpBackups] = useFlash()
   const [copied, bumpCopied] = useFlash()
-  const [hasCopied, setHasCopied] = useState(false)
   const [launcherFlash, bumpLauncher] = useFlash()
   const [check, setCheck] = useState<CheckState>('idle')
   const [checkError, setCheckError] = useState<unknown>(null)
@@ -293,14 +297,42 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
     void load(controller.signal)
     if (trace.mode === 'local') {
       repository?.launcherShortcut?.().then(setLauncher, () => setLauncher(null))
-      repository?.skillStatus?.(controller.signal).then(setSkillStatus, () => setSkillStatus(null))
     } else {
       setLauncher(null)
+    }
+    if (repository?.skillStatus) {
+      repository.skillStatus(controller.signal).then(
+        (status) => {
+          setSkillStatus(status)
+          const detected = status.targets.filter((item) => item.detected).map((item) => item.id)
+          setSelectedSkillIds(detected.length > 0 ? detected : ['agents'])
+        },
+        () => {
+          setSkillStatus(null)
+          setSelectedSkillIds([])
+        },
+      )
+    } else {
       setSkillStatus(null)
+      setSelectedSkillIds([])
+    }
+    if (repository?.mcpTargets) {
+      repository.mcpTargets(controller.signal).then(
+        (status) => {
+          setMcpTargets(status)
+          setSelectedMcpIds(status.targets.filter((item) => item.detected).map((item) => item.id))
+        },
+        () => {
+          setMcpTargets(null)
+          setSelectedMcpIds([])
+        },
+      )
+    } else {
+      setMcpTargets(null)
+      setSelectedMcpIds([])
     }
     setCheck('idle')
     setCheckError(null)
-    setHasCopied(false)
     return () => controller.abort()
   }, [load, repository, trace.mode])
 
@@ -376,7 +408,6 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
     if (!mcp) return
     const ok = await copyText(JSON.stringify(mcp.config, null, 2))
     if (ok) {
-      setHasCopied(true)
       bumpCopied()
     } else {
       toast('error', '复制没有成功，请展开配置原文手动复制')
@@ -416,16 +447,54 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
     }
   }
 
+  function toggleTargetId(current: string[], id: string): string[] {
+    return current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
+  }
+
+  async function handleInstallMcp() {
+    if (!repository?.installMcp) {
+      toast('info', '演示模式不能写入你的电脑配置，装到本机后点这里就能勾选写入 AI 助手')
+      return
+    }
+    if (selectedMcpIds.length === 0) {
+      toast('info', '请先勾选至少一个要接入的 AI 助手')
+      return
+    }
+    setInstallingMcp(true)
+    try {
+      const result = await repository.installMcp(selectedMcpIds)
+      setMcpTargets({ entry: result.entry, targets: result.targets })
+      toast(
+        'success',
+        demo
+          ? `演示沙盒已模拟写入 MCP 配置到：${result.installed.map((item) => item.label).join('、')}（未改动本机文件）`
+          : `已写入 MCP 配置到：${result.installed.map((item) => item.label).join('、')}（已自动备份原配置），刷新或重开对应 AI 助手即可生效`,
+      )
+    } catch (error) {
+      toast('error', plainText(failureText(error)))
+    } finally {
+      setInstallingMcp(false)
+    }
+  }
+
   async function handleInstallSkill() {
     if (!repository?.installSkill) {
-      toast('info', '演示模式不能写入你的电脑目录，装到本机后点这里就能把装机技能一键安装到 TRAE')
+      toast('info', '演示模式不能写入你的电脑目录，装到本机后点这里就能把装机技能一键安装到 AI 助手')
+      return
+    }
+    if (selectedSkillIds.length === 0) {
+      toast('info', '请先勾选至少一个要安装装机技能的 AI 助手')
       return
     }
     setInstallingSkill(true)
     try {
-      const result = await repository.installSkill()
+      const result = await repository.installSkill(selectedSkillIds)
       setSkillStatus({ sourceFile: result.sourceFile, targets: result.targets })
-      toast('success', '已安装装机技能到：' + result.installed.map((item) => item.label).join('、'))
+      toast(
+        'success',
+        (demo ? '演示沙盒已模拟安装装机技能到：' : '已安装装机技能到：') +
+          result.installed.map((item) => item.label).join('、'),
+      )
     } catch (error) {
       toast('error', plainText(failureText(error)))
     } finally {
@@ -435,15 +504,10 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
 
   const detectedTargets = skillStatus?.targets.filter((item) => item.detected) ?? []
   const installedTargets = skillStatus?.targets.filter((item) => item.installed) ?? []
-  const allDetectedInstalled =
-    detectedTargets.length > 0 && detectedTargets.every((item) => item.installed && item.upToDate)
 
   const serviceAlive = !demo || check === 'connected'
   // 演示/体验模式里的“最近一次 AI 调用”是沙盒数据，不能拿来宣称已检测到真实 AI 助手。
   const mcpSeen = trace.mode === 'local' ? lastMcp : null
-  const step1Done = hasCopied || Boolean(mcpSeen)
-  const step2Done = Boolean(mcpSeen)
-  const step3Done = serviceAlive && Boolean(mcpSeen)
 
   return (
     <div className="businessStack">
@@ -638,103 +702,42 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
                   <Terminal size={18} />
                   连接 AI 助手
                 </h2>
-                <p className="mcpLead">三步：复制配置 → 粘贴到 TRAE → 检查连接，让 AI 按规范帮你装管软件。</p>
+                <p className="mcpLead">
+                  分别勾选要接入的 AI 助手并写入 MCP 配置与装机技能，刷新或重启对应客户端后即可使用。
+                </p>
               </div>
             </div>
 
-            <div className="mcpStepsGrid" aria-label="接入步骤">
-              <div className="mcpStepCard" data-state={step1Done ? 'done' : 'active'}>
-                <span className="mcpStepNum" aria-hidden="true">
-                  {step1Done ? <Check size={14} strokeWidth={2.5} /> : '1'}
-                </span>
-                <div className="mcpStepBody">
-                  <strong>复制配置</strong>
-                  <span>点下面的按钮</span>
-                </div>
-              </div>
-              <div className="mcpStepCard" data-state={step2Done ? 'done' : step1Done ? 'active' : 'pending'}>
-                <span className="mcpStepNum" aria-hidden="true">
-                  {step2Done ? <Check size={14} strokeWidth={2.5} /> : '2'}
-                </span>
-                <div className="mcpStepBody">
-                  <strong>粘贴到 TRAE</strong>
-                  <span>设置 → MCP → 粘贴并保存</span>
-                </div>
-              </div>
-              <div className="mcpStepCard" data-state={step3Done ? 'done' : step2Done ? 'active' : 'pending'}>
-                <span className="mcpStepNum" aria-hidden="true">
-                  {step3Done ? <Check size={14} strokeWidth={2.5} /> : '3'}
-                </span>
-                <div className="mcpStepBody">
-                  <strong>检查连接</strong>
-                  <span>{step3Done ? '已检测到 AI 助手' : '还没检测到 AI 助手'}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="mcpStatusGrid" aria-label="真实状态诊断">
-              <div
-                className="mcpStatusCard"
-                data-tone={serviceAlive ? 'ok' : check === 'disconnected' ? 'warn' : 'neutral'}
-              >
-                <span className="mcpStatusIcon" aria-hidden="true">
-                  {serviceAlive ? <CheckCircle2 size={16} /> : <Terminal size={16} />}
-                </span>
-                <div className="mcpStatusBody">
-                  <strong>
-                    {serviceAlive
-                      ? '本机服务正常运行'
-                      : check === 'disconnected'
-                        ? '还没连上本机服务'
-                        : '当前为体验模式'}
-                  </strong>
-                  <span>
-                    {serviceAlive
-                      ? `${daemonStateText(trace.health)}，只表示后台服务在跑。`
-                      : check === 'disconnected'
-                        ? '请确认本机 AgentTrace 后台服务已经启动。'
-                        : '点「检查连接」会真实尝试连接电脑上的后台服务。'}
-                  </span>
-                  {checkError !== null && (
-                    <ErrorDetail
-                      text="没有连上本机后台服务，请确认 AgentTrace 已经启动"
-                      code={(checkError as ApiError).code}
-                    />
+            <div className="mcpStatusStrip" aria-label="连接状态">
+              <div className="mcpStatusItems">
+                <span
+                  className="mcpStatusItem"
+                  data-tone={serviceAlive ? 'ok' : check === 'disconnected' ? 'warn' : 'neutral'}
+                >
+                  {serviceAlive ? (
+                    <CheckCircle2 size={14} aria-hidden="true" />
+                  ) : (
+                    <Terminal size={14} aria-hidden="true" />
                   )}
-                </div>
-              </div>
-
-              <div className="mcpStatusCard" data-tone={hasCopied ? 'ok' : 'neutral'}>
-                <span className="mcpStatusIcon" aria-hidden="true">
-                  {hasCopied ? <CheckCircle2 size={16} /> : <Copy size={16} />}
-                </span>
-                <div className="mcpStatusBody">
-                  <strong>{hasCopied ? '接入配置已复制' : '配置还没复制'}</strong>
                   <span>
-                    {hasCopied ? '现在去 TRAE 的 MCP 设置里粘贴保存。' : '复制的是一段接入配置，粘到 TRAE 才会生效。'}
+                    {serviceAlive
+                      ? `本机服务正常运行（${daemonStateText(trace.health)}）`
+                      : check === 'disconnected'
+                        ? '未连上本机服务'
+                        : '当前为体验模式'}
                   </span>
-                </div>
-              </div>
-
-              <div className="mcpStatusCard" data-tone={mcpSeen ? 'ok' : 'neutral'}>
-                <span className="mcpStatusIcon" aria-hidden="true">
-                  <Bot size={16} />
                 </span>
-                <div className="mcpStatusBody">
-                  <strong>{mcpSeen ? '已检测到 AI 助手' : '还没检测到 AI 助手'}</strong>
+                <span className="mcpStatusItem" data-tone={mcpSeen ? 'ok' : 'neutral'}>
+                  <Bot size={14} aria-hidden="true" />
                   <span>
                     {mcpSeen
-                      ? `最近活跃：${agoText(mcpSeen.at)}（${actionLabel(mcpSeen.action)}）`
-                      : '判断依据是操作记录里最近一次 AI 操作，本机服务在跑不能代替它。'}
+                      ? `已检测到 AI 助手 · 最近活跃：${agoText(mcpSeen.at)}（${actionLabel(mcpSeen.action)}）`
+                      : demo
+                        ? '体验模式 · 已加载 6 个主流 AI 助手示例（沙盒模拟）'
+                        : '暂未检测到 AI 助手调用'}
                   </span>
-                </div>
+                </span>
               </div>
-            </div>
-
-            <div className="mcpActionBar">
-              <Pill kind="solid" icon={<Copy size={14} />} disabled={!mcp} onClick={() => void copyMcp()}>
-                复制配置
-              </Pill>
               <Pill
                 kind="outline"
                 icon={<RefreshCw size={14} />}
@@ -743,49 +746,188 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
               >
                 检查连接
               </Pill>
-              <Pill
-                kind="soft"
-                icon={<Sparkles size={14} />}
-                inactive={demo}
-                loading={installingSkill}
-                onClick={() => void handleInstallSkill()}
-              >
-                {allDetectedInstalled ? '更新装机技能' : '一键安装装机技能'}
-              </Pill>
-              <Pill
-                kind="ghost"
-                icon={<FolderOpen size={14} />}
-                inactive={demo}
-                onClick={() => {
-                  if (demo) toast('info', DEMO_OPEN_HINT)
-                  else void openDir({ key: 'skill' })
-                }}
-              >
-                打开技能目录
-              </Pill>
-              <Flash token={copied}>已复制</Flash>
             </div>
 
-            {!demo && skillStatus && (
-              <div className="skillStatusBar" role="status">
-                <Sparkles size={14} aria-hidden="true" />
-                {installedTargets.length > 0 ? (
-                  <span>
-                    装机技能已就绪：
-                    {installedTargets.map((item) => item.label).join('、')}
-                  </span>
-                ) : detectedTargets.length > 0 ? (
-                  <span>检测到 {detectedTargets.map((item) => item.label).join('、')}，点上方按钮一键安装装机技能</span>
-                ) : (
-                  <span>点上方按钮把装机技能安装到通用技能目录</span>
-                )}
-              </div>
+            {checkError !== null && (
+              <ErrorDetail
+                text="没有连上本机后台服务，请确认 AgentTrace 已经启动"
+                code={(checkError as ApiError).code}
+              />
             )}
 
-            <details className="ruleFold mcpFold">
-              <summary>查看接入配置原文（JSON）</summary>
-              <pre className="mcpJson">{mcp ? JSON.stringify(mcp.config, null, 2) : '正在读取接入配置…'}</pre>
-            </details>
+            <div className="targetPickerPanel">
+              <div className="targetPickerHead">
+                <div className="targetPickerTitle">
+                  <strong>1. 写入 MCP 配置</strong>
+                  <span className="targetPickerSub">
+                    勾选要接入的 AI 助手（写入前自动备份原配置），刷新或重启对应客户端即可生效
+                  </span>
+                </div>
+                {mcpTargets && (
+                  <div className="targetPickerActions">
+                    <button
+                      type="button"
+                      className="targetQuickBtn"
+                      onClick={() => setSelectedMcpIds(mcpTargets.targets.map((item) => item.id))}
+                    >
+                      全选
+                    </button>
+                    <button
+                      type="button"
+                      className="targetQuickBtn"
+                      onClick={() =>
+                        setSelectedMcpIds(mcpTargets.targets.filter((item) => item.detected).map((item) => item.id))
+                      }
+                    >
+                      仅选已检测
+                    </button>
+                    <button type="button" className="targetQuickBtn" onClick={() => setSelectedMcpIds([])}>
+                      清空
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {mcpTargets && (
+                <div className="targetGrid">
+                  {mcpTargets.targets.map((item) => {
+                    const checked = selectedMcpIds.includes(item.id)
+                    return (
+                      <label key={item.id} className="targetCheckCard" data-checked={checked || undefined}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => setSelectedMcpIds((cur) => toggleTargetId(cur, item.id))}
+                        />
+                        <span className="targetLabel">{item.label}</span>
+                        <span className="targetBadges">
+                          {item.detected && <span className="targetBadge">已检测到</span>}
+                          {item.upToDate ? (
+                            <span className="targetBadge" data-tone="ok">
+                              已最新
+                            </span>
+                          ) : item.installed ? (
+                            <span className="targetBadge" data-tone="warn">
+                              需更新
+                            </span>
+                          ) : null}
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+              )}
+
+              <div className="targetPanelFoot">
+                <Pill
+                  kind="solid"
+                  icon={<Bot size={14} />}
+                  loading={installingMcp}
+                  onClick={() => void handleInstallMcp()}
+                >
+                  一键写入 MCP 配置（已选 {selectedMcpIds.length} 个）
+                </Pill>
+                <Pill kind="outline" icon={<Copy size={14} />} disabled={!mcp} onClick={() => void copyMcp()}>
+                  复制配置 JSON
+                </Pill>
+                <Flash token={copied}>已复制</Flash>
+              </div>
+
+              <details className="ruleFold mcpFold">
+                <summary>查看接入配置原文（JSON）</summary>
+                <pre className="mcpJson">{mcp ? JSON.stringify(mcp.config, null, 2) : '正在读取接入配置…'}</pre>
+              </details>
+            </div>
+
+            <div className="targetPickerPanel">
+              <div className="targetPickerHead">
+                <div className="targetPickerTitle">
+                  <strong>2. 安装装机技能（Skill）</strong>
+                  <span className="targetPickerSub">让 AI 助手按标准流程完成只读侦察、安全初筛与图形化装机确认</span>
+                </div>
+                {skillStatus && (
+                  <div className="targetPickerActions">
+                    <button
+                      type="button"
+                      className="targetQuickBtn"
+                      onClick={() => setSelectedSkillIds(skillStatus.targets.map((item) => item.id))}
+                    >
+                      全选
+                    </button>
+                    <button
+                      type="button"
+                      className="targetQuickBtn"
+                      onClick={() => {
+                        const detected = detectedTargets.map((item) => item.id)
+                        setSelectedSkillIds(detected.length > 0 ? detected : ['agents'])
+                      }}
+                    >
+                      仅选已检测
+                    </button>
+                    <button type="button" className="targetQuickBtn" onClick={() => setSelectedSkillIds([])}>
+                      清空
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {skillStatus && (
+                <div className="targetGrid">
+                  {skillStatus.targets.map((item) => {
+                    const checked = selectedSkillIds.includes(item.id)
+                    return (
+                      <label key={item.id} className="targetCheckCard" data-checked={checked || undefined}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => setSelectedSkillIds((cur) => toggleTargetId(cur, item.id))}
+                        />
+                        <span className="targetLabel">{item.label}</span>
+                        <span className="targetBadges">
+                          {item.detected && <span className="targetBadge">已检测到</span>}
+                          {item.upToDate ? (
+                            <span className="targetBadge" data-tone="ok">
+                              已最新
+                            </span>
+                          ) : item.installed ? (
+                            <span className="targetBadge" data-tone="warn">
+                              需更新
+                            </span>
+                          ) : null}
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+              )}
+
+              <div className="targetPanelFoot">
+                <Pill
+                  kind="solid"
+                  icon={<Sparkles size={14} />}
+                  loading={installingSkill}
+                  onClick={() => void handleInstallSkill()}
+                >
+                  安装装机技能（已选 {selectedSkillIds.length} 个）
+                </Pill>
+                <Pill
+                  kind="outline"
+                  icon={<FolderOpen size={14} />}
+                  inactive={demo}
+                  onClick={() => {
+                    if (demo) toast('info', DEMO_OPEN_HINT)
+                    else void openDir({ key: 'skill' })
+                  }}
+                >
+                  打开技能目录
+                </Pill>
+                {!demo && installedTargets.length > 0 && (
+                  <span className="targetInstalledNote" role="status">
+                    当前已安装：{installedTargets.map((item) => item.label).join('、')}
+                  </span>
+                )}
+              </div>
+            </div>
           </section>
 
           <section className="card businessCard launcherCard" aria-label="桌面启动快捷方式">

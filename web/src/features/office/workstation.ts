@@ -12,7 +12,7 @@ import {
   type BufferGeometry,
 } from 'three'
 import { GEO, WORKSTATION_SCALE, batch, glow, lam } from './build'
-import { layoutSeats } from './layout'
+import { layoutFloorSeats } from './layout'
 import { resolveAppState } from './state'
 import { bangTexture, screenTexture, sleepTexture, type ScreenKind } from './textures'
 import type { Anchor, Character, OfficeKits, SceneThemeTokens } from './kits'
@@ -33,6 +33,9 @@ export type Workstation = Anchor & {
   bang: Sprite | null
   smoke: Puff[]
   sleeps: SleepMark[]
+  baseAnchor: Vector3
+  led?: Mesh<BufferGeometry, MeshBasicMaterial>
+  sparks?: Puff[]
 }
 
 const SCREEN_KIND: Record<AppStateKind, ScreenKind> = {
@@ -154,7 +157,7 @@ export function buildWorkstations(
   const ink = tokens.ink
   const group = new Group()
   const b = batch()
-  const spots = layoutSeats(apps.length)
+  const spots = layoutFloorSeats(apps.length)
   const screenMaterials = new Map<ScreenKind, MeshBasicMaterial>()
   const screenMaterial = (kind: ScreenKind) => {
     let material = screenMaterials.get(kind)
@@ -166,7 +169,7 @@ export function buildWorkstations(
   }
   const chars: Workstation[] = []
 
-  apps.slice(0, 12).forEach((app, i) => {
+  apps.forEach((app, i) => {
     const { x, z } = spots[i]
     const state = states.get(app.id) ?? resolveAppState(app)
     const kindColor = th.kind[app.type] ?? th.kind.web_service
@@ -194,6 +197,23 @@ export function buildWorkstations(
     b.box(0.62, 0.03, 0.2, ink.keyboard, 0, top + 0.015, 0.24)
     b.box(0.1, 0.03, 0.15, ink.keyboard, 0.52, top + 0.015, 0.26)
     b.box(0.3, 0.02, 0.4, ink.paper, -0.62, top + 0.01, -0.05, 0, 0.3, 0)
+    // 写入异常：桌角堆起一摞高高的日志纸堆
+    if (state.kind === 'write-alert') {
+      for (let stack = 0; stack < 5; stack++) {
+        b.box(
+          0.28,
+          0.035,
+          0.36,
+          ink.paper,
+          -0.64 + (stack % 2) * 0.02,
+          top + 0.03 + stack * 0.036,
+          -0.05,
+          0,
+          0.18 + stack * 0.14,
+          0,
+        )
+      }
+    }
     b.cyl(0.07, 0.14, accent, -0.86, top + 0.07, 0.22)
     b.box(0.24, 0.5, 0.5, th.monitor, 0.84, 0.26, -0.12)
     b.rbox(0.72, 0.1, 0.64, th.chair, 0, 0.56, cz)
@@ -212,8 +232,10 @@ export function buildWorkstations(
     const character = kits.character.build(app, kindColor, standing, ink)
     const lx = standing ? 1.42 : 0
     const lz = standing ? 0.5 : cz
+    const baseRy = standing ? -Math.PI / 2 - 0.35 : 0
     character.root.position.set(lx, 0, lz)
-    if (standing) character.root.rotation.y = -Math.PI / 2 - 0.35
+    character.root.rotation.y = baseRy
+    character.basePos = { x: lx, y: 0, z: lz, ry: baseRy, standing }
     character.seed = i * 1.7
     unit.add(character.root)
     if (standing) {
@@ -232,10 +254,10 @@ export function buildWorkstations(
       character.root.add(logo)
     }
 
-    // 看不见的点击热区：比小人更宽，鼠标更容易点中。
+    // 看不见的点击热区：覆盖工位与起身打招呼侧步范围，避免悬浮时脱焦抖动。
     const proxy = new Mesh(GEO.box, new MeshBasicMaterial())
-    proxy.scale.set(1.0, 1.8, 1.0)
-    proxy.position.set(lx, 0.9, lz)
+    proxy.scale.set(1.55, 1.9, 1.35)
+    proxy.position.set(lx + (standing ? 0 : 0.25), 0.95, lz)
     proxy.visible = false
     proxy.userData.id = app.id
     unit.add(proxy)
@@ -249,15 +271,45 @@ export function buildWorkstations(
     ring.visible = false
     unit.add(ring)
 
+    // 外部启动：脚下常驻一圈柔和的蓝色外部实例光环
+    if (standing) {
+      const extRing = new Mesh(
+        new RingGeometry(0.46, 0.56, 36),
+        new MeshBasicMaterial({ color: th.status.external, transparent: true, opacity: 0.55, depthWrite: false }),
+      )
+      extRing.rotation.x = -Math.PI / 2
+      extRing.position.set(lx, 0.025, lz)
+      unit.add(extRing)
+    }
+
+    // 主机前置状态 LED 呼吸灯
+    const ledColor =
+      state.kind === 'running'
+        ? th.status.running
+        : state.kind === 'write-alert'
+          ? th.status['write-alert']
+          : state.kind === 'failed'
+            ? th.status.failed
+            : null
+    let led: Mesh<BufferGeometry, MeshBasicMaterial> | undefined
+    if (ledColor) {
+      led = new Mesh(GEO.sphere, new MeshBasicMaterial({ color: ledColor, transparent: true, opacity: 0.9 }))
+      led.scale.setScalar(0.032)
+      led.position.set(0.84, 0.42, 0.14)
+      unit.add(led)
+    }
+
     const headTop = state.kind === 'idle' ? 1.5 : 2.02
-    const anchor = new Vector3(
+    const baseAnchor = new Vector3(
       x + lx * WORKSTATION_SCALE,
       headTop * WORKSTATION_SCALE,
       z + (state.kind === 'idle' ? 0.2 : lz) * WORKSTATION_SCALE,
     )
+    const anchor = baseAnchor.clone()
 
     let bang: Sprite | null = null
     const smoke: Puff[] = []
+    const sparks: Puff[] = []
     const sleeps: SleepMark[] = []
     if (state.kind === 'failed' || state.kind === 'write-alert') {
       bang = new Sprite(
@@ -274,6 +326,16 @@ export function buildWorkstations(
         )
         unit.add(mesh)
         smoke.push({ mesh, x: 0.84, z: -0.12, p: k / count })
+      }
+      if (state.kind === 'failed') {
+        for (let k = 0; k < 3; k++) {
+          const spark = new Mesh(
+            GEO.sphere,
+            new MeshBasicMaterial({ color: th.status.failed, transparent: true, opacity: 0.9, depthWrite: false }),
+          )
+          unit.add(spark)
+          sparks.push({ mesh: spark, x: 0.84, z: -0.12, p: k / 3 })
+        }
       }
     }
     if (state.kind === 'idle') {
@@ -296,7 +358,10 @@ export function buildWorkstations(
       screen,
       bang,
       smoke,
+      sparks,
+      led,
       sleeps,
+      baseAnchor,
       anchor,
       tag,
       stem: createStem(labels),
@@ -309,7 +374,7 @@ export function buildWorkstations(
       depth: 0,
     })
   })
-  group.add(b.build(true))
+  if (apps.length > 0) group.add(b.build(true))
 
   return { group, chars }
 }

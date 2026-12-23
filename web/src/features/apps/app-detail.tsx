@@ -9,6 +9,7 @@ import {
   ExternalLink,
   FolderOpen,
   HardDrive,
+  Info,
   Link2,
   Play,
   Square,
@@ -23,7 +24,16 @@ import { copyText } from '../../lib/clipboard'
 import { failureText } from '../../services/agenttrace-api'
 import { plainText, runResultText } from '../plain'
 import { dirOpener } from '../open-dir'
-import { aiPrompt, diskSegments, formatBytes, formatMemory, idleLabel, metricSamples, typeLabel } from './format'
+import {
+  aiPrompt,
+  diskSegments,
+  formatBytes,
+  formatMemory,
+  idleLabel,
+  metricSamples,
+  typeLabel,
+  usageGuideFor,
+} from './format'
 import { ParamsPanel } from './params-panel'
 import { resolveAppState } from './status'
 import { TrendChart } from './trend-chart'
@@ -66,6 +76,12 @@ export function AppDetail({
   const [span, setSpan] = useState<60 | 1440>(60)
   const [uninstallOpen, setUninstallOpen] = useState(autoUninstall)
   const [removed, setRemoved] = useState(false)
+  const [lastRun, setLastRun] = useState<{
+    ok: boolean
+    durationMs: number
+    exitCode: number | null
+    snippet: string
+  } | null>(null)
   const [toast, holder] = useToast()
   const openDir = dirOpener(repository, (kind, text) => toast(kind, text))
 
@@ -115,16 +131,17 @@ export function AppDetail({
     try {
       if (action === 'start') {
         await repository.startApp(appId)
-        toast('success', '已启动')
+        const guide = detail && !detail.url ? usageGuideFor(detail) : ''
+        toast('success', guide ? `已启动：${guide}` : '已启动')
       } else if (action === 'stop') {
         await repository.stopApp(appId)
         toast('success', '已停止')
       } else if (action === 'run') {
         const result = await repository.runOnce(appId)
-        toast(
-          result.exitCode === 0 && !result.timedOut ? 'success' : 'warning',
-          runResultText(detail?.name ?? '软件', result),
-        )
+        const ok = result.exitCode === 0 && !result.timedOut
+        const snippet = result.output.trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' | ')
+        setLastRun({ ok, durationMs: result.durationMs, exitCode: result.exitCode, snippet })
+        toast(ok ? 'success' : 'warning', runResultText(detail?.name ?? '软件', result))
       } else if (action === 'shortcut') {
         await repository.createShortcut(appId)
         toast('success', '桌面快捷方式已生成')
@@ -156,6 +173,7 @@ export function AppDetail({
     )
   }
   const view = resolveAppState(detail)
+  const guide = usageGuideFor(detail)
   const total = Math.max(1, detail.disk.totalBytes)
   const segments = diskSegments(detail.disk)
   const diskLabel =
@@ -227,6 +245,16 @@ export function AppDetail({
           </div>
         </div>
 
+        {guide && (
+          <div className="detailUsageGuide" role="note">
+            <Info size={15} aria-hidden="true" />
+            <div>
+              <strong>使用方式</strong>
+              <span>{guide}</span>
+            </div>
+          </div>
+        )}
+
         {(detail.status === 'error' || view.kind === 'write-alert') && (
           <div className="detailAlert" data-tone={detail.status === 'error' ? 'error' : 'warning'} role="alert">
             <div className="detailAlertIcon" aria-hidden="true">
@@ -257,6 +285,15 @@ export function AppDetail({
               打开网页
             </Pill>
           )}
+          {detail.type === 'script' && repository.openDirectory && (
+            <Pill
+              kind="outline"
+              icon={<FolderOpen size={13} />}
+              onClick={() => void openDir({ key: 'appOutputs', appId: detail.id })}
+            >
+              打开产出目录
+            </Pill>
+          )}
           <Dropdown
             trigger={['click']}
             disabled={!writable || busy}
@@ -282,6 +319,27 @@ export function AppDetail({
             安全卸载
           </Pill>
         </div>
+
+        {lastRun && (
+          <div className="detailRunSummary" data-tone={lastRun.ok ? 'success' : 'warning'} role="status">
+            <div className="detailRunText">
+              <strong>
+                {lastRun.ok ? '上次运行完成' : `运行异常（退出码 ${lastRun.exitCode ?? '未知'}）`} · 用时{' '}
+                {Math.max(1, Math.round(lastRun.durationMs / 1000))} 秒
+              </strong>
+              <span>{lastRun.snippet || '本次运行无终端输出，可点击右侧打开产出目录。'}</span>
+            </div>
+            {repository.openDirectory && (
+              <Pill
+                kind="soft"
+                icon={<FolderOpen size={13} />}
+                onClick={() => void openDir({ key: 'appOutputs', appId: detail.id })}
+              >
+                打开产出目录
+              </Pill>
+            )}
+          </div>
+        )}
 
         <div className="detailMetrics">
           <div className="detailMetricBox">

@@ -129,6 +129,11 @@ export function inspectApp(ctx, scan, app, { persist = true } = {}) {
   const reference = lastUsedAt ? new Date(lastUsedAt).getTime() : now
   const daysIdle = Math.max(0, Math.floor((now - reference) / 86400000))
   const runningSince = mode === 'managed' ? entry.startedAt ?? null : mode === 'external' ? entry.firstSeenExternalAt ?? null : null
+  const expectedUrl = handle
+    ? `http://127.0.0.1:${handle.port}/`
+    : app.type === 'web_service' && app.port
+      ? `http://127.0.0.1:${app.port}${app.openPath ?? '/'}`
+      : null
   const url = handle
     ? `http://127.0.0.1:${handle.port}/`
     : app.type === 'web_service' && app.port && ports.includes(app.port)
@@ -147,6 +152,7 @@ export function inspectApp(ctx, scan, app, { persist = true } = {}) {
     pids: pidList,
     ports,
     url,
+    expectedUrl,
     memMB: pidList.length > 0 ? round1(summary.workingSet / MB) : null,
     readBytes: summary.readTransfer,
     writeBytes: summary.writeTransfer,
@@ -186,6 +192,7 @@ export function describeApp(ctx, scan, app) {
     writeAlert: writeMBpm !== null && writeMBpm > ctx.config.writeRateWarnMBPerMin,
     cage: ctx.registry.cageDir(app.id),
     description: app.description ?? '',
+    usageHint: app.usageHint ?? '',
     icon: app.icon ?? null,
     dataDir:
       app.dataDir && disk.customDataDir

@@ -21,6 +21,8 @@ import type {
   LauncherShortcut,
   LaunchPreview,
   McpConfig,
+  McpInstallResult,
+  McpTargetsStatus,
   ParamValue,
   PickDirKey,
   PickDirResult,
@@ -64,6 +66,7 @@ const EVENT_TYPES: AgentTraceEvent['type'][] = [
   'app_state',
   'install_draft',
   'install_progress',
+  'uninstall_progress',
 ]
 // 浏览器给 .ico 的类型可能为空，按扩展名补齐，避免后端按 Content-Type 拒收。
 const ICON_TYPES: Record<string, string> = {
@@ -108,11 +111,29 @@ export function createLocalRepository(baseUrl = DEFAULT_API_BASE): AgentTraceRep
   async function uploadIcon(draftId: string, file: File): Promise<InstallDraft> {
     const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase()
     const rawType = file.type === 'image/vnd.microsoft.icon' ? 'image/x-icon' : file.type
-    const response = await fetch(baseUrl + draft(draftId) + '/icon', {
-      method: 'POST',
-      headers: { 'Content-Type': rawType || ICON_TYPES[extension] || 'application/octet-stream' },
-      body: file,
-    })
+    const controller = new AbortController()
+    const timer = setTimeout(
+      () => controller.abort(new ApiError('TIMEOUT', '上传图标超时，请检查图片大小或重试')),
+      30000,
+    )
+    let response: Response
+    try {
+      response = await fetch(baseUrl + draft(draftId) + '/icon', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': rawType || ICON_TYPES[extension] || 'application/octet-stream' },
+        body: file,
+      })
+    } catch (error) {
+      if (error instanceof ApiError) throw error
+      if (controller.signal.aborted) {
+        const reason = controller.signal.reason
+        throw reason instanceof ApiError ? reason : new ApiError('TIMEOUT', '上传图标超时，请重试')
+      }
+      throw new ApiError('NETWORK', '无法连接本机守护进程，图标上传失败')
+    } finally {
+      clearTimeout(timer)
+    }
     const text = await response.text()
     let payload: {
       ok?: boolean
@@ -176,7 +197,8 @@ export function createLocalRepository(baseUrl = DEFAULT_API_BASE): AgentTraceRep
       call<LaunchPreview>(app(id) + '/params/preview', { method: 'POST', body: { values } }),
     createShortcut: (id) => call<ShortcutResult>(app(id) + '/shortcut', { method: 'POST', body: {} }),
     removeShortcut: (id) => call<ShortcutResult>(app(id) + '/shortcut', { method: 'DELETE' }),
-    uninstall: (id, options) => call<UninstallReceipt>(app(id) + '/uninstall', { method: 'POST', body: options }),
+    uninstall: (id, options) =>
+      call<UninstallReceipt>(app(id) + '/uninstall', { method: 'POST', body: options, timeoutMs: 180000 }),
     checkup: () => call<CheckupResult>('/api/checkup', { method: 'POST', body: {} }),
     policy: () => call<Policy>('/api/policy'),
     updatePolicy: (patch: { mode?: PolicyMode }) => call<Policy>('/api/policy', { method: 'PUT', body: patch }),
@@ -239,7 +261,7 @@ export function createLocalRepository(baseUrl = DEFAULT_API_BASE): AgentTraceRep
     config: () => call<DaemonConfig>('/api/config'),
     updateConfig: (patch: ConfigPatch) => call<ConfigUpdateResult>('/api/config', { method: 'PUT', body: patch }),
     pickDirectory: (key: PickDirKey, target?: PickDirTarget) =>
-      call<PickDirResult>('/api/fs/pick-dir', { method: 'POST', body: { key, ...target } }),
+      call<PickDirResult>('/api/fs/pick-dir', { method: 'POST', body: { key, ...target }, timeoutMs: 310000 }),
     openDirectory: (target) =>
       call<{ opened: boolean; path: string }>('/api/fs/open-dir', { method: 'POST', body: target }),
     launcherShortcut: () => call<LauncherShortcut>('/api/desktop/shortcut'),
@@ -247,6 +269,19 @@ export function createLocalRepository(baseUrl = DEFAULT_API_BASE): AgentTraceRep
     skillStatus: (signal) => call<SkillStatus>('/api/skill/status', { signal }),
     installSkill: (targets) =>
       call<SkillInstallResult>('/api/skill/install', { method: 'POST', body: targets ? { targets } : {} }),
+    mcpTargets: (signal) => call<McpTargetsStatus>('/api/mcp/targets', { signal }),
+    installMcp: (targets) =>
+      call<McpInstallResult>('/api/mcp/install', { method: 'POST', body: targets ? { targets } : {} }),
+    setDraftSecret: (draftId, key, value) =>
+      call<{ draft: InstallDraft; key: string; configured: boolean }>(
+        draft(draftId) + '/secrets/' + encodeURIComponent(key),
+        { method: 'PUT', body: { value } },
+      ),
+    clearDraftSecret: (draftId, key) =>
+      call<{ draft: InstallDraft; key: string; configured: boolean }>(
+        draft(draftId) + '/secrets/' + encodeURIComponent(key),
+        { method: 'DELETE' },
+      ),
     subscribe(listener) {
       const source = new EventSource(baseUrl + '/api/events')
       const handlers = EVENT_TYPES.map((type) => {

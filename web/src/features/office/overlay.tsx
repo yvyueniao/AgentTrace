@@ -1,9 +1,9 @@
 import dayjs from 'dayjs'
-import { AlertTriangle, ExternalLink, Moon, Play, ShieldAlert, Square } from 'lucide-react'
+import { AlertTriangle, Building2, ExternalLink, Moon, Play, ShieldAlert, Square } from 'lucide-react'
 import type { RefObject } from 'react'
-import { Hint } from '../../components/overlays/hint'
 import { Pill } from '../../components/patterns/kit'
 import { formatBytes, typeLabel } from '../apps/format'
+import { FLOOR_CAPACITY } from './layout'
 import type { ScenePalette } from './scene-palette'
 import { labelText, legendCounts, resolveAppState } from './state'
 import type { AppStateView } from '../apps/status'
@@ -25,12 +25,14 @@ const THEMES: { value: OfficeThemeMode; label: string }[] = [
   { value: 'night', label: '深夜' },
 ]
 
-// 覆盖层：图例、昼夜开关、最近动态、视角胶囊、操作提示与悬浮快捷卡。
+// 覆盖层：图例、昼夜开关、电梯楼层条、最近动态、视角胶囊、操作提示与悬浮快捷卡。
 export function OfficeOverlay({
   apps,
   states,
   approvals,
-  hidden,
+  floor,
+  floors,
+  onFloor,
   themeMode,
   onThemeMode,
   view,
@@ -47,7 +49,9 @@ export function OfficeOverlay({
   apps: AppSummary[]
   states: Map<string, AppStateView>
   approvals: Approval[]
-  hidden: number
+  floor: number
+  floors: AppSummary[][]
+  onFloor: (floor: number) => void
   themeMode: OfficeThemeMode
   onThemeMode: (mode: OfficeThemeMode) => void
   view: OfficeView
@@ -62,10 +66,23 @@ export function OfficeOverlay({
   onAction: (app: AppSummary, action: 'start' | 'stop' | 'run') => void
 }) {
   const counts = legendCounts(apps)
-  // 形态圆点与小人的衬衫同色：都取自场景色板。
   const kindColor = (type: AppType) => palette.kind[type]
   const hovered = hoverId ? (apps.find((app) => app.id === hoverId) ?? null) : null
   const hoveredState = hovered ? (states.get(hovered.id) ?? resolveAppState(hovered)) : null
+  const currentFloorApps = floors[floor - 1] ?? []
+  const floorList = floors
+    .map((list, idx) => {
+      const floorNum = idx + 1
+      let hasError = false
+      let hasWarn = false
+      for (const item of list) {
+        const st = states.get(item.id) ?? resolveAppState(item)
+        if (st.kind === 'failed') hasError = true
+        else if (st.kind === 'write-alert') hasWarn = true
+      }
+      return { floorNum, count: list.length, hasError, hasWarn }
+    })
+    .reverse()
   return (
     <>
       <div className="officeLegend" aria-label="图例">
@@ -105,17 +122,43 @@ export function OfficeOverlay({
             </span>
           ))}
         </div>
-        {hidden > 0 && (
-          <div className="officeMore">
-            <span>还有 {hidden} 个在卡片视图</span>
-            <Hint
-              title="还有更多软件"
-              points={['3D 办公室一次最多显示 12 个软件，剩下的留在卡片视图里。', '切回卡片视图就能看到全部。']}
-              label="更多软件说明"
-            />
-          </div>
-        )}
       </div>
+
+      <div className="officeElevator" role="group" aria-label="楼层电梯">
+        <span className="elevHeader">
+          <Building2 size={12} aria-hidden="true" />
+          楼层
+        </span>
+        {floorList.map((item) => (
+          <button
+            key={item.floorNum}
+            type="button"
+            className="elevBtn"
+            aria-pressed={floor === item.floorNum}
+            onClick={() => onFloor(item.floorNum)}
+          >
+            <strong>{item.floorNum}F</strong>
+            <span>{item.count > 0 ? `${item.count}/${FLOOR_CAPACITY}` : '预留'}</span>
+            {(item.hasError || item.hasWarn) && (
+              <i
+                className="elevDot"
+                data-tone={item.hasError ? 'error' : 'warning'}
+                aria-label={item.hasError ? '该层有报错软件' : '该层有写入提醒'}
+              />
+            )}
+          </button>
+        ))}
+      </div>
+
+      {currentFloorApps.length === 0 && floor > 1 && (
+        <div className="officeEmptyFloor" role="status">
+          <strong>{floor}F 扩展办公区（预留中）</strong>
+          <span>每层最多容纳 {FLOOR_CAPACITY} 个软件，1F 满员后新装软件会自动入驻这里。</span>
+          <Pill kind="soft" onClick={() => onFloor(1)}>
+            回到 1F
+          </Pill>
+        </div>
+      )}
 
       <div className="officeCtl" role="group" aria-label="灯光">
         {THEMES.map((item) => (

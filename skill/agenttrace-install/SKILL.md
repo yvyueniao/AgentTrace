@@ -61,7 +61,7 @@ description: 把用户本地的轻量小工具（web 服务 / 静态网页 / 脚
 | 场景需求 | 参考文件 |
 | :--- | :--- |
 | 脏样本处理、单文件、`dist/` 优先、非标 `launch` 白名单、Python 坑与 L3 止损边界 | [scenarios-and-launch.md](references/scenarios-and-launch.md) |
-| MCP 12 工具契约、4 类形态标准 JSON 模板、28 图标/8 底座与 `params` 示例 | [mcp-and-draft-templates.md](references/mcp-and-draft-templates.md) |
+| MCP 12 工具契约、4 类形态标准 JSON 模板、72 图标/8 预设底座与自定义十六进制底色、`params` 示例 | [mcp-and-draft-templates.md](references/mcp-and-draft-templates.md) |
 | 错误码速查表（`VERIFY_FAILED`/IPv6/`VENV_REQUIRED` 等）、回滚说明与 `request_custom_action` | [troubleshooting.md](references/troubleshooting.md) |
 
 ## 装机前后自检清单
@@ -70,6 +70,7 @@ description: 把用户本地的轻量小工具（web 服务 / 静态网页 / 脚
 - [ ] 形态属于 4 类轻量 PC 软件，非标工程已诚实止损
 - [ ] `dataDir.support` 有真实 `evidence`，不支持未硬凑
 - [ ] 已为小白筛选 3～6 个日常 `params` 并写清白话 `desc`
+- [ ] 无网页界面的托盘软件、悬浮窗或一次性脚本，已在 `plan.usageHint` 写清「启动后去哪找 / 产出文件在哪」
 - [ ] 通过 `prepare_install_wizard` 提草稿并如实转述红/黄/未知安全提示
 - [ ] 密钥只填键名进 `envKeyNames` / `secret`，草稿无明文密钥
 - [ ] 等用户亲自点「确认安装」后再用 `get_install_draft` 读取并交付结果

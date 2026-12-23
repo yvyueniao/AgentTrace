@@ -107,10 +107,116 @@ function isEnvFile(name) {
   return /^\.env(\..+)?$/i.test(name)
 }
 
+const RED_PLAIN_REASONS = {
+  'system-delete': '包含删除系统目录或用户关键目录的高危指令，若误执行可能造成系统损坏或数据丢失。',
+  'registry-write': '包含直接修改 Windows 注册表的指令，可能影响系统启动项或全局设置。',
+  'privilege-escalation': '尝试提权、以管理员身份运行或修改系统账户/执行策略，存在越权风险。',
+  'download-execute': '从外部下载脚本并直接执行（或执行编码隐藏命令），难以提前确认实际行为，风险很高。',
+  'security-tamper': '尝试关闭系统防火墙或安全防护功能，属于明确的高危行为。',
+  'credential-exfil': '检测到读取高危凭据（如 SSH 密钥、浏览器数据或全量环境变量）并向外发送，存在泄密风险。',
+}
+
+function classifyFinding(ruleId, severity, rawSnippet) {
+  if (severity === 'red') {
+    return {
+      riskTier: 'high',
+      riskLabel: '高风险 · 危险操作',
+      plainReason: RED_PLAIN_REASONS[ruleId] ?? '命中明确的高危操作规则，请确认完全信任后再决定是否继续。',
+    }
+  }
+  const text = String(rawSnippet ?? '')
+  if (ruleId === 'network-call') {
+    const hasCliTransfer = /\b(curl|wget)\b/i.test(text)
+    const isLocalhost = /(127\.0\.0\.1|localhost|\[::1\]|ollama)/i.test(text)
+    const isRelativeOrInternalApi =
+      /(fetch\(\s*['"`]\/|fetch\(\s*`?\$\{(?:BASE|API|ORIGIN)[A-Za-z0-9_]*\}|axios\.(get|post|put)\(\s*['"`]\/)/i.test(
+        text,
+      ) && !/https?:\/\/(?!(127\.0\.0\.1|localhost|\[::1\]))/i.test(text)
+    if (!hasCliTransfer && isLocalhost) {
+      return {
+        riskTier: 'low',
+        riskLabel: '低风险 · 常见正常行为',
+        plainReason: '看起来是在访问本机服务（如本地后端或 Ollama 模型接口），属于软件内部常规通信。',
+      }
+    }
+    if (!hasCliTransfer && isRelativeOrInternalApi) {
+      return {
+        riskTier: 'low',
+        riskLabel: '低风险 · 常见正常行为',
+        plainReason: '看起来是前端页面请求软件自己的接口或本地资源，属于常见正常行为。',
+      }
+    }
+    return {
+      riskTier: 'medium',
+      riskLabel: '需留意 · 无法判断意图',
+      plainReason: '检测到向外部地址发起网络请求，静态扫描无法判断其具体下载或上报意图，请确认软件来源可信。',
+    }
+  }
+  if (ruleId === 'child-process') {
+    const isImportOnly =
+      /^\s*(import|from|const|let|var)\b/.test(text) &&
+      !/(exec|spawn|system|cmd\.exe|powershell\.exe|start-process)/i.test(text)
+    if (isImportOnly) {
+      return {
+        riskTier: 'low',
+        riskLabel: '低风险 · 常见正常行为',
+        plainReason: '只是引入系统进程模块的代码声明，本身不会立刻执行外部命令。',
+      }
+    }
+    if (/(powershell\.exe|cmd\.exe|shell\s*=\s*true|shell\s*:\s*true|os\.system|start-process)/i.test(text)) {
+      return {
+        riskTier: 'medium',
+        riskLabel: '需留意 · 无法判断意图',
+        plainReason: '会调用系统命令行或 Shell 执行外部指令，静态扫描无法完全确定实际执行的命令，请确认软件来源可信。',
+      }
+    }
+    return {
+      riskTier: 'low',
+      riskLabel: '低风险 · 常见正常行为',
+      plainReason: '会拉起辅助子进程（常见于调用 Python、FFmpeg、Git 等工具组件），一般属于正常功能，仍建议留意软件用途。',
+    }
+  }
+  if (ruleId === 'api-key-network') {
+    return {
+      riskTier: 'low',
+      riskLabel: '低风险 · 常见正常行为',
+      plainReason: '读取本地环境变量密钥并调用网络接口，常见于调用大模型或第三方 API；密钥仅保存在本地 .env。',
+    }
+  }
+  if (ruleId === 'env-file') {
+    return {
+      riskTier: 'low',
+      riskLabel: '低风险 · 常见正常行为',
+      plainReason: '包含本地环境配置文件 .env（常用于存放端口或接口密钥），仅留在软件目录内，不会写入说明书。',
+    }
+  }
+  if (ruleId === 'outside-write') {
+    return {
+      riskTier: 'medium',
+      riskLabel: '需留意 · 无法判断意图',
+      plainReason: '代码提及用户目录或系统目录路径，可能会在软件托管目录之外读写文件，请确认符合软件正常用途。',
+    }
+  }
+  if (ruleId === 'lifecycle-script') {
+    return {
+      riskTier: 'medium',
+      riskLabel: '需留意 · 无法判断意图',
+      plainReason: '安装依赖时会自动运行 package.json 中的安装脚本，静态扫描无法判断脚本全部意图，请确认项目来源可信。',
+    }
+  }
+  return {
+    riskTier: 'medium',
+    riskLabel: '需留意 · 无法判断意图',
+    plainReason: '该特征无法自动确认意图，请确认软件来源可信后再继续。',
+  }
+}
+
 function applyRules(file, relative, content, findings) {
   const lines = content.split(/\r?\n/)
   const redact = isEnvFile(path.basename(file))
   const push = (rule, line, snippet) => {
+    const raw = String(snippet ?? '')
+    const verdict = classifyFinding(rule.id, rule.severity, raw)
     findings.push({
       severity: rule.severity,
       rule: rule.id,
@@ -118,7 +224,8 @@ function applyRules(file, relative, content, findings) {
       file: relative,
       line,
       // Never echo a line from an env file or raw credential value.
-      snippet: redact ? '<已隐去，避免泄露凭据>' : redactText(snippet.slice(0, 160)),
+      snippet: redact ? '<已隐去，避免泄露凭据>' : redactText(raw.slice(0, 160)),
+      ...verdict,
     })
   }
   for (const rule of RULES) {
@@ -175,6 +282,7 @@ export function scanDirectory(root) {
         file: relative,
         line: 0,
         snippet: '密钥请只留在笼子本地的 .env 里，AgentTrace 不会把内容写进说明书',
+        ...classifyFinding('env-file', 'yellow', ''),
       })
     }
     if (path.basename(full) === 'package.json') {
@@ -182,17 +290,27 @@ export function scanDirectory(root) {
         const pkg = JSON.parse(content)
         const hooks = ['preinstall', 'install', 'postinstall', 'prepare'].filter((name) => pkg?.scripts?.[name])
         if (hooks.length > 0) {
+          const hookSnippet = `package.json scripts: ${hooks.join(', ')}`
           findings.push({
             severity: 'yellow',
             rule: 'lifecycle-script',
             title: '安装时会自动执行脚本',
             file: relative,
             line: 0,
-            snippet: `package.json scripts: ${hooks.join(', ')}`,
+            snippet: hookSnippet,
+            ...classifyFinding('lifecycle-script', 'yellow', hookSnippet),
           })
         }
       } catch {
-        findings.push({ severity: 'yellow', rule: 'invalid-package-json', title: 'package.json 无法解析', file: relative, line: 0, snippet: '' })
+        findings.push({
+          severity: 'yellow',
+          rule: 'invalid-package-json',
+          title: 'package.json 无法解析',
+          file: relative,
+          line: 0,
+          snippet: '',
+          ...classifyFinding('invalid-package-json', 'yellow', ''),
+        })
       }
     }
   }
@@ -258,8 +376,14 @@ export function scanDirectory(root) {
       if (scanned > 0 || skipped > 0) prebuilt.push({ dir: dirName, scanned, skipped })
     }
   }
-  findings.sort((a, b) => (a.severity === 'red' ? 0 : 1) - (b.severity === 'red' ? 0 : 1))
+  const tierRank = { high: 0, medium: 1, low: 2 }
+  findings.sort((a, b) => (tierRank[a.riskTier] ?? 1) - (tierRank[b.riskTier] ?? 1))
   const redCount = findings.filter((item) => item.severity === 'red').length
+  const tierCounts = {
+    high: findings.filter((item) => item.riskTier === 'high').length,
+    medium: findings.filter((item) => item.riskTier === 'medium').length,
+    low: findings.filter((item) => item.riskTier === 'low').length,
+  }
   const level =
     scannedFiles === 0 && findings.length === 0
       ? 'unknown'
@@ -276,6 +400,7 @@ export function scanDirectory(root) {
     findings: findings.slice(0, 50),
     findingCount: findings.length,
     redCount,
+    tierCounts,
     scannedFiles,
     truncated,
     requiresConsent: level === 'red' || level === 'yellow',

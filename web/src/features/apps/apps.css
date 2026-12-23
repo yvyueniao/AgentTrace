@@ -192,13 +192,14 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     min-width: 0;
   }
   .statePill {
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
+    flex: none;
     min-height: var(--space-6);
     padding: 0 var(--space-2);
     border-radius: var(--radius-pill);
@@ -243,6 +244,8 @@
     animation: astraBreathe var(--motion-breathe) var(--ease-out) infinite;
   }
   .stateNum {
+    flex: none;
+    white-space: nowrap;
     color: var(--ink-2);
     font: var(--font-text-meta);
     font-variant-numeric: tabular-nums;
@@ -871,6 +874,93 @@
     padding-inline: var(--space-2);
     font: var(--font-text-control);
   }
+  /* 卸载进行中的实时进度：顶/底都提示不要关窗口，分步按事件状态着色。 */
+  .uninstallProgress {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .uninstallProgressHead {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid color-mix(in srgb, var(--status-warning) 35%, transparent);
+    border-radius: var(--radius-control);
+    background: var(--tone-warning-soft);
+  }
+  .uninstallProgressHead strong {
+    color: var(--ink-1);
+    font: var(--font-text-control);
+  }
+  .uninstallElapsed {
+    margin-left: auto;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--paper);
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+  }
+  .uninstallProgressBar {
+    height: var(--bar-thin);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--accent) 15%, transparent);
+    overflow: hidden;
+  }
+  .uninstallProgressBar i {
+    display: block;
+    width: 8%;
+    height: 100%;
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    transition: width var(--motion-slow) var(--ease-out);
+  }
+  .uninstallProgressSteps li[data-status='running'] {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+  }
+  .uninstallProgressSteps li[data-status='running'] .wizardStepIcon {
+    color: var(--accent);
+  }
+  .uninstallProgressSteps li[data-status='done'] {
+    border-color: color-mix(in srgb, var(--status-success) 26%, transparent);
+    background: var(--tone-success-soft);
+  }
+  .uninstallProgressSteps li[data-status='done'] .wizardStepIcon {
+    color: var(--status-success);
+  }
+  .uninstallProgressSteps li[data-status='skipped'] .wizardStepIcon {
+    color: var(--status-neutral);
+  }
+  .uninstallProgressSteps li[data-status='failed'] {
+    border-color: color-mix(in srgb, var(--status-error) 35%, transparent);
+    background: var(--tone-danger-soft);
+  }
+  .uninstallProgressSteps li[data-status='failed'] .wizardStepIcon {
+    color: var(--status-error);
+  }
+  .uninstallProgressSteps li[data-status='pending'] .wizardStepIcon {
+    color: var(--ink-3);
+  }
+  .uninstallProgressFoot {
+    margin: 0;
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+  }
+  .uninstallProgressWarn {
+    margin: 0;
+    color: var(--status-warning);
+    font: var(--font-text-meta);
+  }
+  .uninstallSpin {
+    color: var(--accent);
+    animation: astraUninstallSpin 1s linear infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .uninstallSpin {
+      animation: none;
+    }
+  }
   /* 首页顶部 4 张轻拟物统计卡，点击即筛选 / 排序。 */
   .overviewCards {
     display: grid;
@@ -1249,6 +1339,125 @@
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
+  /* 使用提示并入状态行末尾的剩余空间：单行截断，完整文字看 title。 */
+  .cardUsageHint {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+  }
+  .cardUsageHint svg {
+    flex: none;
+    color: var(--accent);
+  }
+  .cardUsageHint span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .scriptRunBanner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-card);
+    border: 1px solid color-mix(in srgb, var(--status-success) 30%, transparent);
+    background: color-mix(in srgb, var(--tone-success-soft) 72%, var(--card-bg));
+  }
+  .scriptRunBanner[data-tone='warning'] {
+    border-color: color-mix(in srgb, var(--status-warning) 35%, transparent);
+    background: color-mix(in srgb, var(--tone-warning-soft) 72%, var(--card-bg));
+  }
+  .scriptRunText {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .scriptRunText strong {
+    color: var(--ink-1);
+    font: var(--font-text-control);
+  }
+  .scriptRunText span {
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+    overflow-wrap: anywhere;
+  }
+  .scriptRunActions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+
+  .detailUsageGuide {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border-radius: var(--radius-control);
+    border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+    background: color-mix(in srgb, var(--accent-soft) 70%, var(--card-bg));
+    color: var(--ink-1);
+    font: var(--font-text-meta);
+  }
+  .detailUsageGuide svg {
+    flex: none;
+    margin-top: var(--space-1);
+    color: var(--accent);
+  }
+  .detailUsageGuide div {
+    display: grid;
+    gap: var(--space-1);
+  }
+  .detailUsageGuide strong {
+    font: var(--font-text-control);
+    color: var(--ink-1);
+  }
+
+  .detailRunSummary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    padding: var(--space-3);
+    border-radius: var(--radius-control);
+    border: 1px solid color-mix(in srgb, var(--status-success) 30%, transparent);
+    background: color-mix(in srgb, var(--tone-success-soft) 65%, var(--card-bg));
+  }
+  .detailRunSummary[data-tone='warning'] {
+    border-color: color-mix(in srgb, var(--status-warning) 35%, transparent);
+    background: color-mix(in srgb, var(--tone-warning-soft) 65%, var(--card-bg));
+  }
+  .detailRunText {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .detailRunText strong {
+    color: var(--ink-1);
+    font: var(--font-text-control);
+  }
+  .detailRunText span {
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+    overflow-wrap: anywhere;
+  }
+
   @container (width < 560px) {
     .facts {
       grid-template-columns: minmax(0, 1fr);
@@ -1256,5 +1465,11 @@
     .detailFacts {
       grid-template-columns: minmax(0, 1fr);
     }
+  }
+}
+
+@keyframes astraUninstallSpin {
+  to {
+    transform: rotate(360deg);
   }
 }

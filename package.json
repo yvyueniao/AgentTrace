@@ -10,6 +10,8 @@
     "cli": "node daemon/cli.mjs",
     "setup": "node scripts/setup.mjs",
     "pack:win": "node scripts/pack-release.mjs",
+    "pack:win:standalone": "node scripts/pack-release.mjs --with-node",
+    "pack:win:all": "node scripts/pack-release.mjs --both",
     "install-cli": "node daemon/scripts/agenttrace-install.mjs",
     "selftest": "node daemon/selftest.mjs",
     "selftest:install": "node daemon/selftest-install.mjs",

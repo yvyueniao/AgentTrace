@@ -175,8 +175,26 @@ async function run() {
   console.log(`临时根目录：${root}`)
   console.log(`守护进程端口：${port}（默认 4399，自测用独立端口避免冲突）`)
 
+  const fakeAppData = path.join(root, 'fake-appdata')
+  fs.mkdirSync(path.join(fakeAppData, 'Trae CN', 'User'), { recursive: true })
+  fs.mkdirSync(path.join(fakeHome, '.codex'), { recursive: true })
+  write(
+    path.join(fakeAppData, 'Trae CN', 'User', 'mcp.json'),
+    JSON.stringify({ mcpServers: { existingTool: { command: 'echo', args: ['ok'] } } }, null, 2),
+  )
+  write(path.join(fakeHome, '.codex', 'config.toml'), 'model = "gpt-5"\n')
+  write(path.join(fakeHome, '.cursor', 'mcp.json'), '{ invalid json')
+
   daemon = spawn(process.execPath, [SERVER_PATH], {
-    env: { ...process.env, AGENTTRACE_ROOT: root, AGENTTRACE_PORT: String(port), AGENTTRACE_DESKTOP_DIR: desktop, AGENTTRACE_SKILL_HOME: fakeHome },
+    env: {
+      ...process.env,
+      AGENTTRACE_ROOT: root,
+      AGENTTRACE_PORT: String(port),
+      AGENTTRACE_DESKTOP_DIR: desktop,
+      AGENTTRACE_SKILL_HOME: fakeHome,
+      AGENTTRACE_MCP_HOME: fakeHome,
+      AGENTTRACE_MCP_APPDATA: fakeAppData,
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   })
@@ -717,7 +735,40 @@ async function run() {
   // ---- shortcut ----
   const shortcut = await must('POST', '/api/apps/demo-static/shortcut')
   const shortcutExists = fs.existsSync(shortcut.file)
-  record('生成桌面托管快捷方式（写入隔离桌面目录）', shortcutExists && shortcut.file.startsWith(desktop), shortcut.file)
+  const appIcoPath = path.join(root, 'apps', 'demo-static', 'shortcut.ico')
+  const appIcoOk =
+    process.platform !== 'win32' ||
+    (fs.existsSync(appIcoPath) && fs.readFileSync(appIcoPath).subarray(0, 4).equals(Buffer.from([0, 0, 1, 0])))
+  let silentShortcutOk = process.platform !== 'win32'
+  let silentShortcutDetail = ''
+  if (process.platform === 'win32' && shortcutExists) {
+    const { execFileSync } = await import('node:child_process')
+    const psLnk = shortcut.file.replace(/'/g, "''")
+    const lnkInfo = JSON.parse(
+      execFileSync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $s=(New-Object -ComObject WScript.Shell).CreateShortcut('${psLnk}'); @{TargetPath=$s.TargetPath;Arguments=$s.Arguments;WindowStyle=$s.WindowStyle} | ConvertTo-Json -Compress`,
+        ],
+        { windowsHide: true, timeout: 8000, encoding: 'utf8' },
+      ).trim(),
+    )
+    const hasWscript = fs.existsSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'wscript.exe'))
+    silentShortcutOk =
+      lnkInfo.WindowStyle === 7 &&
+      (!hasWscript ||
+        (String(lnkInfo.TargetPath).toLowerCase().endsWith('wscript.exe') &&
+          String(lnkInfo.Arguments).includes('silent-launch.vbs')))
+    silentShortcutDetail = `target=${path.basename(lnkInfo.TargetPath)} style=${lnkInfo.WindowStyle}`
+  }
+  record(
+    '生成桌面托管快捷方式（写入隔离桌面目录、附带彩色 ICO 且静默无黑框）',
+    shortcutExists && shortcut.file.startsWith(desktop) && appIcoOk && silentShortcutOk,
+    `${shortcut.file}${silentShortcutDetail ? ` (${silentShortcutDetail})` : ''}`,
+  )
 
   // ---- uninstall: partial backup failure must abort and keep the cage ----
   const workerCage = path.join(root, 'apps', 'demo-worker')
@@ -811,7 +862,11 @@ async function run() {
   const launcherBefore = await must('GET', '/api/desktop/shortcut')
   record('GET /api/desktop/shortcut 如实报告是否已生成', launcherBefore.exists === false && launcherBefore.file.endsWith('AgentTrace.lnk'), launcherBefore.file)
   const launcherCreate = await api('POST', '/api/desktop/shortcut')
-  record('POST /api/desktop/shortcut 非 Windows 上返回明确提示而不是崩溃', process.platform === 'win32' ? launcherCreate.ok : launcherCreate.status === 501 && launcherCreate.error?.code === 'SHORTCUT_WINDOWS_ONLY', `${launcherCreate.status} ${launcherCreate.error?.code ?? ''}`)
+  const launcherIcoPath = path.join(root, 'launcher.ico')
+  const launcherIcoOk =
+    process.platform !== 'win32' ||
+    (fs.existsSync(launcherIcoPath) && fs.readFileSync(launcherIcoPath).subarray(0, 4).equals(Buffer.from([0, 0, 1, 0])))
+  record('POST /api/desktop/shortcut 非 Windows 上返回明确提示而不是崩溃', process.platform === 'win32' ? launcherCreate.ok && launcherIcoOk : launcherCreate.status === 501 && launcherCreate.error?.code === 'SHORTCUT_WINDOWS_ONLY', `${launcherCreate.status} ${launcherCreate.error?.code ?? ''}`)
 
   // ---- skill auto-install (isolated fake-home, never touches real user home) ----
   const skillBefore = await must('GET', '/api/skill/status')
@@ -849,6 +904,60 @@ async function run() {
     `broken=${traeBroken?.upToDate} repaired=${traeRepaired?.upToDate}`,
   )
 
+  // ---- mcp auto-install (isolated fakeHome / fakeAppData, never touches real user configs) ----
+  const mcpBefore = await must('GET', '/api/mcp/targets')
+  const mcpTraeBefore = mcpBefore.targets.find((item) => item.id === 'trae-cn')
+  const mcpCodexBefore = mcpBefore.targets.find((item) => item.id === 'codex')
+  record(
+    'GET /api/mcp/targets 探测隔离目录中的 TRAE 与 Codex',
+    Boolean(mcpTraeBefore?.detected && mcpCodexBefore?.detected) && mcpTraeBefore?.installed === false,
+    `${mcpTraeBefore?.configFile ?? ''}`,
+  )
+  const mcpActorBlocked = await api('POST', '/api/mcp/install', { targets: ['trae-cn'] }, { 'X-AgentTrace-Actor': 'mcp' })
+  record(
+    'POST /api/mcp/install 拒绝 AI 越权修改配置',
+    mcpActorBlocked.status === 403 && mcpActorBlocked.error?.code === 'MCP_INSTALL_USER_ONLY',
+    `${mcpActorBlocked.status} ${mcpActorBlocked.error?.code}`,
+  )
+  const mcpBadTarget = await api('POST', '/api/mcp/install', { targets: ['unknown-ide'] })
+  record(
+    'POST /api/mcp/install 拒绝白名单外目标',
+    mcpBadTarget.status === 400 && mcpBadTarget.error?.code === 'INVALID_MCP_TARGET',
+    `${mcpBadTarget.status} ${mcpBadTarget.error?.code}`,
+  )
+  const mcpInstallRes = await must('POST', '/api/mcp/install', { targets: ['trae-cn', 'codex'] })
+  const traeJson = JSON.parse(fs.readFileSync(path.join(fakeAppData, 'Trae CN', 'User', 'mcp.json'), 'utf8'))
+  const traeBakExists = fs.existsSync(path.join(fakeAppData, 'Trae CN', 'User', 'mcp.json.agenttrace.bak'))
+  record(
+    'POST /api/mcp/install 增量合并 JSON 保留已有 MCP 并生成备份',
+    mcpInstallRes.installed.length === 2 &&
+      traeJson.mcpServers?.existingTool?.command === 'echo' &&
+      Boolean(traeJson.mcpServers?.agenttrace?.command) &&
+      traeBakExists,
+    `existing=${Boolean(traeJson.mcpServers?.existingTool)} bak=${traeBakExists}`,
+  )
+  await must('POST', '/api/mcp/install', { targets: ['codex'] })
+  const codexToml = fs.readFileSync(path.join(fakeHome, '.codex', 'config.toml'), 'utf8')
+  const codexHeaderCount = (codexToml.match(/\[mcp_servers\.agenttrace\]/g) ?? []).length
+  const mcpAfter = await must('GET', '/api/mcp/targets')
+  const mcpTraeAfter = mcpAfter.targets.find((item) => item.id === 'trae-cn')
+  const mcpCodexAfter = mcpAfter.targets.find((item) => item.id === 'codex')
+  record(
+    'Codex TOML 增量写入且二次执行幂等不重复',
+    codexHeaderCount === 1 &&
+      codexToml.includes('model = "gpt-5"') &&
+      Boolean(mcpTraeAfter?.upToDate && mcpCodexAfter?.upToDate),
+    `headers=${codexHeaderCount}`,
+  )
+  const mcpBadJson = await api('POST', '/api/mcp/install', { targets: ['cursor'] })
+  record(
+    '损坏 JSON 配置中止写入并保留原文件内容',
+    mcpBadJson.status === 422 &&
+      mcpBadJson.error?.code === 'MCP_CONFIG_PARSE_FAILED' &&
+      fs.readFileSync(path.join(fakeHome, '.cursor', 'mcp.json'), 'utf8') === '{ invalid json',
+    `${mcpBadJson.status} ${mcpBadJson.error?.code}`,
+  )
+
   // ---- launch helpers: real loopback socket, no browser ----
   const { isLoopbackUrl, waitForUrl } = await import('./core/launch.mjs')
   record('只允许打开本机回环地址', isLoopbackUrl('http://127.0.0.1:4399/#/apps') && !isLoopbackUrl('http://192.168.1.8/') && !isLoopbackUrl('https://example.com/') && !isLoopbackUrl('http://127.0.0.1.evil.com/'), '')
@@ -873,6 +982,44 @@ async function run() {
     refused = true
   }
   record('非回环地址在等待前就被拒绝', refused, '')
+
+  const abortStart = Date.now()
+  const aborted = await waitForUrl(`http://127.0.0.1:${await freePort()}/`, {
+    intervalMs: 100,
+    timeoutMs: 5000,
+    shouldAbort: async () => true,
+  })
+  record('waitForUrl 支持 shouldAbort 提前中止', aborted === false && Date.now() - abortStart < 1000, `elapsed=${Date.now() - abortStart}ms`)
+
+  const lateWebPort = await freePort()
+  await must('POST', '/api/apps', {
+    id: 'demo-late-web',
+    name: '演示延迟就绪网页服务',
+    type: 'web_service',
+    port: lateWebPort,
+    launch: {
+      command: 'node',
+      args: [
+        '-e',
+        `const h=require('http');setTimeout(()=>h.createServer((q,s)=>{s.writeHead(200);s.end('late-ok')}).listen(${lateWebPort},'127.0.0.1'),1500);setInterval(()=>{},10000);`,
+      ],
+      cwd: 'app',
+    },
+  })
+  const { execFileSync } = await import('node:child_process')
+  const cliRaw = execFileSync(
+    process.execPath,
+    [path.join(DAEMON_DIR, 'cli.mjs'), 'start', 'demo-late-web', '--root', root, '--port', String(port), '--no-open'],
+    { windowsHide: true, timeout: 15000, encoding: 'utf8' },
+  )
+  const cliOut = JSON.parse(cliRaw)
+  const lateReady = await waitForUrl(`http://127.0.0.1:${lateWebPort}/`, { intervalMs: 150, timeoutMs: 6000 })
+  await must('POST', '/api/apps/demo-late-web/uninstall', { keepData: false })
+  record(
+    'cli.mjs start 对延迟绑定端口的 web_service 立即解析目标 url（不再 no-url）',
+    cliOut.url === `http://127.0.0.1:${lateWebPort}/` && cliOut.opened?.reason === 'skipped' && lateReady === true,
+    `url=${cliOut.url} reason=${cliOut.opened?.reason} lateReady=${lateReady}`,
+  )
 }
 
 async function cleanup() {

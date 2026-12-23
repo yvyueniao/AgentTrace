@@ -13,16 +13,18 @@ function sleep(ms) {
 }
 
 // Any HTTP answer, even an error status, means the port is listening.
-export async function waitForUrl(url, { intervalMs = 300, timeoutMs = 15000, fetchImpl = fetch } = {}) {
+export async function waitForUrl(url, { intervalMs = 300, timeoutMs = 15000, fetchImpl = fetch, shouldAbort } = {}) {
   if (!isLoopbackUrl(url)) throw new Error('只能等待本机回环地址')
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
+    if (shouldAbort && (await shouldAbort())) return false
     try {
       await fetchImpl(url, { signal: AbortSignal.timeout(Math.max(1500, intervalMs * 2)) })
       return true
     } catch {
       /* 端口还没就绪，继续等 */
     }
+    if (shouldAbort && (await shouldAbort())) return false
     await sleep(intervalMs)
   }
   return false

@@ -611,9 +611,24 @@ async function run() {
     [...seenEvents].join(','),
   )
 
-  // ---- user uninstall needs no approval ----
+  // ---- user uninstall needs no approval & emits uninstall_progress SSE ----
+  const userUninstallMark = sse.events.length
   const userUninstall = await api('POST', '/api/apps/collab-demo/uninstall', { keepData: false })
-  record('用户直接卸载不需要审批', userUninstall.ok === true, `status=${userUninstall.status}`)
+  await waitEvent('uninstall_progress', (data) => data.step === 'done' && data.appId === 'collab-demo', {
+    from: userUninstallMark,
+  })
+  const uninstallStepsSeen = sse.events
+    .slice(userUninstallMark)
+    .filter((item) => item.event === 'uninstall_progress' && item.data?.appId === 'collab-demo')
+    .map((item) => `${item.data.step}:${item.data.status}`)
+  record(
+    '用户直接卸载不需要审批并实时推送 uninstall_progress 事件',
+    userUninstall.ok === true &&
+      uninstallStepsSeen.includes('stop:done') &&
+      uninstallStepsSeen.includes('recycle:done') &&
+      uninstallStepsSeen.includes('done:done'),
+    `status=${userUninstall.status} steps=${uninstallStepsSeen.join(' -> ')}`,
+  )
 }
 
 async function cleanup() {
