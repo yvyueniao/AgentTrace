@@ -48,12 +48,13 @@ export function cageContext(config, cage, manifest) {
     data: manifest?.dataDir ? manifest.dataDir : path.join(cage, 'data'),
     outputs: path.join(cage, 'outputs'),
     logs: path.join(cage, 'logs'),
+    port: manifest?.port ? String(manifest.port) : '',
   }
 }
 
 // Tier 1 isolation: the manifest may point the program at data/ and outputs/ through env vars or arguments.
 export function expandPlaceholders(value, context) {
-  return String(value).replace(/\$\{(CAGE|ROOT|APP|ENV|DATA|OUTPUTS|LOGS)\}/g, (_, key) => context[key.toLowerCase()])
+  return String(value).replace(/\$\{(CAGE|ROOT|APP|ENV|DATA|OUTPUTS|LOGS|PORT)\}/g, (_, key) => context[key.toLowerCase()])
 }
 
 export function resolveLaunch(manifest, context, options = {}) {
@@ -62,8 +63,23 @@ export function resolveLaunch(manifest, context, options = {}) {
   let program = expandPlaceholders(launch.command, context)
   if (program === 'node' || program === 'node.exe') program = process.execPath
   else if (/[\\/]/.test(program)) program = path.resolve(context.cage, program)
-  const args = (launch.args ?? []).map((arg) => expandPlaceholders(arg, context))
-  const env = { ...process.env, PYTHONUNBUFFERED: '1' }
+  let args = (launch.args ?? []).map((arg) => expandPlaceholders(arg, context))
+  if (process.platform === 'win32') {
+    const base = path.basename(program).toLowerCase()
+    if (base === 'npm' || base === 'npm.cmd' || base === 'npx' || base === 'npx.cmd' || base.endsWith('.cmd') || base.endsWith('.bat')) {
+      const origProgram = program
+      program = process.env.ComSpec || 'cmd.exe'
+      args = ['/d', '/s', '/c', origProgram, ...args]
+    }
+  }
+  const env = {
+    ...process.env,
+    PYTHONUNBUFFERED: '1',
+    PYTHONUTF8: '1',
+    PYTHONIOENCODING: 'utf-8',
+    PIP_CACHE_DIR: path.join(context.env, 'pip-cache'),
+    NPM_CONFIG_CACHE: path.join(context.env, 'npm-cache'),
+  }
   for (const [key, value] of Object.entries(launch.env ?? {})) env[key] = expandPlaceholders(value, context)
   // 可调参数：普通参数走命令行与环境变量；密钥只从笼内 .env 注入，不灌整个文件。
   const params = manifest.params ?? []
@@ -141,11 +157,19 @@ function serveStatic(root, index, req, res) {
   fs.createReadStream(target).pipe(res)
 }
 
-// A single-page front end serves its index for any path that is not a real file.
+const STATIC_ASSET_EXT = /\.(js|mjs|css|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|map|json|wasm)$/i
+
+// A single-page front end serves its index for any path that is not a real file or missing static asset.
 export function serveSite(root, index, req, res) {
-  const pathname = new URL(req.url, 'http://127.0.0.1').pathname
+  let pathname = '/'
+  try {
+    pathname = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname)
+  } catch {
+    return serveStatic(root, index, req, res)
+  }
   const target = path.resolve(root, `.${pathname.replace(/\\/g, '/')}`)
   if (isInside(root, target) && statSafe(target)?.isFile()) return serveStatic(root, index, req, res)
+  if (STATIC_ASSET_EXT.test(pathname)) return serveStatic(root, index, req, res)
   req.url = '/' + index
   return serveStatic(root, index, req, res)
 }
@@ -157,7 +181,7 @@ async function startStatic(ctx, app, source) {
   const root = path.resolve(context.cage, app.static?.dir ?? 'app')
   if (!isInside(context.cage, root)) throw new AppError('INVALID_MANIFEST', 'static.dir 必须位于笼子内', 400)
   const index = app.static?.index ?? 'index.html'
-  const server = http.createServer((req, res) => serveStatic(root, index, req, res))
+  const server = http.createServer((req, res) => serveSite(root, index, req, res))
   await new Promise((resolve, reject) => {
     server.once('error', reject)
     server.listen(0, '127.0.0.1', resolve)
@@ -190,7 +214,12 @@ function spawnManaged(ctx, app, source) {
   const context = cageContext(ctx.config, cage, app)
   const { program, args, cwd, env } = resolveLaunch(app, context)
   const logFile = logFileFor(ctx, app)
-  const child = spawn(program, args, { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(program, args, {
+    cwd,
+    env,
+    windowsHide: app.type !== 'portable_exe',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
   const now = new Date().toISOString()
   ctx.logs.append(app.id, logFile, `[agenttrace] ${now} start ${app.id} pid=${child.pid} program=${program} args=${JSON.stringify(args)}\n`)
   child.stdout.on('data', (chunk) => ctx.logs.append(app.id, logFile, chunk))
@@ -328,7 +357,12 @@ export async function runOnce(ctx, id, { timeoutMs = 120000, params } = {}) {
   const { program, args, cwd, env } = resolveLaunch(app, context, params === undefined ? {} : { params })
   const logFile = logFileFor(ctx, app)
   const startedAt = Date.now()
-  const child = spawn(program, args, { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(program, args, {
+    cwd,
+    env,
+    windowsHide: app.type !== 'portable_exe',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
   const collected = []
   let collectedBytes = 0
   const capture = (chunk) => {

@@ -263,8 +263,9 @@ async function run() {
   const toolList = await mcp.request('tools/list', {})
   const toolNames = (toolList.result?.tools ?? []).map((tool) => tool.name)
   record(
-    'MCP tools/list 暴露 11 个工具（已移除直装写入兼容工具 scaffold_app / finalize_install）',
-    toolNames.length === 11 &&
+    'MCP tools/list 暴露 12 个工具（含 inspect_source，已移除直装写入兼容工具 scaffold_app / finalize_install）',
+    toolNames.length === 12 &&
+      toolNames.includes('inspect_source') &&
       toolNames.includes('request_custom_action') &&
       toolNames.includes('prepare_install_wizard') &&
       toolNames.includes('get_install_draft') &&
@@ -317,9 +318,24 @@ async function run() {
     `${mcpWriteParams.status}/${mcpWriteSecret.status}/${mcpRunWithParams.status}`,
   )
 
-  // ---- 2.5 MCP 装机向导：提草稿 + 读草稿，确认前不落盘 ----
+  // ---- 2.5 MCP 装机向导：先侦察再提草稿 + 读草稿，确认前不落盘 ----
   const draftSource = path.join(root, 'sources', 'mcp-tool')
   write(path.join(draftSource, 'main.js'), "console.log('mcp-tool ok')\nprocess.exit(0)\n")
+  const inspectCall = await mcp.request('tools/call', {
+    name: 'inspect_source',
+    arguments: { source: { kind: 'local', path: draftSource } },
+  })
+  const inspectData = JSON.parse(inspectCall.result?.content?.[0]?.text ?? '{}')
+  record(
+    'MCP inspect_source 只读侦察返回 suggestedType / topEntries / securityPreview 且不落盘',
+    inspectCall.result?.isError !== true &&
+      inspectData.suggestedType === 'script' &&
+      Array.isArray(inspectData.topEntries) &&
+      inspectData.topEntries.some((e) => e.name === 'main.js') &&
+      inspectData.securityPreview?.level === 'green' &&
+      !fs.existsSync(path.join(root, 'apps', 'mcp-draft')),
+    `suggestedType=${inspectData.suggestedType} level=${inspectData.securityPreview?.level}`,
+  )
   const draftMark = sse.events.length
   const wizardCall = await mcp.request('tools/call', {
     name: 'prepare_install_wizard',

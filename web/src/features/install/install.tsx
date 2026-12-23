@@ -185,7 +185,7 @@ const BUCKET_DEFS: { key: string; title: string; explain: string; icon: typeof S
     title: '联网或访问软件外的文件夹',
     explain: '有些工具需要联网下载词库、调用接口，或读写你指定的论文文件夹；这里帮你提前看清它连了哪、动了哪。',
     icon: Globe,
-    rules: ['network-call', 'outside-write'],
+    rules: ['network-call', 'outside-write', 'api-key-network'],
   },
   {
     key: 'process',

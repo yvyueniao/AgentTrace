@@ -8,6 +8,22 @@ import { APP_TYPES, CAGE_DIRS, MANIFEST_FILE } from './paths.mjs'
 
 const APP_ID = /^[a-z0-9][a-z0-9._-]{1,63}$/
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+const ALLOWED_LAUNCH_INTERPRETERS = new Set([
+  'node',
+  'node.exe',
+  'python',
+  'python.exe',
+  'py',
+  'powershell.exe',
+  'npm',
+  'npm.cmd',
+  'npx',
+  'npx.cmd',
+  'env/.venv/scripts/python.exe',
+])
+const FORBIDDEN_LAUNCH_COMMANDS = new Set(['cmd', 'cmd.exe', 'wscript', 'wscript.exe', 'cscript', 'cscript.exe', 'mshta', 'mshta.exe', 'rundll32', 'rundll32.exe'])
+const FORBIDDEN_ENV_KEYS = new Set(['PATH', 'PATHEXT', 'COMSPEC'])
+const LAUNCH_RED_LINE = /(rmdir\s+\/s|remove-item[^;\n]*-recurse[^;\n]*[a-z]:\\(windows|users|program files)|rm\s+-rf\s+\/|reg\s+(add|delete)\b|invoke-expression|\biex\s*\(|downloadstring|set-executionpolicy\s+bypass|net\s+user\s+\S+\s+\/add|\s-(?:enc|encodedcommand)\b)/i
 const SENSITIVE_NAME = /(api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|authorization|cookie)/i
 const SENSITIVE_VALUE = [
   /\bsk-[A-Za-z0-9_-]{16,}/,
@@ -121,6 +137,109 @@ export function pathsOverlap(a, b) {
   const ra = resolveForOverlap(a)
   const rb = resolveForOverlap(b)
   return isInside(ra, rb) || isInside(rb, ra)
+}
+
+export function validateCustomLaunch(launch, type) {
+  if (type === 'static_web') {
+    throw new AppError('INVALID_LAUNCH_OVERRIDE', 'static_web 不支持自定义 launch 启动命令，请改用 static 字段', 400)
+  }
+  if (!launch || typeof launch !== 'object' || Array.isArray(launch)) {
+    throw new AppError('INVALID_LAUNCH_OVERRIDE', 'manifest.launch 必须是对象', 400)
+  }
+  const command = text(launch.command)
+  if (!command) {
+    throw new AppError('INVALID_LAUNCH_OVERRIDE', 'manifest.launch.command 不能为空', 400)
+  }
+  const posixCmd = command.replace(/\\/g, '/')
+  const lowerCmd = posixCmd.toLowerCase()
+  if (FORBIDDEN_LAUNCH_COMMANDS.has(path.posix.basename(lowerCmd))) {
+    throw new AppError('INVALID_LAUNCH_OVERRIDE', `禁止将 ${command} 作为托管启动命令`, 400)
+  }
+  if (path.isAbsolute(command) || /^[a-zA-Z]:/.test(command) || command.startsWith('/') || command.startsWith('\\')) {
+    throw new AppError('INVALID_LAUNCH_OVERRIDE', 'manifest.launch.command 不允许使用绝对路径，请使用白名单解释器或笼内相对路径', 400)
+  }
+  const isAllowedInterpreter = ALLOWED_LAUNCH_INTERPRETERS.has(lowerCmd)
+  const isCageRelative =
+    !posixCmd.split('/').includes('..') && (lowerCmd.startsWith('app/') || lowerCmd.startsWith('env/'))
+  if (!isAllowedInterpreter && !isCageRelative) {
+    throw new AppError(
+      'INVALID_LAUNCH_OVERRIDE',
+      `启动命令不在白名单或笼内目录（app/、env/）内：${command}`,
+      400,
+    )
+  }
+
+  let args = []
+  if (launch.args !== undefined) {
+    if (!Array.isArray(launch.args)) {
+      throw new AppError('INVALID_LAUNCH_OVERRIDE', 'manifest.launch.args 必须是字符串数组', 400)
+    }
+    args = launch.args.map((item) => {
+      if (typeof item !== 'string') throw new AppError('INVALID_LAUNCH_OVERRIDE', 'manifest.launch.args 每项必须是字符串', 400)
+      if (item.length > 500) throw new AppError('INVALID_LAUNCH_OVERRIDE', 'manifest.launch.args 单项不能超过 500 字符', 400)
+      return item
+    })
+  }
+  const combined = `${command} ${args.join(' ')}`
+  if (LAUNCH_RED_LINE.test(combined)) {
+    throw new AppError('INVALID_LAUNCH_OVERRIDE', '启动命令命中高危安全红线，已拒绝', 400)
+  }
+
+  const out = { command, args }
+  if (launch.cwd !== undefined) {
+    out.cwd = relativeInside(launch.cwd, 'launch.cwd')
+  }
+  if (launch.env !== undefined) {
+    if (!launch.env || typeof launch.env !== 'object' || Array.isArray(launch.env)) {
+      throw new AppError('INVALID_LAUNCH_OVERRIDE', 'manifest.launch.env 必须是键值对象', 400)
+    }
+    out.env = {}
+    for (const [key, value] of Object.entries(launch.env)) {
+      if (!ENV_NAME.test(key)) throw new AppError('INVALID_LAUNCH_OVERRIDE', `launch.env 的键名非法：${key}`, 400)
+      const upper = key.toUpperCase()
+      if (upper.startsWith('AGENTTRACE_') || FORBIDDEN_ENV_KEYS.has(upper)) {
+        throw new AppError('INVALID_LAUNCH_OVERRIDE', `禁止覆盖受保护环境变量：${key}`, 400)
+      }
+      out.env[key] = String(value ?? '')
+    }
+    scanSensitive(out.env, 'manifest.launch.env')
+  }
+  return out
+}
+
+export function validateManifestOverride(override, type) {
+  if (!override || typeof override !== 'object' || Array.isArray(override)) {
+    throw new AppError('INVALID_MANIFEST', 'plan.manifest 必须是对象', 400)
+  }
+  const out = {}
+  if (override.launch !== undefined) {
+    out.launch = validateCustomLaunch(override.launch, type)
+  }
+  if (override.static !== undefined) {
+    if (type !== 'static_web') {
+      throw new AppError('INVALID_MANIFEST', '只有 static_web 形态允许覆盖 manifest.static', 400)
+    }
+    if (!override.static || typeof override.static !== 'object' || Array.isArray(override.static)) {
+      throw new AppError('INVALID_MANIFEST', 'manifest.static 必须是对象', 400)
+    }
+    const dir = relativeInside(override.static.dir ?? 'app', 'static.dir')
+    const index = text(override.static.index) ?? 'index.html'
+    if (index.includes('/') || index.includes('\\') || index.includes('..')) {
+      throw new AppError('INVALID_MANIFEST', 'static.index 必须是单个文件名', 400)
+    }
+    out.static = { dir, index }
+  }
+  if (override.openPath !== undefined) {
+    if (type !== 'web_service') {
+      throw new AppError('INVALID_MANIFEST', '只有 web_service 形态允许设置 openPath', 400)
+    }
+    const openPath = text(override.openPath)
+    if (!openPath || !openPath.startsWith('/') || openPath.length > 200) {
+      throw new AppError('INVALID_MANIFEST', 'openPath 必须以 / 开头且不超过 200 字符', 400)
+    }
+    out.openPath = openPath
+  }
+  return out
 }
 
 function normalizeManifest(input, config) {

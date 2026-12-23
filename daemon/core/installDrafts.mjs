@@ -16,7 +16,8 @@ import { openBrowser } from './launch.mjs'
 import { shortcutFile } from './lifecycle.mjs'
 import { normalizeParams, validateParamValues } from './params.mjs'
 import { APP_TYPES } from './paths.mjs'
-import { normalizeDataDir, pathsOverlap, scanSensitive } from './registry.mjs'
+import { normalizeDataDir, pathsOverlap, scanSensitive, validateManifestOverride } from './registry.mjs'
+import { COPY_SKIP_DIRS, resolveContentRoot } from './source.mjs'
 
 // 装机草稿：AI 只能提草稿和读取结果，确认 / 编辑 / 上传图标只能由本人在界面里完成。
 // 草稿只写 <root>/install-drafts/，用户确认前绝不触碰 appsDir。
@@ -25,8 +26,6 @@ const DRAFT_TTL_MS = 30 * 60 * 1000
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 const SUPPORTED_VIA = ['env', 'arg', 'none']
 const ICON_FILE = /^icon\.(png|jpg|svg|ico)$/
-const SKIP_DIRS = new Set(['node_modules', '.git', '.venv', '__pycache__'])
-const WRAPPER_ENTRIES = new Set(['__MACOSX', '.DS_Store', 'Thumbs.db'])
 const activeInstalls = new Set()
 const draftQueues = new Map()
 
@@ -221,8 +220,9 @@ function normalizePlan(ctx, input) {
     Array.isArray(value) ? value.map((item) => String(item ?? '')).filter((item) => item.trim() !== '') : []
   const requirements =
     input.requirements && typeof input.requirements === 'object' && !Array.isArray(input.requirements) ? input.requirements : {}
-  const manifest =
+  const rawManifest =
     input.manifest && typeof input.manifest === 'object' && !Array.isArray(input.manifest) ? input.manifest : {}
+  const manifest = Object.keys(rawManifest).length > 0 ? validateManifestOverride(rawManifest, type) : {}
   const verifyTimeoutMs = Number(input.verifyTimeoutMs)
   const params = input.params !== undefined ? normalizeParams(input.params, type) : []
   const plan = {
@@ -298,18 +298,6 @@ function computeTargets(ctx, plan, dataDirPath) {
   }
 }
 
-function contentRoot(dir) {
-  let entries = []
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return dir
-  }
-  const visible = entries.filter((entry) => !SKIP_DIRS.has(entry.name) && !WRAPPER_ENTRIES.has(entry.name))
-  if (visible.length === 1 && visible[0].isDirectory()) return path.join(dir, visible[0].name)
-  return dir
-}
-
 function dependencyPreviewFor(ctx, plan) {
   if (!['web_service', 'script'].includes(plan.type)) {
     return { available: true, plans: [] }
@@ -322,7 +310,7 @@ function dependencyPreviewFor(ctx, plan) {
     }
   }
   const cageApp = path.join(ctx.config.appsDir, plan.id, 'app')
-  const root = contentRoot(plan.source.path)
+  const root = resolveContentRoot(plan.source.path)
   const rel = path.relative(plan.source.path, root)
   const cwd = rel && !rel.startsWith('..') ? path.join(cageApp, rel) : cageApp
   const plans = []
@@ -773,20 +761,56 @@ async function runPipeline(ctx, draftId) {
     setPhase('deps', '正在安装依赖…')
     await installDeps(ctx, { id, rollbackOnFailure: true })
     setPhase('finalize', '正在真机验收并写入说明书…')
-    const detected = detectLaunchFor(ctx, id)
-    const launchOverride = {}
-    if (finalDataDir && draft.dataDir.support?.via === 'env') {
-      launchOverride.env = { ...(detected.launch?.env ?? {}), [draft.dataDir.wiring.envKey]: '${DATA}' }
+    const customManifest = plan.manifest && typeof plan.manifest === 'object' ? plan.manifest : {}
+    const hasCustomLaunch = Boolean(customManifest.launch?.command)
+    const hasCustomStatic = Boolean(customManifest.static?.dir)
+    let detected = null
+    if ((plan.type === 'static_web' && hasCustomStatic) || (plan.type !== 'static_web' && hasCustomLaunch)) {
+      try {
+        detected = detectLaunchFor(ctx, id)
+      } catch {
+        detected = null
+      }
+    } else {
+      detected = detectLaunchFor(ctx, id)
     }
-    if (finalDataDir && draft.dataDir.support?.via === 'arg') {
-      const tokens = normalizeWiringArg(draft.dataDir.wiring.arg)
-      launchOverride.args = [...(detected.launch?.args ?? []), ...tokens]
-    }
+
     const manifestOverride = {
       description: plan.description ?? '',
       icon: finalIcon,
       ...(finalDataDir ? { dataDir: finalDataDir } : {}),
-      ...(Object.keys(launchOverride).length > 0 ? { launch: launchOverride } : {}),
+    }
+
+    if (plan.type === 'static_web') {
+      if (customManifest.static) {
+        manifestOverride.static = { ...(detected?.static ?? {}), ...customManifest.static }
+      }
+    } else {
+      const mergedLaunch = {
+        ...(detected?.launch ?? {}),
+        ...(customManifest.launch ?? {}),
+      }
+      if (detected?.launch?.env || customManifest.launch?.env) {
+        mergedLaunch.env = { ...(detected?.launch?.env ?? {}), ...(customManifest.launch?.env ?? {}) }
+      }
+      if (finalDataDir && draft.dataDir.support?.via === 'env') {
+        mergedLaunch.env = { ...(mergedLaunch.env ?? {}), [draft.dataDir.wiring.envKey]: '${DATA}' }
+      }
+      if (finalDataDir && draft.dataDir.support?.via === 'arg') {
+        const baseArgs = Array.isArray(mergedLaunch.args) ? mergedLaunch.args : []
+        mergedLaunch.args = [...baseArgs, ...normalizeWiringArg(draft.dataDir.wiring.arg)]
+      }
+      if (plan.type === 'web_service') {
+        manifestOverride.port = plan.port
+        manifestOverride.openPath = customManifest.openPath ?? detected?.openPath ?? '/'
+        const hasPortInArgs = Array.isArray(mergedLaunch.args) && mergedLaunch.args.some((a) => String(a).includes('${PORT}'))
+        if (!hasPortInArgs && mergedLaunch.env?.PORT === undefined) {
+          mergedLaunch.env = { ...(mergedLaunch.env ?? {}), PORT: '${PORT}' }
+        }
+      }
+      if (Object.keys(mergedLaunch).length > 0 && mergedLaunch.command) {
+        manifestOverride.launch = mergedLaunch
+      }
     }
     finalized = await finalize(ctx, {
       id,

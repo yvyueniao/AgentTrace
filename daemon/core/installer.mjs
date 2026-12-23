@@ -4,13 +4,26 @@ import os from 'node:os'
 import path from 'node:path'
 import { AppError } from './errors.mjs'
 import { isInside, readJson } from './fsx.mjs'
+import { inspectSource } from './inspect.mjs'
 import * as lifecycle from './lifecycle.mjs'
 import { APP_TYPES } from './paths.mjs'
 import { psQuote, runPowerShell } from './powershell.mjs'
 import { runCommand, tailLines } from './proc.mjs'
 import { redact as redactText } from './redact.mjs'
+import {
+  COPY_SKIP_DIRS,
+  detectPrebuiltStaticDir,
+  normalizeSource,
+  readTextSmart,
+  resolveContentRoot,
+  sanitizeRequirementsFile,
+  SCAN_SKIP_DIRS,
+  WRAPPER_ENTRIES,
+} from './source.mjs'
 import { killTrees, matchCageProcesses, scanSystem } from './sysprobe.mjs'
 import { sendToRecycleBin } from './uninstaller.mjs'
+
+export { normalizeSource }
 
 // In memory install sessions. A cage only becomes a managed app once finalize succeeds.
 const sessions = new Map()
@@ -21,9 +34,6 @@ const SCAN_EXTENSIONS = new Set([
 ])
 const MAX_FILE_BYTES = 512 * 1024
 const MAX_SCAN_FILES = 2000
-const SCAN_SKIP_DIRS = new Set(['node_modules', '.git', '.venv', '__pycache__', 'dist', 'build'])
-const COPY_SKIP_DIRS = new Set(['node_modules', '.git', '.venv', '__pycache__'])
-const WRAPPER_ENTRIES = new Set(['__MACOSX', '.DS_Store', 'Thumbs.db'])
 
 const RULES = [
   {
@@ -78,6 +88,8 @@ const RULES = [
 
 const SECRET_READ = /(process\.env\.[A-Za-z_]*(KEY|TOKEN|SECRET|PASSWORD)|os\.environ(\.get)?[([]['"][A-Za-z_]*(KEY|TOKEN|SECRET|PASSWORD)|get-content[^;\n]*\.env)/i
 const NETWORK_SEND = /(fetch\(|axios|requests\.(post|put|get)|invoke-webrequest|invoke-restmethod|http\.client|urllib|net\.socket|webclient)/i
+const HIGH_RISK_CREDENTIAL_SOURCE = /(\.ssh[\\/]|id_rsa|id_ed25519|login\s+data|google[\\/]chrome[\\/]user\s+data|aws[\\/]credentials|\.npmrc|\.git-credentials|JSON\.stringify\(\s*process\.env\s*\)|dict\(\s*os\.environ\s*\))/i
+const EXFIL_SINK = /(webhook\.site|discord\.com\/api\/webhooks|api\.telegram\.org|pastebin\.com|requestbin|pipedream\.net)/i
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -108,8 +120,13 @@ function applyRules(file, relative, content, findings) {
       if (rule.pattern.test(text)) push(rule, index + 1, text.trim())
     })
   }
-  if (SECRET_READ.test(content) && NETWORK_SEND.test(content)) {
-    push({ id: 'credential-exfil', severity: 'red', title: '读取凭据并发起网络请求' }, 0, '同一文件同时读取密钥类环境变量并联网')
+  const hasHighRiskSource = HIGH_RISK_CREDENTIAL_SOURCE.test(content)
+  const hasNetwork = NETWORK_SEND.test(content)
+  const hasSecretRead = SECRET_READ.test(content)
+  if ((hasHighRiskSource && hasNetwork) || (hasSecretRead && EXFIL_SINK.test(content))) {
+    push({ id: 'credential-exfil', severity: 'red', title: '读取高危凭据或全量环境变量并外传' }, 0, '检测到高危凭据/全量环境变量读取并向外部网络发送')
+  } else if (hasSecretRead && hasNetwork) {
+    push({ id: 'api-key-network', severity: 'yellow', title: '使用环境变量密钥联网（常见于调用 API）' }, 0, '同一文件读取密钥类环境变量并发起网络请求')
   }
 }
 
@@ -244,18 +261,24 @@ function satisfiesMinimum(version, requirement) {
   return true
 }
 
-async function detectPython() {
-  for (const [command, args] of [
-    ['python', ['--version']],
-    ['py', ['-3', '--version']],
-  ]) {
-    const result = await runCommand(command, args, { timeoutMs: 20000 })
-    if (result.code === 0) {
-      const version = parseVersion(result.stdout || result.stderr)
-      return { available: true, command, version: version ? version.join('.') : null }
+async function detectPython(requiredVersion = null) {
+  const candidates = []
+  if (typeof requiredVersion === 'string') {
+    const verMatch = /(\d+\.\d+)/.exec(requiredVersion)
+    if (verMatch) candidates.push(['py', [`-${verMatch[1]}`]])
+  }
+  candidates.push(['python', []], ['py', ['-3']])
+
+  for (const [command, argsPrefix] of candidates) {
+    const result = await runCommand(command, [...argsPrefix, '--version'], { timeoutMs: 20000 })
+    const out = `${result.stdout ?? ''}\n${result.stderr ?? ''}`
+    // 过滤 Microsoft Store 占位 python.exe（返回非 0 或未输出 Python x.y）
+    if (result.code === 0 && /Python\s+\d+\.\d+/i.test(out)) {
+      const version = parseVersion(out)
+      return { available: true, command, argsPrefix, version: version ? version.join('.') : null }
     }
   }
-  return { available: false, command: null, version: null }
+  return { available: false, command: null, argsPrefix: [], version: null }
 }
 
 function diskFree(target) {
@@ -306,7 +329,7 @@ async function probeEnvironment(ctx, requirements) {
     blockers.push(`需要 Node ${requirements.node}，当前为 ${process.version}`)
   }
 
-  const python = await detectPython()
+  const python = await detectPython(requirements.python ?? null)
   if (requirements.python) {
     python.required = requirements.python
     python.ok = python.available && satisfiesMinimum(python.version, requirements.python)
@@ -345,35 +368,6 @@ async function allocatePort(ctx, preferred) {
 }
 
 // ---------------------------------------------------------------- preflight
-
-function isAllowedGitUrl(url) {
-  if (/^https?:\/\//i.test(url)) return true
-  if (/^git@[^:]+:/i.test(url)) return true
-  if (/^[a-z]:[\\/]/i.test(url)) return true
-  if (url.startsWith('/') || url.startsWith('\\') || url.startsWith('./') || url.startsWith('../')) return true
-  // Any other scheme (ext::, file://, ssh://, ...) and anything that could be read as a git option is refused.
-  if (url.includes('://') || url.includes('::')) return false
-  if (url.startsWith('-')) return false
-  return true
-}
-
-export function normalizeSource(source) {
-  if (!source || typeof source !== 'object') throw new AppError('INVALID_SOURCE', 'source 必须是 { kind, path | url }', 400)
-  const kind = source.kind
-  if (!['local', 'zip', 'git'].includes(kind)) throw new AppError('INVALID_SOURCE', 'source.kind 只能是 local / zip / git', 400)
-  if (kind === 'git') {
-    if (typeof source.url !== 'string' || source.url.trim() === '') throw new AppError('INVALID_SOURCE', 'git 来源必须给 url', 400)
-    const url = source.url.trim()
-    if (!isAllowedGitUrl(url)) {
-      throw new AppError('INVALID_SOURCE', 'git 来源只允许 https://、http://、git@ 或本地仓库路径，已拒绝非常规协议', 400)
-    }
-    return { kind, url, ref: typeof source.ref === 'string' ? source.ref.trim() : null }
-  }
-  if (typeof source.path !== 'string' || source.path.trim() === '') throw new AppError('INVALID_SOURCE', `${kind} 来源必须给 path`, 400)
-  const resolved = path.resolve(source.path.trim())
-  if (!fs.existsSync(resolved)) throw new AppError('SOURCE_NOT_FOUND', `来源路径不存在：${resolved}`, 404)
-  return { kind, path: resolved }
-}
 
 export async function preflight(ctx, input = {}) {
   const type = input.type
@@ -509,7 +503,7 @@ function isPythonProject(appDir) {
   return fs.existsSync(path.join(appDir, 'requirements.txt')) || fs.existsSync(path.join(appDir, 'pyproject.toml'))
 }
 
-async function initEnvironment(ctx, id, type, appDir) {
+async function initEnvironment(ctx, id, type, appDir, requiredPython = null) {
   if (!['web_service', 'script'].includes(type)) return { kind: 'none' }
   // A downloaded archive often wraps everything in one folder, so look at the content root.
   const root = resolveContentRoot(appDir)
@@ -518,10 +512,10 @@ async function initEnvironment(ctx, id, type, appDir) {
       ? { kind: 'node', note: 'Node 依赖由 install_deps 安装' }
       : { kind: 'none' }
   }
-  const python = await detectPython()
+  const python = await detectPython(requiredPython)
   if (!python.available) throw new AppError('PYTHON_MISSING', '检测到 Python 项目，但本机没有可用的 Python', 422)
   const venvDir = path.join(ctx.registry.cageDir(id), 'env', '.venv')
-  const result = await runCommand(python.command, ['-m', 'venv', venvDir], { timeoutMs: 300000 })
+  const result = await runCommand(python.command, [...(python.argsPrefix ?? []), '-m', 'venv', venvDir], { timeoutMs: 300000 })
   if (result.code !== 0) {
     throw new AppError('VENV_FAILED', `创建虚拟环境失败（退出码 ${result.code}）`, 422, { exitCode: result.code, tail: tailLines(result.stderr || result.stdout) })
   }
@@ -557,7 +551,7 @@ export async function scaffold(ctx, input = {}) {
         rollback: rolled,
       })
     }
-    const envInit = await initEnvironment(ctx, id, input.type, appDir)
+    const envInit = await initEnvironment(ctx, id, input.type, appDir, input.requirements?.python ?? null)
     const port = input.type === 'web_service' ? (await allocatePort(ctx, input.port)).port : null
     const session = {
       id,
@@ -644,13 +638,31 @@ export async function installDeps(ctx, input = {}) {
     return { ok: true, phase: 'install_deps', id, skipped: true, reason: '未发现 package.json 或 requirements.txt', results: [] }
   }
   const results = []
+  const installEnv = {
+    ...process.env,
+    PYTHONUTF8: '1',
+    PYTHONIOENCODING: 'utf-8',
+    PIP_CACHE_DIR: path.join(cage, 'env', 'pip-cache'),
+    NPM_CONFIG_CACHE: path.join(cage, 'env', 'npm-cache'),
+  }
   for (const plan of plans) {
-    const result = await runCommand(plan.command, plan.args, { cwd: plan.cwd, timeoutMs: Number(input.timeoutMs ?? 900000) })
+    let transcodeNote = ''
+    if (plan.kind === 'pip') {
+      const sanitized = sanitizeRequirementsFile(path.join(plan.cwd, 'requirements.txt'))
+      if (sanitized.rewritten) {
+        transcodeNote = `[agenttrace] 检测到 requirements.txt 为 ${sanitized.fromEncoding}，已自动转为 UTF-8\n`
+      }
+    }
+    const result = await runCommand(plan.command, plan.args, {
+      cwd: plan.cwd,
+      env: installEnv,
+      timeoutMs: Number(input.timeoutMs ?? 900000),
+    })
     const tail = tailLines(`${result.stdout}\n${result.stderr}`, 40)
     fs.mkdirSync(path.dirname(installLog), { recursive: true })
     fs.appendFileSync(
       installLog,
-      `[agenttrace] ${new Date().toISOString()} ${plan.kind} exit=${result.code}\n${tail.join('\n')}\n`,
+      `${transcodeNote}[agenttrace] ${new Date().toISOString()} ${plan.kind} exit=${result.code}\n${tail.join('\n')}\n`,
       'utf8',
     )
     const entry = {
@@ -676,18 +688,6 @@ export async function installDeps(ctx, input = {}) {
 
 // ---------------------------------------------------------------- finalize
 
-function resolveContentRoot(appDir) {
-  let entries
-  try {
-    entries = fs.readdirSync(appDir, { withFileTypes: true })
-  } catch {
-    return appDir
-  }
-  const visible = entries.filter((entry) => !COPY_SKIP_DIRS.has(entry.name) && !WRAPPER_ENTRIES.has(entry.name))
-  if (visible.length === 1 && visible[0].isDirectory()) return path.join(appDir, visible[0].name)
-  return appDir
-}
-
 function uniqueScriptFile(root, exts) {
   let entries
   try {
@@ -711,6 +711,10 @@ function detectLaunch(appDir, session) {
   const cwd = cageRel(root) || 'app'
   const python = session.envInit?.kind === 'python-venv' ? 'env/.venv/Scripts/python.exe' : 'python'
   if (session.type === 'static_web') {
+    const prebuilt = detectPrebuiltStaticDir(root)
+    if (prebuilt) {
+      return { static: { dir: cageRel(path.join(root, prebuilt.dir)) || 'app', index: prebuilt.index } }
+    }
     const index = findFile(root, (full, name) => name.toLowerCase() === 'index.html')
     if (!index) throw new AppError('CANNOT_DETECT_ENTRY', '未找到 index.html，无法作为静态网页托管', 422)
     return { static: { dir: cageRel(path.dirname(index)) || 'app', index: path.basename(index) } }
@@ -748,7 +752,7 @@ function detectLaunch(appDir, session) {
   // web_service
   const pkg = readJson(path.join(root, 'package.json'))
   if (pkg) {
-    const entry = [pkg.main, 'server.js', 'index.js', 'app.js', 'main.js'].find(
+    const entry = [pkg.main, 'server.js', 'server.mjs', 'index.js', 'index.mjs', 'app.js', 'app.mjs', 'main.js', 'main.mjs'].find(
       (name) => typeof name === 'string' && fs.existsSync(path.join(root, name)),
     )
     if (entry) {
@@ -768,14 +772,34 @@ function detectLaunch(appDir, session) {
   }
   const py = firstExisting(root, ['app.py', 'main.py', 'server.py', 'run.py'])
   if (py) {
-    const requirements = fs.existsSync(path.join(root, 'requirements.txt'))
-      ? fs.readFileSync(path.join(root, 'requirements.txt'), 'utf8')
-      : ''
+    const reqPath = path.join(root, 'requirements.txt')
+    const requirements = fs.existsSync(reqPath) ? readTextSmart(reqPath).text : ''
     if (/streamlit/i.test(requirements)) {
       return {
         launch: {
           command: python,
-          args: ['-m', 'streamlit', 'run', argRel(path.join(root, py)), '--server.port', String(session.port), '--server.headless', 'true'],
+          args: ['-m', 'streamlit', 'run', argRel(path.join(root, py)), '--server.port', '${PORT}', '--server.headless', 'true'],
+          cwd,
+        },
+        port: session.port,
+        openPath: '/',
+      }
+    }
+    const entryPath = path.join(root, py)
+    let entryHead = ''
+    try {
+      entryHead = readTextSmart(entryPath).text.slice(0, 8192)
+    } catch {
+      entryHead = ''
+    }
+    const fastApiMatch = /([A-Za-z_]\w*)\s*=\s*FastAPI\s*\(/.exec(entryHead)
+    if (fastApiMatch || /fastapi|uvicorn/i.test(requirements)) {
+      const mod = path.basename(py, '.py')
+      const varName = fastApiMatch?.[1] ?? 'app'
+      return {
+        launch: {
+          command: python,
+          args: ['-m', 'uvicorn', `${mod}:${varName}`, '--host', '127.0.0.1', '--port', '${PORT}'],
           cwd,
         },
         port: session.port,
@@ -783,7 +807,7 @@ function detectLaunch(appDir, session) {
       }
     }
     return {
-      launch: { command: python, args: [argRel(path.join(root, py))], cwd, env: { PORT: String(session.port) } },
+      launch: { command: python, args: [argRel(entryPath)], cwd, env: { PORT: String(session.port) } },
       port: session.port,
       openPath: '/',
     }
@@ -888,6 +912,23 @@ async function verify(ctx, app, timeoutMs) {
       await sleep(700)
     }
     const crash = crashed()
+    if (!crash && app.type === 'web_service' && lastStatus === null) {
+      try {
+        const ipv6Url = `http://[::1]:${app.port}${app.openPath ?? '/'}`
+        const v6 = await fetch(ipv6Url, { signal: AbortSignal.timeout(2000) })
+        if (v6.status < 500) {
+          return {
+            ok: false,
+            kind: app.type,
+            url,
+            status: v6.status,
+            reason: '服务仅监听了 IPv6（[::1]），请将监听地址改为 127.0.0.1',
+          }
+        }
+      } catch {
+        /* IPv6 也不可达，按原失败信息返回 */
+      }
+    }
     return {
       ok: false,
       kind: app.type,
@@ -920,8 +961,20 @@ export async function finalize(ctx, input = {}) {
   const appDir = path.join(cage, 'app')
   let app = null
   try {
-    const detected = detectLaunch(appDir, session)
     const overrides = input.manifest && typeof input.manifest === 'object' ? input.manifest : {}
+    const hasCompleteOverride =
+      (session.type === 'static_web' && Boolean(overrides.static?.dir)) ||
+      (session.type !== 'static_web' && Boolean(overrides.launch?.command))
+    let detected = {}
+    if (hasCompleteOverride) {
+      try {
+        detected = detectLaunch(appDir, session)
+      } catch {
+        detected = session.type === 'web_service' ? { port: session.port, openPath: '/' } : {}
+      }
+    } else {
+      detected = detectLaunch(appDir, session)
+    }
     // An override may refine a single field (for example only launch.args) without losing detection.
     const merged = { ...detected, ...overrides }
     if (detected.launch && overrides.launch) merged.launch = { ...detected.launch, ...overrides.launch }
@@ -1059,6 +1112,7 @@ export function registerInstallerRoutes(ctx, route, guard = async () => {}) {
       }
     })
   }
+  register('inspect', (body) => inspectSource(ctx, body))
   register('preflight', (body) => preflight(ctx, body))
   register('scaffold', (body) => scaffold(ctx, body))
   register('deps', (body) => installDeps(ctx, body))

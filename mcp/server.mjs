@@ -17,10 +17,10 @@ const DAEMON_DOWN =
   ' 可访问后再调用本工具。'
 
 const INSTRUCTIONS =
-  'AgentTrace 管理用户本机通过它安装的小工具。标准流程：先侦察来源并如实判断形态与数据目录外迁能力 → 调用 prepare_install_wizard 提交装机草稿并拉起图形化确认页 → ' +
+  'AgentTrace 管理用户本机通过它安装的小工具。标准流程：先调用 inspect_source 只读侦察来源并如实判断形态、入口与数据目录外迁能力 → 调用 prepare_install_wizard 提交装机草稿并拉起图形化确认页 → ' +
   '等待用户在界面核对并点击「确认安装」→ 用 get_install_draft 读取结果。' +
   'AI 不能代替用户确认、取消、代选文件夹、代上传图标或填写密钥；卸载必须由用户人工审批；越界动作只能走 request_custom_action，并如实转述风险。' +
-  'preflight_install 仅作只读预检；装机唯一写入入口为 prepare_install_wizard。'
+  'inspect_source 与 preflight_install 仅作只读侦察与预检；装机唯一写入入口为 prepare_install_wizard。'
 
 const TOOLS = [
   {
@@ -50,6 +50,21 @@ const TOOLS = [
     name: 'run_checkup',
     description: '一键体检：久未使用、偷跑或异常写盘、端口冲突、磁盘占用。',
     inputSchema: { type: 'object', properties: { appId: { type: 'string', description: '只查某个应用，留空则全量' } } },
+  },
+  {
+    name: 'inspect_source',
+    description: '只读侦察软件来源（本地文件/目录/.zip/git）：返回目录结构、README 摘要、依赖编码/问题告警、已构建静态产物、推荐形态与候选启动命令（不写入任何目录）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        source: {
+          type: 'object',
+          properties: { kind: { type: 'string', enum: ['local', 'zip', 'git'] }, path: { type: 'string' }, url: { type: 'string' }, ref: { type: 'string' } },
+          required: ['kind'],
+        },
+      },
+      required: ['source'],
+    },
   },
   {
     name: 'preflight_install',
@@ -232,6 +247,7 @@ const HANDLERS = {
     return callDaemon('GET', `/api/apps/${id}/logs?tail=${lines}`, undefined, 'get_app_logs')
   },
   run_checkup: (args) => callDaemon('POST', '/api/checkup', args.appId ? { id: args.appId } : {}, 'run_checkup'),
+  inspect_source: (args) => callDaemon('POST', '/api/install/inspect', { source: args.source }, 'inspect_source'),
   preflight_install: (args) =>
     callDaemon('POST', '/api/install/preflight', { type: args.type, source: args.source, port: args.port, requirements: args.requirements }, 'preflight_install'),
   prepare_install_wizard: async (args) => {
