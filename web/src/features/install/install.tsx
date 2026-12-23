@@ -300,6 +300,7 @@ export function InstallPage() {
   const iconAnchorRef = useRef<HTMLDivElement>(null)
   const iconPopoverRef = useRef<HTMLDivElement>(null)
   const defaultParamsRef = useRef<{ draftId: string; values: Record<string, ParamValue> } | null>(null)
+  const saveSeqRef = useRef(0)
 
   const applyDraft = useCallback((next: InstallDraft) => {
     setDraft(next)
@@ -421,10 +422,12 @@ export function InstallPage() {
 
   async function save(patch: InstallDraftPatch, done?: string) {
     if (!repository) return false
+    const seq = ++saveSeqRef.current
     setBusy('save')
     setError('')
     try {
-      applyDraft(await repository.updateInstallDraft(draftId, patch))
+      const updated = await repository.updateInstallDraft(draftId, patch)
+      if (seq === saveSeqRef.current) applyDraft(updated)
       if (done) bumpSaved()
       return true
     } catch (failure) {
@@ -534,7 +537,27 @@ export function InstallPage() {
       if (draft.dataDir.support.supported && nextData !== '' && nextData !== draft.dataDir.path) {
         patch.dataDir = { mode: 'custom', path: nextData }
       }
-      if (Object.keys(patch).length > 0) await repository.updateInstallDraft(draftId, patch)
+      const pendingParamValues: Record<string, ParamValue> = {}
+      const nextParamErrors: Record<string, string> = {}
+      for (const param of draft.plan.params) {
+        if (param.type === 'secret') continue
+        const val = paramDraft[param.key]
+        if (val === undefined) continue
+        const err = validateSingleParam(param, val)
+        if (err) nextParamErrors[param.key] = err
+        else if (val !== param.value) pendingParamValues[param.key] = val
+      }
+      if (Object.keys(nextParamErrors).length > 0) {
+        setParamErrors(nextParamErrors)
+        setWizardStep('params')
+        setError('请先修正常用设置里的错误')
+        return
+      }
+      if (Object.keys(pendingParamValues).length > 0) patch.paramValues = pendingParamValues
+      if (Object.keys(patch).length > 0) {
+        const updated = await repository.updateInstallDraft(draftId, patch)
+        applyDraft(updated)
+      }
       applyDraft(await repository.confirmInstallDraft(draftId, { acceptRisk: riskAccepted }))
       agentTrace.dismissDraftNotice()
     } catch (failure) {
@@ -657,7 +680,8 @@ export function InstallPage() {
   }
   const security = draft.preflight.security
   const hero = SECURITY_HERO[security.level]
-  const needsConsent = draft.preflight.requiresUserConsent && security.level === 'red'
+  const needsConsent =
+    security.level === 'red' || (draft.preflight.requiresUserConsent && security.requiresConsent === true)
   const canPassStep1 = draft.preflight.ok && !security.blocked && (!needsConsent || riskAccepted)
   const iconUrl = repository.iconUrl({ kind: 'draft', id: draft.draftId })
   const currentIcon: InstallDraft['icon'] = draft.icon
@@ -703,7 +727,9 @@ export function InstallPage() {
                     disabled={locked}
                     aria-current={wizardStep === item.key ? 'step' : undefined}
                     onClick={() => {
-                      if (!locked) setWizardStep(item.key)
+                      if (locked) return
+                      if (wizardStep === 'params' && item.key === 'confirm') void nextFromParams()
+                      else setWizardStep(item.key)
                     }}
                   >
                     <span className="installStepIdx" aria-hidden="true">
@@ -1483,9 +1509,23 @@ export function InstallPage() {
                 </span>
               </div>
               <PillStatus
-                tone={security.level === 'red' ? 'danger' : security.level === 'yellow' ? 'warning' : 'success'}
+                tone={
+                  security.level === 'red'
+                    ? 'danger'
+                    : security.level === 'yellow'
+                      ? 'warning'
+                      : security.level === 'unknown'
+                        ? 'neutral'
+                        : 'success'
+                }
               >
-                {security.level === 'red' ? '高危已确认' : security.level === 'yellow' ? '有提醒已阅' : '体检通过'}
+                {security.level === 'red'
+                  ? '高危已确认'
+                  : security.level === 'yellow'
+                    ? '有提醒已阅'
+                    : security.level === 'unknown'
+                      ? '未完成静态扫描'
+                      : '体检通过'}
               </PillStatus>
             </div>
 
@@ -1592,7 +1632,12 @@ export function InstallPage() {
               </div>
               <div className="installHeroText">
                 <strong>「{draft.plan.name}」已安装完成</strong>
-                <span className="installNote">已纳入 AgentTrace 托管台账，可随时一键启停或安全卸载</span>
+                <span className="installNote">
+                  {(draft.result.verification as { executed?: boolean; note?: string } | null)?.executed === false
+                    ? ((draft.result.verification as { note?: string }).note ??
+                      '安装已完成，启动条件检查通过，尚未执行实际任务')
+                    : '已纳入 AgentTrace 托管台账，可随时一键启停或安全卸载'}
+                </span>
               </div>
             </div>
             <dl className="installConfirmFacts">

@@ -263,11 +263,14 @@ async function run() {
   const toolList = await mcp.request('tools/list', {})
   const toolNames = (toolList.result?.tools ?? []).map((tool) => tool.name)
   record(
-    'MCP tools/list 暴露 13 个工具（新增 prepare_install_wizard / get_install_draft）',
-    toolNames.length === 13 &&
+    'MCP tools/list 暴露 11 个工具（已移除直装写入兼容工具 scaffold_app / finalize_install）',
+    toolNames.length === 11 &&
       toolNames.includes('request_custom_action') &&
       toolNames.includes('prepare_install_wizard') &&
-      toolNames.includes('get_install_draft'),
+      toolNames.includes('get_install_draft') &&
+      toolNames.includes('preflight_install') &&
+      !toolNames.includes('scaffold_app') &&
+      !toolNames.includes('finalize_install'),
     toolNames.join(','),
   )
 
@@ -383,6 +386,26 @@ async function run() {
     'MCP prepare_install_wizard 对非 4 类形态如实返回 UNSUPPORTED_FORM',
     badWizardCall.result?.isError === true && badWizardPayload.error?.code === 'UNSUPPORTED_FORM',
     `isError=${badWizardCall.result?.isError} code=${badWizardPayload.error?.code}`,
+  )
+  const mcpCancelDraft = await api('POST', `/api/install/drafts/${wizardData.draftId}/cancel`, {}, mcpHeaders)
+  const mcpScaffold = await api(
+    'POST',
+    '/api/install/scaffold',
+    { id: 'mcp-bypass', type: 'script', source: { kind: 'local', path: draftSource } },
+    mcpHeaders,
+  )
+  const mcpDeps = await api('POST', '/api/install/deps', { id: 'mcp-bypass' }, mcpHeaders)
+  const mcpFinalize = await api('POST', '/api/install/finalize', { id: 'mcp-bypass' }, mcpHeaders)
+  const mcpRollback = await api('POST', '/api/install/rollback', { id: 'mcp-bypass' }, mcpHeaders)
+  record(
+    'MCP 调用旧装机写入接口与代取消草稿一律 403 且无副作用',
+    mcpCancelDraft.status === 403 &&
+      mcpScaffold.status === 403 &&
+      mcpDeps.status === 403 &&
+      mcpFinalize.status === 403 &&
+      mcpRollback.status === 403 &&
+      !fs.existsSync(path.join(root, 'apps', 'mcp-bypass')),
+    `${mcpCancelDraft.status}/${mcpScaffold.status}/${mcpDeps.status}/${mcpFinalize.status}/${mcpRollback.status}`,
   )
   const cancelMark = sse.events.length
   const cancelledDraft = await api('POST', `/api/install/drafts/${wizardData.draftId}/cancel`, {})

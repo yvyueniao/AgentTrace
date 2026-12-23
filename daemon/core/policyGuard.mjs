@@ -233,6 +233,15 @@ export class PolicyGuard {
     if ((action === 'config.update' || action === 'policy.update') && actor === 'mcp') {
       return { allow: false, reason: '配置与策略只能由用户在前端修改' }
     }
+    if (
+      actor === 'mcp' &&
+      ['install.scaffold', 'install.deps', 'install.finalize', 'install.rollback'].includes(action)
+    ) {
+      return {
+        allow: false,
+        reason: '标准装机写入阶段只能由用户在图形化装机向导中确认触发，请调用 prepare_install_wizard 提交装机草稿',
+      }
+    }
     return { allow: true }
   }
 

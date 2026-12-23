@@ -19,8 +19,8 @@ const DAEMON_DOWN =
 const INSTRUCTIONS =
   'AgentTrace 管理用户本机通过它安装的小工具。标准流程：先侦察来源并如实判断形态与数据目录外迁能力 → 调用 prepare_install_wizard 提交装机草稿并拉起图形化确认页 → ' +
   '等待用户在界面核对并点击「确认安装」→ 用 get_install_draft 读取结果。' +
-  'AI 不能代替用户确认、不能代选文件夹、不能代上传图标；卸载必须由用户人工审批；越界动作只能走 request_custom_action，并如实转述风险。' +
-  'preflight_install / scaffold_app / finalize_install 为兼容路径，优先走向导。'
+  'AI 不能代替用户确认、取消、代选文件夹、代上传图标或填写密钥；卸载必须由用户人工审批；越界动作只能走 request_custom_action，并如实转述风险。' +
+  'preflight_install 仅作只读预检；装机唯一写入入口为 prepare_install_wizard。'
 
 const TOOLS = [
   {
@@ -53,7 +53,7 @@ const TOOLS = [
   },
   {
     name: 'preflight_install',
-    description: '【兼容路径，优先走向导】安装前预检：形态准入、电脑适配、静态安全初筛（红/黄/绿）与端口分配。',
+    description: '只读安装前预检：形态准入、电脑适配、静态安全初筛（红/黄/绿）与端口分配（不写入任何目录）。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -67,22 +67,6 @@ const TOOLS = [
         requirements: { type: 'object', properties: { node: { type: 'string' }, python: { type: 'string' }, diskMB: { type: 'number' }, gpu: { type: 'boolean' } } },
       },
       required: ['type', 'source'],
-    },
-  },
-  {
-    name: 'scaffold_app',
-    description: '【兼容路径，优先走向导】建标准化笼子并把程序放进 app/。安全初筛为红色时，必须先向用户说明并取得明确同意，才能传 acceptRisk。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        id: { type: 'string', description: '小写字母、数字与 . _ -' },
-        type: { type: 'string', enum: ['web_service', 'static_web', 'script', 'portable_exe'] },
-        name: { type: 'string' },
-        source: { type: 'object', properties: { kind: { type: 'string', enum: ['local', 'zip', 'git'] }, path: { type: 'string' }, url: { type: 'string' }, ref: { type: 'string' } }, required: ['kind'] },
-        port: { type: 'number' },
-        acceptRisk: { type: 'boolean', description: '仅在用户明确同意红色风险后使用' },
-      },
-      required: ['id', 'type', 'source'],
     },
   },
   {
@@ -162,29 +146,6 @@ const TOOLS = [
       type: 'object',
       properties: { draftId: { type: 'string', description: 'prepare_install_wizard 返回的 draftId' } },
       required: ['draftId'],
-    },
-  },
-  {
-    name: 'finalize_install',
-    description: '【兼容路径，优先走向导】安装依赖并真机验收、写说明书（失败自动回滚）。step 可选 deps / finalize / all（默认 all）。密钥只写键名到 envKeyNames。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        id: { type: 'string' },
-        step: { type: 'string', enum: ['deps', 'finalize', 'all'] },
-        shortcut: { type: 'boolean', description: '验收通过后生成桌面托管快捷方式' },
-        manifest: { type: 'object', description: '对自动识别结果的字段级覆盖，例如 launch.args' },
-        envKeyNames: { type: 'array', items: { type: 'string' }, description: '只写键名，严禁写值' },
-        dataPaths: { type: 'array', items: { type: 'string' } },
-        outputPaths: { type: 'array', items: { type: 'string' } },
-        externalPaths: { type: 'array', items: { type: 'string' } },
-        params: {
-          type: 'array',
-          description: '可选：装机时抽离的可调参数声明；secret 只写 envKey，严禁写值',
-        },
-        verifyTimeoutMs: { type: 'number' },
-      },
-      required: ['id'],
     },
   },
   {
@@ -306,48 +267,20 @@ const HANDLERS = {
     if (payload.ok === true && payload.data?.draft) return { ok: true, data: payload.data.draft }
     return payload
   },
-  scaffold_app: (args) =>
-    callDaemon(
-      'POST',
-      '/api/install/scaffold',
-      { id: args.id, type: args.type, name: args.name, source: args.source, port: args.port, acceptRisk: args.acceptRisk === true },
-      'scaffold_app',
-    ),
-  finalize_install: async (args) => {
-    const id = requireString(args.id, 'id')
-    const step = args.step ?? 'all'
-    const steps = []
-    if (step === 'all' || step === 'deps') {
-      const deps = await callDaemon('POST', '/api/install/deps', { id, rollbackOnFailure: true }, 'finalize_install')
-      steps.push({ step: 'deps', ...deps })
-      if (!deps.ok) {
-        return { ok: false, error: { code: deps.error?.code ?? 'DEPS_INSTALL_FAILED', message: deps.error?.message ?? '依赖安装失败', details: { steps, ...deps.error?.details } } }
-      }
-    }
-    if (step === 'all' || step === 'finalize') {
-      const finalize = await callDaemon(
-        'POST',
-        '/api/install/finalize',
-        {
-          id,
-          shortcut: args.shortcut === true,
-          manifest: args.manifest,
-          envKeyNames: args.envKeyNames,
-          dataPaths: args.dataPaths,
-          outputPaths: args.outputPaths,
-          externalPaths: args.externalPaths,
-          params: args.params,
-          verifyTimeoutMs: args.verifyTimeoutMs,
-        },
-        'finalize_install',
-      )
-      steps.push({ step: 'finalize', ...finalize })
-      if (!finalize.ok) {
-        return { ok: false, error: { code: finalize.error?.code ?? 'VERIFY_FAILED', message: finalize.error?.message ?? '真机验收未通过', details: { steps, ...finalize.error?.details } } }
-      }
-    }
-    return { ok: true, data: { steps } }
-  },
+  scaffold_app: async () => ({
+    ok: false,
+    error: {
+      code: 'INSTALL_USER_ONLY',
+      message: '已移除兼容直装入口 scaffold_app：请改用 prepare_install_wizard 提交草稿，由用户在图形化向导中确认安装。',
+    },
+  }),
+  finalize_install: async () => ({
+    ok: false,
+    error: {
+      code: 'INSTALL_USER_ONLY',
+      message: '已移除兼容直装入口 finalize_install：请改用 prepare_install_wizard 提交草稿，由用户在图形化向导中确认安装。',
+    },
+  }),
   control_app: async (args) => {
     const id = encodeURIComponent(requireString(args.appId, 'appId'))
     switch (args.action) {

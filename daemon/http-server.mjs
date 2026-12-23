@@ -4,7 +4,7 @@ import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { AppError } from './core/errors.mjs'
-import { registerInstallDraftRoutes, requirePendingDraft } from './core/installDrafts.mjs'
+import { reconcileInterruptedDrafts, registerInstallDraftRoutes, requirePendingDraft } from './core/installDrafts.mjs'
 import { registerInstallerRoutes } from './core/installer.mjs'
 import { isInside, readJson, writeJsonAtomic } from './core/fsx.mjs'
 import { ensureLayout, loadConfig, MANIFEST_FILE, SERVICE_NAME, SERVICE_VERSION } from './core/paths.mjs'
@@ -647,8 +647,9 @@ registerExtension('installer', {
 })
 extensions.installer.register(route)
 
-// 装机草稿（向导确认）与图标读写路由。
+// 装机草稿（向导确认）与图标读写路由；启动时对账遗留 installing 状态。
 registerInstallDraftRoutes(ctx, route)
+reconcileInterruptedDrafts(ctx)
 
 // ---- AI collaboration: policy, approvals, custom actions, system ledger, MCP config, SSE ----
 route('GET', '/api/policy', () => policyGuard.describe())

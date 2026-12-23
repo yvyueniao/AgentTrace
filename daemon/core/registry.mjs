@@ -41,7 +41,7 @@ function relativeInside(value, field) {
 
 // Nothing may reach disk with a credential in it. Secret looking values and
 // secret looking field names carrying a value are both rejected outright.
-function scanSensitive(value, where = '$') {
+export function scanSensitive(value, where = '$') {
   if (typeof value === 'string') {
     for (const pattern of SENSITIVE_VALUE) {
       if (pattern.test(value)) {
@@ -97,6 +97,32 @@ export function normalizeDataDir(value, config) {
   return dir
 }
 
+function resolveForOverlap(target) {
+  let current = path.resolve(String(target ?? ''))
+  const rest = []
+  while (!fs.existsSync(current)) {
+    const parent = path.dirname(current)
+    if (parent === current) break
+    rest.unshift(path.basename(current))
+    current = parent
+  }
+  try {
+    current = fs.realpathSync.native(current)
+  } catch {
+    current = path.resolve(current)
+  }
+  const full = path.join(current, ...rest)
+  return process.platform === 'win32' ? full.toLowerCase() : full
+}
+
+// 判断两个目录是否存在同一路径或父子包含关系（含 Windows 大小写与符号链接）。
+export function pathsOverlap(a, b) {
+  if (!a || !b) return false
+  const ra = resolveForOverlap(a)
+  const rb = resolveForOverlap(b)
+  return isInside(ra, rb) || isInside(rb, ra)
+}
+
 function normalizeManifest(input, config) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new AppError('INVALID_MANIFEST', '说明书必须是 JSON 对象', 400)
@@ -135,6 +161,11 @@ function normalizeManifest(input, config) {
   if (input.dataDir !== undefined && input.dataDir !== null && input.dataDir !== '') {
     if (typeof input.dataDir !== 'string') throw new AppError('DATA_DIR_INVALID', '数据目录必须是绝对路径', 400)
     manifest.dataDir = normalizeDataDir(input.dataDir, config)
+    for (const extPath of manifest.externalPaths) {
+      if (pathsOverlap(manifest.dataDir, extPath)) {
+        throw new AppError('EXTERNAL_PATH_CONFLICTS_DATA_DIR', `外部清理路径与受保护的数据目录重叠，已拒绝：${extPath}`, 400)
+      }
+    }
   }
   if (input.params !== undefined) manifest.params = normalizeParams(input.params, type)
   if (type === 'static_web') {

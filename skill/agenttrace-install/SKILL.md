@@ -9,8 +9,8 @@ description: 把用户本地的轻量小工具（web 服务 / 静态网页 / 脚
 
 ## 硬性纪律（违反即视为装机失败）
 
-1. **只走标准通道**：主流程只用 MCP 工具 `prepare_install_wizard` 提草稿、`get_install_draft` 读结果。不要自己调用 `scaffold_app` / `finalize_install`（它们是兼容路径，优先走向导）。禁止绕过目录规范把文件乱放到桌面、用户目录或系统盘。
-2. **AI 不能替用户落盘**：不能替用户点「确认安装」、不能代选文件夹（`pick-dir`）、不能代上传图标、不能改草稿。这些动作只能由用户本人在 AgentTrace 界面里完成；你只能提草稿并等待。
+1. **只走标准通道**：主流程只用 MCP 工具 `prepare_install_wizard` 提草稿、`get_install_draft` 读结果；`preflight_install` 仅作只读预检。旧的直装写入接口对 MCP 一律返回 403 且已从 MCP 工具列表移除。禁止绕过目录规范把文件乱放到桌面、用户目录或系统盘。
+2. **AI 不能替用户落盘**：不能替用户点「确认安装」、不能代取消草稿、不能代选文件夹（`pick-dir`）、不能代上传图标、不能改草稿或代填密钥。这些动作只能由用户本人在 AgentTrace 界面里完成；你只能提草稿并等待。
 3. **不造数据**：工具返回什么就说什么。预检没跑过就不知道风险；用户没确认就是还没装；验收没过就是没装上。不许编造"已安装成功"。
 4. **密钥只进 `.env`**：需要 API Key / Token / 密码时，只引导用户填到**笼子本地的 `.env`**（`<appsDir>/<app-id>/app/.env`），`envKeyNames` 里只写**键名**。严禁把任何密钥值写进说明书、命令行参数、草稿、截图或你的回复里。
 5. **不夸大安全口径**：对外只说「进程 I/O 写入速率」「规范化托管与受控协作」，严禁宣称「绝对安全 / 完全隔离」。
@@ -68,18 +68,15 @@ description: 把用户本地的轻量小工具（web 服务 / 静态网页 / 脚
 
 MCP 工具返回 JSON 文本：
 
-- 成功：`ok: true` 且带 `data`（`prepare_install_wizard` 返回 `draftId / status / wizardUrl / expiresAt / preflight / next`；`get_install_draft` 返回完整草稿）。
-- 失败：`error.code` / `error.message` / `error.details`，常见错误码：`UNSUPPORTED_FORM`（形态不支持）、`SOURCE_NOT_FOUND`（来源路径不对）、`PREFLIGHT_BLOCKED`（环境阻断）、`APP_EXISTS`（id 已被占用）、`DRAFT_EXISTS`（同 id 已有待确认草稿）、`DRAFT_NOT_FOUND` / `DRAFT_EXPIRED` / `DRAFT_NOT_PENDING` / `DRAFT_ALREADY_CONFIRMED`、`RISK_NOT_ACCEPTED`（红色风险未获用户确认）、`DATA_DIR_UNSUPPORTED` / `DATA_DIR_NOT_WIRED` / `DATA_DIR_INVALID` / `DATA_DIR_INSIDE_CAGE`、`ICON_*`（图标格式或体积问题）。
+- 成功：`prepare_install_wizard` / `get_install_draft` 等工具会直接返回业务 JSON 对象（**没有外层 `ok / data` 包装**，例如直接拿到 `draftId / status / wizardUrl / expiresAt / preflight / next` 或完整草稿对象）。
+- 失败：`isError: true`，内容里包含 `error.code` / `error.message` / `error.details`，常见错误码：`UNSUPPORTED_FORM`（形态不支持）、`SOURCE_NOT_FOUND`（来源路径不对）、`PREFLIGHT_BLOCKED`（环境阻断）、`APP_EXISTS`（id 或目录已被占用）、`DRAFT_EXISTS`（同 id 已有待确认草稿）、`DRAFT_NOT_FOUND` / `DRAFT_EXPIRED` / `DRAFT_NOT_PENDING` / `DRAFT_ALREADY_CONFIRMED`、`RISK_NOT_ACCEPTED`（红色风险未获用户确认）、`DATA_DIR_UNSUPPORTED` / `DATA_DIR_NOT_WIRED` / `DATA_DIR_INVALID` / `DATA_DIR_INSIDE_CAGE`、`EXTERNAL_PATH_CONFLICTS_DATA_DIR`、`SECRET_VALUE_IN_MANIFEST`、`ICON_*`（图标格式或体积问题）。
 
-## 兼容路径（仅旧流程或排障时使用）
+## 权限边界与其余可用工具
 
-以下 MCP 工具仍保留但已标注「兼容路径，优先走向导」，正常装机不要使用：
-
-- `preflight_install`、`scaffold_app`、`finalize_install`：旧的三段式安装；如确需排障，红色风险也必须先取得用户明确同意。
+- `preflight_install`：只读安装前预检（不写入任何目录）。
 - `uninstall_app`：卸载一律进入人工审批队列，用户同意前不会删除任何东西。
 - `request_custom_action`：越界受控通道，必须写明 `reason`，命中硬红线任何模式下都会被拦截。
-
-命令行入口 `node daemon/scripts/agenttrace-install.mjs` 同样属于兼容路径。
+- 旧直装写入工具（`scaffold_app`、`finalize_install`）已下架，底层 `/api/install/scaffold|deps|finalize|rollback` 对 MCP 一律 403。
 
 ## 非标项目怎么办
 
@@ -93,7 +90,7 @@ MCP 工具返回 JSON 文本：
 
 - [ ] 形态在 4 类之内，否则已停手并说明
 - [ ] 数据目录外迁能力有真实依据（`evidence`），不支持就如实说不支持
-- [ ] 通过 `prepare_install_wizard` 提草稿，没有自己 `scaffold_app` / `finalize_install`
+- [ ] 通过 `prepare_install_wizard` 提草稿，没有尝试绕过图形向导
 - [ ] 预检结论（红/黄/绿、`requiresUserConsent`、阻断项）已如实转述
 - [ ] 等用户本人在界面确认，AI 没有代确认、代选目录、代传图标
 - [ ] 已按小白口径筛选高频可调参数并写清白话 desc，未堆砌底层调试参数

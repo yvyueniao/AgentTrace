@@ -462,6 +462,8 @@ export type InstallDraft = {
       scannedFiles: number
       truncated: boolean
       blocked: boolean
+      requiresConsent?: boolean
+      redCount?: number
       reason?: string
     }
     port: number | null

@@ -820,13 +820,17 @@ async function run() {
   ).draft
   await must('POST', `/api/install/drafts/${draftEnv.draftId}/confirm`, {})
   const installedEnv = await waitDraft(draftEnv.draftId, ['installed', 'failed'])
+  const wroteBeforeRunEnv = fs.existsSync(path.join(customEnvDir, 'data.txt'))
+  await must('POST', '/api/apps/draft-env-data/run', {})
   const envManifest = fs.existsSync(path.join(root, 'apps', 'draft-env-data', 'agenttrace.app.json'))
     ? JSON.parse(fs.readFileSync(path.join(root, 'apps', 'draft-env-data', 'agenttrace.app.json'), 'utf8'))
     : null
   const envAppDetail = await must('GET', '/api/apps/draft-env-data')
   record(
-    'dataDir custom+env：manifest 记录笼外目录并注入 ${DATA} 环境变量',
+    'dataDir custom+env：安装不偷跑业务，手动运行后写入笼外目录',
     installedEnv?.status === 'installed' &&
+      installedEnv?.result?.verification?.executed === false &&
+      !wroteBeforeRunEnv &&
       envManifest?.dataDir === customEnvDir &&
       envManifest?.launch?.env?.DEMO_DATA_DIR === '${DATA}' &&
       fs.existsSync(path.join(customEnvDir, 'data.txt')) &&
@@ -840,7 +844,7 @@ async function run() {
       envAppDetail.disk.customDataDir?.bytes > 0 &&
       envAppDetail.disk.dataBytes === 0 &&
       envAppDetail.disk.totalBytes === envAppDetail.disk.programBytes + envAppDetail.disk.dataBytes + envAppDetail.disk.logBytes,
-    `status=${installedEnv?.status} manifestDataDir=${envManifest?.dataDir} env=${envManifest?.launch?.env?.DEMO_DATA_DIR} wrote=${fs.existsSync(path.join(customEnvDir, 'data.txt'))} diskData=${envAppDetail.disk.dataBytes} custom=${envAppDetail.disk.customDataDir?.bytes}`,
+    `status=${installedEnv?.status} executed=${installedEnv?.result?.verification?.executed} beforeRun=${wroteBeforeRunEnv} afterRun=${fs.existsSync(path.join(customEnvDir, 'data.txt'))}`,
   )
 
   const customArgDir = path.join(root, 'custom-data', 'arg-tool')
@@ -866,19 +870,22 @@ async function run() {
   )
   await must('POST', `/api/install/drafts/${draftArg.draftId}/confirm`, {})
   const installedArg = await waitDraft(draftArg.draftId, ['installed', 'failed'])
+  const wroteBeforeRunArg = fs.existsSync(path.join(customArgDir, 'data.txt'))
+  await must('POST', '/api/apps/draft-arg-data/run', {})
   const argManifest = fs.existsSync(path.join(root, 'apps', 'draft-arg-data', 'agenttrace.app.json'))
     ? JSON.parse(fs.readFileSync(path.join(root, 'apps', 'draft-arg-data', 'agenttrace.app.json'), 'utf8'))
     : null
   record(
-    'dataDir custom+arg：追加到既有 args 之后并真实写到笼外目录',
+    'dataDir custom+arg：追加到既有 args 之后，手动运行写入笼外目录',
     installedArg?.status === 'installed' &&
+      !wroteBeforeRunArg &&
       argManifest?.dataDir === customArgDir &&
       Array.isArray(argManifest?.launch?.args) &&
       argManifest.launch.args[0] === 'main.js' &&
       argManifest.launch.args.slice(1).join(' ') === '--data-dir ${DATA}' &&
       fs.existsSync(path.join(customArgDir, 'data.txt')) &&
       !fs.existsSync(path.join(root, 'apps', 'draft-arg-data', 'data', 'data.txt')),
-    `status=${installedArg?.status} args=${JSON.stringify(argManifest?.launch?.args)} wrote=${fs.existsSync(path.join(customArgDir, 'data.txt'))}`,
+    `status=${installedArg?.status} beforeRun=${wroteBeforeRunArg} afterRun=${fs.existsSync(path.join(customArgDir, 'data.txt'))}`,
   )
 
   const customArgArrayDir = path.join(root, 'custom-data', 'arg-array-tool')
@@ -904,6 +911,7 @@ async function run() {
   )
   await must('POST', `/api/install/drafts/${draftArgArray.draftId}/confirm`, {})
   const installedArgArray = await waitDraft(draftArgArray.draftId, ['installed', 'failed'])
+  await must('POST', '/api/apps/draft-arg-array/run', {})
   record(
     'dataDir wiring.arg 数组形式同样完成安装并写到笼外目录',
     installedArgArray?.status === 'installed' && fs.existsSync(path.join(customArgArrayDir, 'data.txt')),
@@ -1032,6 +1040,125 @@ async function run() {
   const finalApps = await must('GET', '/api/apps')
   const finalSessions = await must('GET', '/api/install/sessions')
   record('安装结束后没有残留半成品会话', finalSessions.sessions.length === 0, `会话=${finalSessions.sessions.length} 托管应用=${finalApps.map((app) => app.id).join(',')}`)
+
+  // ---- 9. Batch 1 安全底线与回归用例 ----
+  // A04：目标存在无说明书目录时拒绝覆盖且原文件完整保留
+  const orphanDir = path.join(root, 'apps', 'orphan-keep')
+  write(path.join(orphanDir, 'important.txt'), 'keep-me')
+  const orphanDraft = await api('POST', '/api/install/drafts', {
+    open: false,
+    plan: { id: 'orphan-keep', type: 'script', source: { kind: 'local', path: path.join(sources, 'cli-script') } },
+  })
+  record(
+    'A04：目标存在无说明书目录时提草稿拒绝且原文件完好保留',
+    orphanDraft.status === 409 &&
+      orphanDraft.error?.code === 'APP_EXISTS' &&
+      fs.readFileSync(path.join(orphanDir, 'important.txt'), 'utf8') === 'keep-me',
+    `${orphanDraft.status}/${orphanDraft.error?.code}`,
+  )
+
+  // A07：externalPaths 与自定义 dataDir 路径重叠在提草稿即拦截
+  const overlapDraft = await api('POST', '/api/install/drafts', {
+    open: false,
+    plan: {
+      id: 'draft-overlap',
+      type: 'script',
+      source: { kind: 'local', path: path.join(sources, 'data-env') },
+      externalPaths: [path.join(root, 'custom-data', 'overlap', 'sub')],
+    },
+    dataDir: {
+      mode: 'custom',
+      path: path.join(root, 'custom-data', 'overlap'),
+      support: { supported: true, via: 'env', evidence: 'DEMO_DATA_DIR' },
+      wiring: { envKey: 'DEMO_DATA_DIR' },
+    },
+  })
+  record(
+    'A07：externalPaths 与受保护 dataDir 重叠在提草稿即拒绝',
+    overlapDraft.status === 400 && overlapDraft.error?.code === 'EXTERNAL_PATH_CONFLICTS_DATA_DIR',
+    `${overlapDraft.status}/${overlapDraft.error?.code}`,
+  )
+
+  // A08：密钥参数带明文 value 在草稿写盘前直接拒绝
+  const plainSecretDraft = await api('POST', '/api/install/drafts', {
+    open: false,
+    plan: {
+      id: 'draft-plain-secret',
+      type: 'script',
+      source: { kind: 'local', path: path.join(sources, 'cli-script') },
+      params: [{ key: 'apiKey', label: '密钥', type: 'secret', envKey: 'MY_KEY', value: 'sk-123456' }],
+    },
+  })
+  record(
+    'A08：草稿参数里密钥带明文在写盘前被拒绝',
+    plainSecretDraft.status === 400 && plainSecretDraft.error?.code === 'SECRET_VALUE_IN_MANIFEST',
+    `${plainSecretDraft.status}/${plainSecretDraft.error?.code}`,
+  )
+
+  // A09：static_web 含 package.json 且保留 dist/index.html，不执行 npm install
+  const staticPkgDir = path.join(sources, 'static-with-dist')
+  write(path.join(staticPkgDir, 'package.json'), JSON.stringify({ name: 'x', scripts: { build: 'vite build' } }))
+  write(path.join(staticPkgDir, 'dist', 'index.html'), '<h1>dist ok</h1>')
+  const staticPkgDraft = (
+    await must('POST', '/api/install/drafts', {
+      open: false,
+      plan: { id: 'static-dist-app', type: 'static_web', source: { kind: 'local', path: staticPkgDir } },
+    })
+  ).draft
+  await must('POST', `/api/install/drafts/${staticPkgDraft.draftId}/confirm`, {})
+  const staticDistInstalled = await waitDraft(staticPkgDraft.draftId, ['installed', 'failed'])
+  record(
+    'A09：static_web 不装依赖且拷贝时保留 dist/index.html',
+    staticPkgDraft.dependencyPreview?.plans?.length === 0 &&
+      staticDistInstalled?.status === 'installed' &&
+      fs.existsSync(path.join(root, 'apps', 'static-dist-app', 'app', 'dist', 'index.html')) &&
+      !fs.existsSync(path.join(root, 'apps', 'static-dist-app', 'app', 'node_modules')),
+    `status=${staticDistInstalled?.status} distExists=${fs.existsSync(path.join(root, 'apps', 'static-dist-app', 'app', 'dist', 'index.html'))}`,
+  )
+
+  // A10：单文件来源安全扫描不返绿灯，高危单文件准确标红且 blocked=false
+  const singleRiskyFile = path.join(sources, '单文件高危工具.ps1')
+  write(singleRiskyFile, "reg add HKCU\\Software\\Demo /v Test /d 1 /f\n")
+  const singlePreflight = await must('POST', '/api/install/preflight', {
+    type: 'script',
+    source: { kind: 'local', path: singleRiskyFile },
+  })
+  record(
+    'A10：高危单文件扫描准确标红且 blocked=false（允许人工确认）',
+    singlePreflight.security?.level === 'red' &&
+      singlePreflight.security?.scannedFiles === 1 &&
+      singlePreflight.security?.blocked === false &&
+      singlePreflight.requiresUserConsent === true,
+    `level=${singlePreflight.security?.level} files=${singlePreflight.security?.scannedFiles} blocked=${singlePreflight.security?.blocked}`,
+  )
+
+  // A12：重启对账将僵尸 installing 草稿标为 INSTALL_INTERRUPTED 且不误删目录
+  const { reconcileInterruptedDrafts } = await import('./core/installDrafts.mjs')
+  const zombieId = 'draft-m9999999-zomb'
+  const zombieAppDir = path.join(root, 'apps', 'zombie-app')
+  write(path.join(zombieAppDir, 'keep.txt'), 'dont-delete')
+  write(
+    path.join(draftsDir, `${zombieId}.json`),
+    JSON.stringify({
+      schemaVersion: 1,
+      draftId: zombieId,
+      status: 'installing',
+      plan: { id: 'zombie-app', type: 'script', name: '僵尸草稿' },
+    }),
+  )
+  const reconciled = reconcileInterruptedDrafts({
+    config: { root, appsDir: path.join(root, 'apps'), backupsDir: path.join(root, 'backups') },
+    registry: { exists: () => false },
+  })
+  const zombieAfter = JSON.parse(fs.readFileSync(path.join(draftsDir, `${zombieId}.json`), 'utf8'))
+  record(
+    'A12：启动对账将僵尸 installing 标为 INSTALL_INTERRUPTED 且保留既有目录',
+    reconciled.length === 1 &&
+      zombieAfter.status === 'failed' &&
+      zombieAfter.error?.code === 'INSTALL_INTERRUPTED' &&
+      fs.readFileSync(path.join(zombieAppDir, 'keep.txt'), 'utf8') === 'dont-delete',
+    `reconciled=${reconciled.length} status=${zombieAfter.status} code=${zombieAfter.error?.code}`,
+  )
 }
 
 async function cleanup() {

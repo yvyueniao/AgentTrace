@@ -14,9 +14,9 @@ import { readJson, writeJsonAtomic } from './fsx.mjs'
 import { detectLaunchFor, finalize, installDeps, normalizeSource, preflight, rollback, scaffold } from './installer.mjs'
 import { openBrowser } from './launch.mjs'
 import { shortcutFile } from './lifecycle.mjs'
-import { validateParamValues } from './params.mjs'
+import { normalizeParams, validateParamValues } from './params.mjs'
 import { APP_TYPES } from './paths.mjs'
-import { normalizeDataDir } from './registry.mjs'
+import { normalizeDataDir, pathsOverlap, scanSensitive } from './registry.mjs'
 
 // 装机草稿：AI 只能提草稿和读取结果，确认 / 编辑 / 上传图标只能由本人在界面里完成。
 // 草稿只写 <root>/install-drafts/，用户确认前绝不触碰 appsDir。
@@ -25,7 +25,25 @@ const DRAFT_TTL_MS = 30 * 60 * 1000
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 const SUPPORTED_VIA = ['env', 'arg', 'none']
 const ICON_FILE = /^icon\.(png|jpg|svg|ico)$/
-const SKIP_DIRS = new Set(['node_modules', '.git', '.venv', '__pycache__', 'dist', 'build'])
+const SKIP_DIRS = new Set(['node_modules', '.git', '.venv', '__pycache__'])
+const WRAPPER_ENTRIES = new Set(['__MACOSX', '.DS_Store', 'Thumbs.db'])
+const activeInstalls = new Set()
+const draftQueues = new Map()
+
+function withDraftLock(draftId, fn) {
+  const prev = draftQueues.get(draftId) ?? Promise.resolve()
+  const next = prev.then(fn, fn)
+  const tail = next.then(
+    () => {
+      if (draftQueues.get(draftId) === tail) draftQueues.delete(draftId)
+    },
+    () => {
+      if (draftQueues.get(draftId) === tail) draftQueues.delete(draftId)
+    },
+  )
+  draftQueues.set(draftId, tail)
+  return next
+}
 
 function draftsDir(ctx) {
   return path.join(ctx.config.root, 'install-drafts')
@@ -206,7 +224,8 @@ function normalizePlan(ctx, input) {
   const manifest =
     input.manifest && typeof input.manifest === 'object' && !Array.isArray(input.manifest) ? input.manifest : {}
   const verifyTimeoutMs = Number(input.verifyTimeoutMs)
-  return {
+  const params = input.params !== undefined ? normalizeParams(input.params, type) : []
+  const plan = {
     id,
     type,
     name,
@@ -216,13 +235,15 @@ function normalizePlan(ctx, input) {
     requirements,
     shortcut: input.shortcut === true,
     envKeyNames,
-    params: Array.isArray(input.params) ? input.params : [],
+    params,
     manifest,
     dataPaths: stringList(input.dataPaths),
     outputPaths: stringList(input.outputPaths),
     externalPaths: stringList(input.externalPaths),
     verifyTimeoutMs: Number.isFinite(verifyTimeoutMs) && verifyTimeoutMs > 0 ? verifyTimeoutMs : 30000,
   }
+  scanSensitive(plan, 'plan')
+  return plan
 }
 
 function normalizeDraftDataDir(ctx, plan, input) {
@@ -284,12 +305,15 @@ function contentRoot(dir) {
   } catch {
     return dir
   }
-  const visible = entries.filter((entry) => !SKIP_DIRS.has(entry.name))
+  const visible = entries.filter((entry) => !SKIP_DIRS.has(entry.name) && !WRAPPER_ENTRIES.has(entry.name))
   if (visible.length === 1 && visible[0].isDirectory()) return path.join(dir, visible[0].name)
   return dir
 }
 
 function dependencyPreviewFor(ctx, plan) {
+  if (!['web_service', 'script'].includes(plan.type)) {
+    return { available: true, plans: [] }
+  }
   if (plan.source.kind !== 'local') {
     return {
       available: false,
@@ -335,12 +359,24 @@ async function createDraft(ctx, body, actor) {
   const startedAt = Date.now()
   const payload = body && typeof body === 'object' && !Array.isArray(body) ? body : {}
   const plan = normalizePlan(ctx, payload.plan)
-  if (ctx.registry.exists(plan.id)) throw new AppError('APP_EXISTS', `应用 ${plan.id} 已存在，不能重复安装`, 409)
+  if (ctx.registry.exists(plan.id) || fs.existsSync(ctx.registry.cageDir(plan.id))) {
+    throw new AppError('APP_EXISTS', `应用 ${plan.id} 已存在或目录已被占用，不能重复安装`, 409)
+  }
+  if (activeInstalls.has(plan.id)) {
+    throw new AppError('DRAFT_EXISTS', `应用 ${plan.id} 正在安装中，请等待完成`, 409)
+  }
   const existing = listDrafts(ctx)
-  if (existing.some((item) => item.status === 'pending' && item.plan?.id === plan.id)) {
+  if (existing.some((item) => ['pending', 'installing'].includes(item.status) && item.plan?.id === plan.id)) {
     throw new AppError('DRAFT_EXISTS', `应用 ${plan.id} 已经有一张待确认的装机草稿，请先在向导里确认或取消`, 409)
   }
   const dataDir = normalizeDraftDataDir(ctx, plan, payload.dataDir)
+  if (dataDir.mode === 'custom') {
+    for (const extPath of plan.externalPaths) {
+      if (pathsOverlap(dataDir.path, extPath)) {
+        throw new AppError('EXTERNAL_PATH_CONFLICTS_DATA_DIR', `外部清理路径与受保护的数据目录重叠，已拒绝：${extPath}`, 400)
+      }
+    }
+  }
   const icon = normalizeDraftIcon(payload.icon)
   const result = await preflight(ctx, {
     type: plan.type,
@@ -539,30 +575,35 @@ async function uploadDraftIcon(ctx, { req, res, params, actor }) {
   if (buffer.length === 0) throw new AppError('ICON_FORMAT_UNSUPPORTED', '图标文件是空的', 415)
   const sniffed = sniffIcon(buffer, mime)
   if (sniffed.ext === 'svg') assertSafeSvg(sniffed.text)
-  const dir = stageDir(ctx, draftId)
-  fs.mkdirSync(dir, { recursive: true })
-  const file = `icon.${sniffed.ext}`
-  for (const entry of fs.readdirSync(dir)) {
-    if (ICON_FILE.test(entry) && entry !== file) fs.rmSync(path.join(dir, entry), { force: true })
-  }
-  fs.writeFileSync(path.join(dir, file), buffer)
-  const updated = {
-    ...draft,
-    icon: { kind: 'custom', file, bytes: buffer.length, mime: sniffed.mime },
-    updatedAt: new Date().toISOString(),
-  }
-  saveDraft(ctx, updated)
-  emitDraft(ctx, 'updated', updated)
-  audit(ctx, {
-    action: 'install.draft.icon',
-    draftId,
-    appId: draft.plan.id,
-    actor,
-    summary: `上传自定义图标：${file}（${buffer.length} 字节）`,
-    detail: { file, bytes: buffer.length },
-    startedAt,
+  return withDraftLock(draftId, () => {
+    const fresh = loadDraft(ctx, draftId)
+    if (fresh.status === 'expired') throw new AppError('DRAFT_EXPIRED', '这张装机草稿已过期，请让 AI 重新提交', 409)
+    if (fresh.status !== 'pending') throw new AppError('DRAFT_NOT_PENDING', '只有待确认的草稿可以更换图标', 409)
+    const dir = stageDir(ctx, draftId)
+    fs.mkdirSync(dir, { recursive: true })
+    const file = `icon.${sniffed.ext}`
+    for (const entry of fs.readdirSync(dir)) {
+      if (ICON_FILE.test(entry) && entry !== file) fs.rmSync(path.join(dir, entry), { force: true })
+    }
+    fs.writeFileSync(path.join(dir, file), buffer)
+    const updated = {
+      ...fresh,
+      icon: { kind: 'custom', file, bytes: buffer.length, mime: sniffed.mime },
+      updatedAt: new Date().toISOString(),
+    }
+    saveDraft(ctx, updated)
+    emitDraft(ctx, 'updated', updated)
+    audit(ctx, {
+      action: 'install.draft.icon',
+      draftId,
+      appId: fresh.plan.id,
+      actor,
+      summary: `上传自定义图标：${file}（${buffer.length} 字节）`,
+      detail: { file, bytes: buffer.length },
+      startedAt,
+    })
+    sendJson(res, 200, { ok: true, data: { draft: updated } })
   })
-  sendJson(res, 200, { ok: true, data: { draft: updated } })
 }
 
 function clearDraftIcon(ctx, draftId, actor) {
@@ -631,7 +672,12 @@ function confirmDraft(ctx, draftId, body, actor) {
     throw new AppError('DRAFT_ALREADY_CONFIRMED', '这张装机草稿已经确认过，不能重复确认', 409)
   }
   if (draft.status !== 'pending') throw new AppError('DRAFT_NOT_PENDING', '只有待确认的草稿可以确认安装', 409)
-  if (ctx.registry.exists(draft.plan.id)) throw new AppError('APP_EXISTS', `应用 ${draft.plan.id} 已存在，不能重复安装`, 409)
+  if (ctx.registry.exists(draft.plan.id) || fs.existsSync(ctx.registry.cageDir(draft.plan.id))) {
+    throw new AppError('APP_EXISTS', `应用 ${draft.plan.id} 已存在或目录已被占用，不能重复安装`, 409)
+  }
+  if (activeInstalls.has(draft.plan.id)) {
+    throw new AppError('APP_EXISTS', `应用 ${draft.plan.id} 正在安装中，不能并发安装`, 409)
+  }
   let acceptRisk = draft.acceptRisk === true
   if (body && typeof body === 'object' && !Array.isArray(body) && body.acceptRisk !== undefined) acceptRisk = body.acceptRisk === true
   if (draft.preflight?.security?.level === 'red' && !acceptRisk) {
@@ -651,6 +697,7 @@ function confirmDraft(ctx, draftId, body, actor) {
     error: null,
     result: null,
   }
+  activeInstalls.add(draft.plan.id)
   saveDraft(ctx, updated)
   audit(ctx, {
     action: 'install.draft.confirm',
@@ -688,6 +735,7 @@ async function runPipeline(ctx, draftId) {
     emitProgress(ctx, draft, phase, message, at)
   }
   let finalized = null
+  let ownedTxId = null
   try {
     const scaffolded = await scaffold(ctx, {
       id,
@@ -697,6 +745,7 @@ async function runPipeline(ctx, draftId) {
       port: plan.port ?? undefined,
       acceptRisk: draft.acceptRisk === true,
     })
+    ownedTxId = scaffolded.txId ?? null
     if (plan.type === 'web_service' && scaffolded.port) {
       plan.port = scaffolded.port
       draft.plan = plan
@@ -752,9 +801,9 @@ async function runPipeline(ctx, draftId) {
     })
   } catch (error) {
     let rollbackInfo = error?.details?.rollback ?? null
-    if (!rollbackInfo && fs.existsSync(cage)) {
+    if (!rollbackInfo && ownedTxId && fs.existsSync(cage)) {
       try {
-        rollbackInfo = await rollback(ctx, id, 'draft-confirm-error')
+        rollbackInfo = await rollback(ctx, id, 'draft-confirm-error', { requireOwnership: true, txId: ownedTxId })
       } catch (rollbackError) {
         rollbackInfo = { rolledBack: false, reason: 'rollback-error', error: rollbackError.message }
       }
@@ -781,6 +830,8 @@ async function runPipeline(ctx, draftId) {
       detail: { code: draft.error.code, rolledBack: rollbackInfo?.rolledBack ?? null },
     })
     return
+  } finally {
+    activeInstalls.delete(id)
   }
   const at = new Date().toISOString()
   draft.status = 'installed'
@@ -809,6 +860,7 @@ async function runPipeline(ctx, draftId) {
 }
 
 function cancelDraft(ctx, draftId, actor) {
+  if (actor === 'mcp') throw new AppError('DRAFT_CANCEL_USER_ONLY', '取消装机草稿只能由你本人在界面里操作，AI 不能代取消', 403)
   const draft = loadDraft(ctx, draftId)
   if (draft.status === 'expired') throw new AppError('DRAFT_EXPIRED', '这张装机草稿已过期，请让 AI 重新提交', 409)
   if (draft.status !== 'pending') throw new AppError('DRAFT_NOT_PENDING', '只有待确认的草稿可以取消', 409)
@@ -828,11 +880,94 @@ function cancelDraft(ctx, draftId, actor) {
   return { draft: updated }
 }
 
+export function reconcileInterruptedDrafts(ctx) {
+  let entries = []
+  try {
+    entries = fs.readdirSync(draftsDir(ctx), { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const reconciled = []
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith('.json')) continue
+    let draft
+    try {
+      draft = readJson(path.join(draftsDir(ctx), entry.name))
+    } catch {
+      continue
+    }
+    if (!draft || draft.status !== 'installing' || !DRAFT_ID.test(draft.draftId ?? '')) continue
+    const appId = draft.plan?.id
+    const at = new Date().toISOString()
+    if (appId && ctx.registry.exists(appId)) {
+      const app = ctx.registry.get(appId)
+      const cage = ctx.registry.cageDir(appId)
+      const fixed = {
+        ...draft,
+        status: 'installed',
+        error: null,
+        progress: { phase: 'done', message: '安装已完成（服务重启后对账恢复）', at },
+        updatedAt: at,
+        result: draft.result ?? {
+          appId,
+          app,
+          verification: { ok: true, note: '服务重启后根据已落盘说明书恢复状态' },
+          shortcut: null,
+          handover: {
+            manifest: path.join(cage, 'agenttrace.app.json'),
+            logFile: path.join(cage, 'logs', 'runtime.log'),
+            dataDir: app.dataDir ?? path.join(cage, 'data'),
+            outputsDir: path.join(cage, 'outputs'),
+            url: app.type === 'web_service' ? `http://127.0.0.1:${app.port}${app.openPath ?? '/'}` : null,
+          },
+        },
+      }
+      removeStageDir(ctx, draft.draftId)
+      saveDraft(ctx, fixed)
+      reconciled.push(fixed)
+      audit(ctx, {
+        action: 'install.draft.reconcile',
+        draftId: draft.draftId,
+        appId,
+        actor: 'system',
+        summary: `服务重启对账：草稿已恢复为完成（${appId}）`,
+        detail: { status: 'installed' },
+      })
+      continue
+    }
+    const failed = {
+      ...draft,
+      status: 'failed',
+      error: {
+        code: 'INSTALL_INTERRUPTED',
+        message: '安装过程中后台服务中断，未完成托管；已有目录未被自动删除，请核对后重新提交装机',
+      },
+      progress: { phase: 'failed', message: '安装被服务重启中断', at },
+      updatedAt: at,
+    }
+    removeStageDir(ctx, draft.draftId)
+    saveDraft(ctx, failed)
+    reconciled.push(failed)
+    audit(ctx, {
+      action: 'install.draft.reconcile',
+      draftId: draft.draftId,
+      appId: appId ?? null,
+      actor: 'system',
+      status: 'failed',
+      summary: `服务重启对账：中断草稿已标记失败（${draft.draftId}）`,
+      detail: { code: 'INSTALL_INTERRUPTED' },
+    })
+  }
+  return reconciled
+}
+
 export function registerInstallDraftRoutes(ctx, route) {
   route('POST', '/api/install/drafts', async ({ body, actor }) => createDraft(ctx, body, actor))
   route('GET', '/api/install/drafts', () => ({ drafts: listDrafts(ctx) }))
   route('GET', '/api/install/drafts/:draftId', ({ params }) => ({ draft: loadDraft(ctx, params.draftId) }))
-  route('PUT', '/api/install/drafts/:draftId', ({ params, body, actor }) => updateDraft(ctx, params.draftId, body, actor))
+  route('PUT', '/api/install/drafts/:draftId', ({ params, body, actor }) =>
+    withDraftLock(params.draftId, () => updateDraft(ctx, params.draftId, body, actor)),
+  )
   route(
     'POST',
     '/api/install/drafts/:draftId/icon',
@@ -857,7 +992,7 @@ export function registerInstallDraftRoutes(ctx, route) {
   )
   route('DELETE', '/api/install/drafts/:draftId/icon', ({ params, actor }) => {
     if (actor === 'mcp') throw new AppError('ICON_UPLOAD_USER_ONLY', '更换图标只能由你本人在界面里操作，AI 不能代改', 403)
-    return clearDraftIcon(ctx, params.draftId, actor)
+    return withDraftLock(params.draftId, () => clearDraftIcon(ctx, params.draftId, actor))
   })
   route(
     'GET',
@@ -870,8 +1005,12 @@ export function registerInstallDraftRoutes(ctx, route) {
     },
     { raw: true },
   )
-  route('POST', '/api/install/drafts/:draftId/confirm', ({ params, body, actor }) => confirmDraft(ctx, params.draftId, body, actor))
-  route('POST', '/api/install/drafts/:draftId/cancel', ({ params, actor }) => cancelDraft(ctx, params.draftId, actor))
+  route('POST', '/api/install/drafts/:draftId/confirm', ({ params, body, actor }) =>
+    withDraftLock(params.draftId, () => confirmDraft(ctx, params.draftId, body, actor)),
+  )
+  route('POST', '/api/install/drafts/:draftId/cancel', ({ params, actor }) =>
+    withDraftLock(params.draftId, () => cancelDraft(ctx, params.draftId, actor)),
+  )
   route(
     'GET',
     '/api/apps/:id/icon',

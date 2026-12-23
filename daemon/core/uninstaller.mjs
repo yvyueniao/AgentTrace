@@ -4,6 +4,7 @@ import { AppError } from './errors.mjs'
 import { isInside, pathSize } from './fsx.mjs'
 import { removeShortcut } from './lifecycle.mjs'
 import { psQuote, runPowerShell } from './powershell.mjs'
+import { pathsOverlap } from './registry.mjs'
 import { descendants, killTrees, matchCageProcesses, scanSystem } from './sysprobe.mjs'
 
 // Deletion always goes through the Windows Recycle Bin so an uninstall can be undone.
@@ -71,6 +72,22 @@ export async function uninstall(ctx, id, { keepData = false, deleteExternalPaths
   const unknown = requested.filter((item) => !declared.includes(item))
   if (unknown.length > 0) {
     throw new AppError('INVALID_EXTERNAL_PATH', `以下路径未在说明书中登记：${unknown.join(', ')}`, 400, { declared })
+  }
+  const protectedDirs = [
+    app.dataDir,
+    ...ctx.registry.list().map((item) => item.dataDir),
+  ].filter(Boolean)
+  for (const target of requested) {
+    for (const pDir of protectedDirs) {
+      if (pathsOverlap(target, pDir)) {
+        throw new AppError(
+          'PROTECTED_DATA_DIR_CONFLICT',
+          `外部路径与受保护的数据目录重叠，拒绝清理以防误删数据：${target}`,
+          400,
+          { target, protectedDir: pDir },
+        )
+      }
+    }
   }
 
   // Step 1: stop every related process tree, including manually started instances.

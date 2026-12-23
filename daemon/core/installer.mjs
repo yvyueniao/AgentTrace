@@ -1,12 +1,14 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { AppError } from './errors.mjs'
-import { readJson } from './fsx.mjs'
+import { isInside, readJson } from './fsx.mjs'
 import * as lifecycle from './lifecycle.mjs'
 import { APP_TYPES } from './paths.mjs'
 import { psQuote, runPowerShell } from './powershell.mjs'
 import { runCommand, tailLines } from './proc.mjs'
+import { redact as redactText } from './redact.mjs'
 import { killTrees, matchCageProcesses, scanSystem } from './sysprobe.mjs'
 import { sendToRecycleBin } from './uninstaller.mjs'
 
@@ -19,7 +21,9 @@ const SCAN_EXTENSIONS = new Set([
 ])
 const MAX_FILE_BYTES = 512 * 1024
 const MAX_SCAN_FILES = 2000
-const SKIP_DIRS = new Set(['node_modules', '.git', '.venv', '__pycache__', 'dist', 'build'])
+const SCAN_SKIP_DIRS = new Set(['node_modules', '.git', '.venv', '__pycache__', 'dist', 'build'])
+const COPY_SKIP_DIRS = new Set(['node_modules', '.git', '.venv', '__pycache__'])
+const WRAPPER_ENTRIES = new Set(['__MACOSX', '.DS_Store', 'Thumbs.db'])
 
 const RULES = [
   {
@@ -95,8 +99,8 @@ function applyRules(file, relative, content, findings) {
       title: rule.title,
       file: relative,
       line,
-      // Never echo a line from an env file: it may hold a real secret.
-      snippet: redact ? '<已隐去，避免泄露凭据>' : snippet.slice(0, 160),
+      // Never echo a line from an env file or raw credential value.
+      snippet: redact ? '<已隐去，避免泄露凭据>' : redactText(snippet.slice(0, 160)),
     })
   }
   for (const rule of RULES) {
@@ -113,6 +117,62 @@ export function scanDirectory(root) {
   const findings = []
   let scannedFiles = 0
   let truncated = false
+  const scanOne = (full, relative) => {
+    const ext = path.extname(full).toLowerCase()
+    const env = isEnvFile(path.basename(full))
+    if (!SCAN_EXTENSIONS.has(ext) && !env) return
+    let stat
+    try {
+      stat = fs.statSync(full)
+    } catch {
+      return
+    }
+    if (stat.size > MAX_FILE_BYTES) {
+      truncated = true
+      return
+    }
+    scannedFiles += 1
+    if (scannedFiles > MAX_SCAN_FILES) {
+      truncated = true
+      return
+    }
+    let content
+    try {
+      content = fs.readFileSync(full, 'utf8')
+    } catch {
+      truncated = true
+      return
+    }
+    applyRules(full, relative, content, findings)
+    if (env) {
+      findings.push({
+        severity: 'yellow',
+        rule: 'env-file',
+        title: '存在 .env 文件',
+        file: relative,
+        line: 0,
+        snippet: '密钥请只留在笼子本地的 .env 里，AgentTrace 不会把内容写进说明书',
+      })
+    }
+    if (path.basename(full) === 'package.json') {
+      try {
+        const pkg = JSON.parse(content)
+        const hooks = ['preinstall', 'install', 'postinstall', 'prepare'].filter((name) => pkg?.scripts?.[name])
+        if (hooks.length > 0) {
+          findings.push({
+            severity: 'yellow',
+            rule: 'lifecycle-script',
+            title: '安装时会自动执行脚本',
+            file: relative,
+            line: 0,
+            snippet: `package.json scripts: ${hooks.join(', ')}`,
+          })
+        }
+      } catch {
+        findings.push({ severity: 'yellow', rule: 'invalid-package-json', title: 'package.json 无法解析', file: relative, line: 0, snippet: '' })
+      }
+    }
+  }
   const walk = (dir, depth) => {
     if (depth > 6 || scannedFiles >= MAX_SCAN_FILES) {
       truncated = true
@@ -125,82 +185,42 @@ export function scanDirectory(root) {
       return
     }
     for (const entry of entries) {
-      if (SKIP_DIRS.has(entry.name)) continue
+      if (SCAN_SKIP_DIRS.has(entry.name) || WRAPPER_ENTRIES.has(entry.name)) continue
       const full = path.join(dir, entry.name)
       if (entry.isDirectory()) {
         walk(full, depth + 1)
         continue
       }
       if (!entry.isFile()) continue
-      const ext = path.extname(entry.name).toLowerCase()
-      const env = isEnvFile(entry.name)
-      if (!SCAN_EXTENSIONS.has(ext) && !env) continue
-      let stat
-      try {
-        stat = fs.statSync(full)
-      } catch {
-        continue
-      }
-      if (stat.size > MAX_FILE_BYTES) {
-        truncated = true
-        continue
-      }
-      scannedFiles += 1
-      if (scannedFiles > MAX_SCAN_FILES) {
-        truncated = true
-        return
-      }
-      let content
-      try {
-        content = fs.readFileSync(full, 'utf8')
-      } catch {
-        continue
-      }
-      const relative = path.relative(root, full)
-      applyRules(full, relative, content, findings)
-      if (env) {
-        findings.push({
-          severity: 'yellow',
-          rule: 'env-file',
-          title: '存在 .env 文件',
-          file: relative,
-          line: 0,
-          snippet: '密钥请只留在笼子本地的 .env 里，AgentTrace 不会把内容写进说明书',
-        })
-      }
-      if (path.basename(full) === 'package.json') {
-        try {
-          const pkg = JSON.parse(content)
-          const hooks = ['preinstall', 'install', 'postinstall', 'prepare'].filter((name) => pkg?.scripts?.[name])
-          if (hooks.length > 0) {
-            findings.push({
-              severity: 'yellow',
-              rule: 'lifecycle-script',
-              title: '安装时会自动执行脚本',
-              file: relative,
-              line: 0,
-              snippet: `package.json scripts: ${hooks.join(', ')}`,
-            })
-          }
-        } catch {
-          findings.push({ severity: 'yellow', rule: 'invalid-package-json', title: 'package.json 无法解析', file: relative, line: 0, snippet: '' })
-        }
-      }
+      scanOne(full, path.relative(root, full))
+      if (scannedFiles > MAX_SCAN_FILES) return
     }
   }
-  if (fs.existsSync(root)) walk(root, 0)
-  const level = findings.some((item) => item.severity === 'red')
-    ? 'red'
-    : findings.some((item) => item.severity === 'yellow')
-      ? 'yellow'
-      : 'green'
+  if (fs.existsSync(root)) {
+    const stat = fs.statSync(root)
+    if (stat.isFile()) scanOne(root, path.basename(root))
+    else if (stat.isDirectory()) walk(root, 0)
+  }
+  findings.sort((a, b) => (a.severity === 'red' ? 0 : 1) - (b.severity === 'red' ? 0 : 1))
+  const redCount = findings.filter((item) => item.severity === 'red').length
+  const level =
+    scannedFiles === 0 && findings.length === 0
+      ? 'unknown'
+      : redCount > 0
+        ? 'red'
+        : findings.some((item) => item.severity === 'yellow')
+          ? 'yellow'
+          : 'green'
   return {
     level,
     findings: findings.slice(0, 50),
     findingCount: findings.length,
+    redCount,
     scannedFiles,
     truncated,
-    blocked: level === 'red',
+    requiresConsent: level === 'red' || level === 'yellow',
+    blocked: false,
+    ...(scannedFiles === 0 ? { reason: '未发现可静态扫描的文本源码，静态初筛覆盖有限' } : {}),
   }
 }
 
@@ -408,7 +428,7 @@ export async function preflight(ctx, input = {}) {
     environment,
     security,
     port,
-    requiresUserConsent: security.level === 'red' || security.level === 'yellow',
+    requiresUserConsent: security.level === 'red' || security.level === 'yellow' || security.requiresConsent === true,
     blockers: environment.blockers,
     warnings: environment.warnings,
     next: environment.blockers.length === 0 ? 'scaffold' : 'blocked',
@@ -427,7 +447,7 @@ function copyTree(from, to) {
   let count = 0
   fs.mkdirSync(to, { recursive: true })
   for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
-    if (SKIP_DIRS.has(entry.name)) continue
+    if (COPY_SKIP_DIRS.has(entry.name) || WRAPPER_ENTRIES.has(entry.name)) continue
     count += copyTree(path.join(from, entry.name), path.join(to, entry.name))
   }
   return count
@@ -435,7 +455,8 @@ function copyTree(from, to) {
 
 async function materialize(source, appDir) {
   if (source.kind === 'local') {
-    const count = copyTree(source.path, appDir)
+    const target = fs.statSync(source.path).isFile() ? path.join(appDir, path.basename(source.path)) : appDir
+    const count = copyTree(source.path, target)
     return { kind: 'local', from: source.path, entries: count }
   }
   if (source.kind === 'zip') {
@@ -472,12 +493,12 @@ function findFile(dir, matcher, depth = 0) {
     return null
   }
   for (const entry of entries) {
-    if (SKIP_DIRS.has(entry.name)) continue
+    if (COPY_SKIP_DIRS.has(entry.name) || WRAPPER_ENTRIES.has(entry.name)) continue
     const full = path.join(dir, entry.name)
     if (entry.isFile() && matcher(full, entry.name)) return full
   }
   for (const entry of entries) {
-    if (SKIP_DIRS.has(entry.name) || !entry.isDirectory()) continue
+    if (COPY_SKIP_DIRS.has(entry.name) || WRAPPER_ENTRIES.has(entry.name) || !entry.isDirectory()) continue
     const found = findFile(path.join(dir, entry.name), matcher, depth + 1)
     if (found) return found
   }
@@ -517,17 +538,20 @@ export async function scaffold(ctx, input = {}) {
   const id = input.id
   ctx.registry.assertId(id)
   if (!APP_TYPES.includes(input.type)) throw new AppError('UNSUPPORTED_FORM', `不支持的形态：${input.type}`, 400)
-  if (ctx.registry.exists(id) || fs.existsSync(ctx.registry.cageDir(id))) {
+  const cageDir = ctx.registry.cageDir(id)
+  if (ctx.registry.exists(id) || fs.existsSync(cageDir)) {
     throw new AppError('APP_EXISTS', `应用 ${id} 已存在或笼子目录已占用`, 409)
   }
   const source = normalizeSource(input.source)
+  const txId = crypto.randomUUID()
   const cage = ctx.registry.ensureCage(id)
+  const ownedCage = true
   const appDir = path.join(cage, 'app')
   try {
     const copied = await materialize(source, appDir)
     const security = scanDirectory(appDir)
     if (security.level === 'red' && input.acceptRisk !== true) {
-      const rolled = await rollback(ctx, id, 'security-red')
+      const rolled = await rollback(ctx, id, 'security-red', { requireOwnership: false, forceCage: true })
       throw new AppError('RISK_NOT_ACCEPTED', `静态安全初筛为红色（${security.findingCount} 项高危特征），必须先向用户说明并取得明确同意`, 409, {
         security,
         rollback: rolled,
@@ -537,6 +561,8 @@ export async function scaffold(ctx, input = {}) {
     const port = input.type === 'web_service' ? (await allocatePort(ctx, input.port)).port : null
     const session = {
       id,
+      txId,
+      ownedCage,
       type: input.type,
       name: typeof input.name === 'string' && input.name.trim() !== '' ? input.name.trim() : id,
       source,
@@ -552,6 +578,8 @@ export async function scaffold(ctx, input = {}) {
       ok: true,
       phase: 'scaffold',
       id,
+      txId,
+      ownedCage,
       cage,
       appDir,
       copied,
@@ -561,8 +589,8 @@ export async function scaffold(ctx, input = {}) {
       next: 'install_deps',
     }
   } catch (error) {
-    if (error.code !== 'RISK_NOT_ACCEPTED' && input.keepOnError !== true) {
-      const rolled = await rollback(ctx, id, 'scaffold-error').catch(() => null)
+    if (error.code !== 'RISK_NOT_ACCEPTED' && input.keepOnError !== true && ownedCage) {
+      const rolled = await rollback(ctx, id, 'scaffold-error', { requireOwnership: false, forceCage: true }).catch(() => null)
       if (rolled && !error.details?.rollback) {
         error.details = { ...(error.details && typeof error.details === 'object' ? error.details : {}), rollback: rolled }
       }
@@ -573,7 +601,9 @@ export async function scaffold(ctx, input = {}) {
 
 // ---------------------------------------------------------------- install_deps
 
-function detectDependencyPlans(appDir, session) {
+function detectDependencyPlans(appDir, session, appType) {
+  const type = session?.type ?? appType
+  if (type && !['web_service', 'script'].includes(type)) return []
   const plans = []
   // Dependencies live in the content root, which may be one folder below app/ for downloaded archives.
   const root = resolveContentRoot(appDir)
@@ -587,10 +617,12 @@ function detectDependencyPlans(appDir, session) {
     })
   }
   if (fs.existsSync(path.join(root, 'requirements.txt'))) {
+    if (!venvPython || !fs.existsSync(venvPython)) {
+      throw new AppError('VENV_REQUIRED', '检测到 Python 依赖但未创建隔离虚拟环境，已停止安装以免污染系统 Python', 422)
+    }
     plans.push({
       kind: 'pip',
-      // A venv python is an absolute path inside the cage; otherwise fall back to the global interpreter.
-      command: venvPython ?? 'python',
+      command: venvPython,
       args: ['-m', 'pip', 'install', '-r', 'requirements.txt'],
       cwd: root,
     })
@@ -604,8 +636,9 @@ export async function installDeps(ctx, input = {}) {
   const cage = ctx.registry.cageDir(id)
   if (!fs.existsSync(cage)) throw new AppError('CAGE_NOT_FOUND', `未找到笼子：${id}`, 404)
   const session = sessions.get(id)
+  const appType = session?.type ?? ctx.registry.tryGet(id)?.type ?? null
   const appDir = path.join(cage, 'app')
-  const plans = detectDependencyPlans(appDir, session)
+  const plans = detectDependencyPlans(appDir, session, appType)
   const installLog = path.join(cage, 'logs', 'install.log')
   if (plans.length === 0) {
     return { ok: true, phase: 'install_deps', id, skipped: true, reason: '未发现 package.json 或 requirements.txt', results: [] }
@@ -650,9 +683,22 @@ function resolveContentRoot(appDir) {
   } catch {
     return appDir
   }
-  const visible = entries.filter((entry) => !SKIP_DIRS.has(entry.name))
+  const visible = entries.filter((entry) => !COPY_SKIP_DIRS.has(entry.name) && !WRAPPER_ENTRIES.has(entry.name))
   if (visible.length === 1 && visible[0].isDirectory()) return path.join(appDir, visible[0].name)
   return appDir
+}
+
+function uniqueScriptFile(root, exts) {
+  let entries
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true })
+  } catch {
+    return null
+  }
+  const matches = entries
+    .filter((entry) => entry.isFile() && exts.includes(path.extname(entry.name).toLowerCase()))
+    .map((entry) => entry.name)
+  return matches.length === 1 ? matches[0] : null
 }
 
 function detectLaunch(appDir, session) {
@@ -684,6 +730,18 @@ function detectLaunch(appDir, session) {
       return {
         launch: { command: 'powershell.exe', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', argRel(path.join(root, ps1))], cwd },
       }
+    }
+    const single = uniqueScriptFile(root, ['.py', '.js', '.mjs', '.cjs', '.ps1'])
+    if (single) {
+      const ext = path.extname(single).toLowerCase()
+      const entry = argRel(path.join(root, single))
+      if (ext === '.py') return { launch: { command: python, args: [entry], cwd } }
+      if (ext === '.ps1') {
+        return {
+          launch: { command: 'powershell.exe', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', entry], cwd },
+        }
+      }
+      return { launch: { command: 'node', args: [entry], cwd } }
     }
     throw new AppError('CANNOT_DETECT_ENTRY', '未找到可运行的脚本入口（main.py / main.js / main.ps1 等）', 422)
   }
@@ -736,13 +794,57 @@ function detectLaunch(appDir, session) {
 async function verify(ctx, app, timeoutMs) {
   const id = app.id
   if (app.type === 'script') {
-    const run = await lifecycle.runOnce(ctx, id, { timeoutMs })
+    const cage = ctx.registry.cageDir(id)
+    const cwd = path.resolve(cage, app.launch?.cwd ?? 'app')
+    if (!isInside(cage, cwd) || !fs.existsSync(cwd)) {
+      return { ok: false, kind: 'script', mode: 'preflight-check', executed: false, reason: '脚本工作目录不存在或越出笼子' }
+    }
+    const args = app.launch?.args ?? []
+    const cmd = String(app.launch?.command ?? '')
+    const resolvedCmd = cmd.includes('/') || cmd.includes('\\') ? path.resolve(cage, cmd) : cmd
+    if ((cmd.includes('/') || cmd.includes('\\')) && !fs.existsSync(resolvedCmd)) {
+      return { ok: false, kind: 'script', mode: 'preflight-check', executed: false, reason: `未找到解释器或程序：${cmd}` }
+    }
+    const entryArg = args.find((item) => /\.(py|js|mjs|cjs|ps1)$/i.test(String(item)))
+    if (entryArg) {
+      const entryFile = path.resolve(cwd, String(entryArg))
+      if (!isInside(cage, entryFile) || !fs.existsSync(entryFile)) {
+        return { ok: false, kind: 'script', mode: 'preflight-check', executed: false, reason: `脚本入口文件不存在：${entryArg}` }
+      }
+      const ext = path.extname(entryFile).toLowerCase()
+      if (['.js', '.mjs', '.cjs'].includes(ext) && cmd === 'node') {
+        const check = await runCommand(process.execPath, ['--check', entryFile], { cwd, timeoutMs: Math.min(timeoutMs, 15000) })
+        if (check.code !== 0) {
+          return {
+            ok: false,
+            kind: 'script',
+            mode: 'preflight-check',
+            executed: false,
+            output: tailLines(`${check.stdout}\n${check.stderr}`, 20),
+            reason: `脚本语法检查未通过（退出码 ${check.code}）`,
+          }
+        }
+      } else if (ext === '.py') {
+        const check = await runCommand(resolvedCmd, ['-m', 'py_compile', entryFile], { cwd, timeoutMs: Math.min(timeoutMs, 15000) })
+        if (check.code !== 0) {
+          return {
+            ok: false,
+            kind: 'script',
+            mode: 'preflight-check',
+            executed: false,
+            output: tailLines(`${check.stdout}\n${check.stderr}`, 20),
+            reason: `Python 语法检查未通过（退出码 ${check.code}）`,
+          }
+        }
+      }
+    }
     return {
-      ok: run.exitCode === 0,
+      ok: true,
       kind: 'script',
-      exitCode: run.exitCode,
-      output: tailLines(run.output, 20),
-      reason: run.exitCode === 0 ? null : `脚本退出码 ${run.exitCode}`,
+      mode: 'preflight-check',
+      executed: false,
+      note: '安装已完成，启动条件与语法检查通过，尚未执行实际任务',
+      reason: null,
     }
   }
   let started = null
@@ -872,9 +974,16 @@ export async function finalize(ctx, input = {}) {
 
 // ---------------------------------------------------------------- rollback
 
-export async function rollback(ctx, id, reason = 'manual') {
+export async function rollback(ctx, id, reason = 'manual', options = {}) {
   ctx.registry.assertId(id)
   const cage = ctx.registry.cageDir(id)
+  const session = sessions.get(id)
+  if (options.requireOwnership === true && !options.forceCage) {
+    const owned = session?.ownedCage === true && (!options.txId || session.txId === options.txId)
+    if (!owned) {
+      return { rolledBack: false, skipped: true, reason: 'not-owned', cage }
+    }
+  }
   let stopped = []
   try {
     const scan = await scanSystem({ full: false })
