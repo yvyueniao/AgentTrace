@@ -668,8 +668,17 @@ function confirmDraft(ctx, draftId, body, actor) {
   }
   let acceptRisk = draft.acceptRisk === true
   if (body && typeof body === 'object' && !Array.isArray(body) && body.acceptRisk !== undefined) acceptRisk = body.acceptRisk === true
-  if (draft.preflight?.security?.level === 'red' && !acceptRisk) {
-    throw new AppError('RISK_NOT_ACCEPTED', '静态安全初筛为红色，必须由你在界面里明确勾选已知风险后才能安装', 409)
+  if (draft.preflight?.security?.level === 'red' || draft.preflight?.security?.level === 'yellow' || draft.preflight?.requiresUserConsent === true) {
+    if (!acceptRisk) {
+      const level = draft.preflight?.security?.level
+      throw new AppError(
+        'RISK_NOT_ACCEPTED',
+        level === 'red'
+          ? '静态安全初筛为红色，必须由你在界面里明确勾选已知风险后才能安装'
+          : '静态安全初筛为黄色，需要你在界面里确认已知风险后才能安装',
+        409,
+      )
+    }
   }
   const customDataDir = validateCustomDataDirForConfirm(ctx, draft)
   const finalDataDir = customDataDir ?? draft.dataDir
@@ -836,6 +845,34 @@ async function runPipeline(ctx, draftId) {
       ...(error?.details && typeof error.details === 'object' ? error.details : {}),
       ...(rollbackInfo ? { rollback: rollbackInfo } : {}),
     }
+    // Git 来源在草稿阶段只能给 unknown，克隆后才扫出红灯：退回到待确认，让用户在第 1 步补勾选。
+    if (error?.code === 'RISK_NOT_ACCEPTED' && plan.source?.kind === 'git' && details.security) {
+      const pendingAt = new Date().toISOString()
+      draft.status = 'pending'
+      draft.acceptRisk = false
+      draft.preflight = {
+        ...(draft.preflight ?? {}),
+        security: details.security,
+        requiresUserConsent: true,
+        ok: true,
+      }
+      draft.error = null
+      draft.progress = { phase: 'idle', message: '克隆后发现高风险代码，请在第 1 步重新核对并确认后再安装', at: pendingAt }
+      draft.updatedAt = pendingAt
+      draft.expiresAt = new Date(Date.now() + DRAFT_TTL_MS).toISOString()
+      saveDraft(ctx, draft)
+      emitDraft(ctx, 'updated', draft)
+      audit(ctx, {
+        action: 'install.draft.confirm',
+        draftId,
+        appId: id,
+        actor: 'system',
+        status: 'pending',
+        summary: 'Git 来源克隆后扫出高风险，已退回待确认等待用户核对',
+        detail: { code: 'RISK_NOT_ACCEPTED', level: details.security.level },
+      })
+      return
+    }
     const at = new Date().toISOString()
     draft.status = 'failed'
     draft.error = { code: error?.code ?? 'INSTALL_FAILED', message: error?.message ?? '安装失败', details }
@@ -941,6 +978,8 @@ async function retryDraft(ctx, draftId, actor) {
     preflight: preflightSummary,
     dependencyPreview: dependencyPreviewFor(ctx, plan),
     targets: computeTargets(ctx, plan, draft.dataDir.path),
+    // 重试等于重新走一遍向导，风险确认必须由用户重新勾选，不能沿用上一次的同意。
+    acceptRisk: false,
     error: null,
     result: null,
     progress: { phase: 'idle', message: '已重置为待确认，请核对后重新安装', at },

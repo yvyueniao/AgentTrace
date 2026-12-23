@@ -528,6 +528,8 @@
     container-type: inline-size;
     display: grid;
     gap: var(--unit);
+    min-width: 0;
+    overflow-x: clip;
   }
   .detailSection {
     display: grid;

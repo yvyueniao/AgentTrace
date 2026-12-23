@@ -465,6 +465,7 @@ export type InstallDraft = {
       requiresConsent?: boolean
       redCount?: number
       reason?: string
+      coverage?: string
     }
     port: number | null
     requiresUserConsent: boolean

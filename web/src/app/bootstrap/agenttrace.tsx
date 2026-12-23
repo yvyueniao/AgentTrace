@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
 import { PackagePlus, ShieldAlert, X } from 'lucide-react'
 import { Button, Status } from '../../components/primitives/ui'
-import { createLocalRepository, probeLocal } from '../../services/agenttrace-local'
+import { createLocalRepository, probeLocalBase } from '../../services/agenttrace-local'
 import { createDemoRepository } from '../../mocks/agenttrace-demo'
 import { approvalKindLabel } from '../../features/approvals/describe'
 import type { Capability } from '../../domain/access'
@@ -138,15 +138,15 @@ function createStore(): AgentTraceStore {
   }
   async function connect(mode: RepositoryMode, reason: string) {
     if (mode === 'local') {
-      const health = await probeLocal()
-      if (!health) return false
-      const repository = createLocalRepository()
+      const local = await probeLocalBase()
+      if (!local) return false
+      const repository = createLocalRepository(local.base)
       detach?.()
       detach = repository.subscribe(onEvent)
       publish({
         mode,
         repository,
-        health,
+        health: local.health,
         approvals: [],
         notice: null,
         draftNotice: null,

@@ -502,6 +502,8 @@ export async function inspectSource(ctx, input = {}) {
       redCount: sec.redCount ?? 0,
       scannedFiles: sec.scannedFiles,
       truncated: sec.truncated,
+      ...(sec.coverage ? { coverage: sec.coverage } : {}),
+      ...(sec.reason ? { reason: sec.reason } : {}),
     }
 
     if (stat.isFile()) {

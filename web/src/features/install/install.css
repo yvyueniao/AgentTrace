@@ -959,8 +959,9 @@
   }
   .installLogPre {
     margin: var(--space-2) 0 0;
-    max-height: 240px;
+    max-height: 200px;
     overflow: auto;
+    overscroll-behavior: contain;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     font-family: ui-monospace, Consolas, monospace;

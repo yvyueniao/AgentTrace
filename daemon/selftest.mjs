@@ -719,6 +719,36 @@ async function run() {
   const shortcutExists = fs.existsSync(shortcut.file)
   record('生成桌面托管快捷方式（写入隔离桌面目录）', shortcutExists && shortcut.file.startsWith(desktop), shortcut.file)
 
+  // ---- uninstall: partial backup failure must abort and keep the cage ----
+  const workerCage = path.join(root, 'apps', 'demo-worker')
+  const lockedFile = path.join(workerCage, 'data', 'locked.txt')
+  write(lockedFile, 'locked')
+  const lockScript = `$fs = [System.IO.File]::Open('${lockedFile.replace(/'/g, "''")}', 'Open', 'Read', 'None'); Start-Sleep -Seconds 25; $fs.Close()`
+  const lockHolder = spawn(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(lockScript, 'utf16le').toString('base64')],
+    { windowsHide: true, stdio: 'ignore' },
+  )
+  await sleep(2500)
+  const partialBackup = await api('POST', '/api/apps/demo-worker/uninstall', { keepData: true })
+  const listedAfterPartial = await must('GET', '/api/apps')
+  record(
+    '部分备份失败时中止卸载并完整保留原笼子',
+    partialBackup.status === 500 &&
+      partialBackup.error?.code === 'BACKUP_FAILED' &&
+      (partialBackup.error?.details?.failures?.length ?? 0) >= 1 &&
+      fs.existsSync(workerCage) &&
+      listedAfterPartial.some((app) => app.id === 'demo-worker'),
+    `status=${partialBackup.status} code=${partialBackup.error?.code} failures=${partialBackup.error?.details?.failures?.length ?? 0} cage=${fs.existsSync(workerCage)}`,
+  )
+  lockHolder.kill()
+  await sleep(1200)
+  try {
+    fs.rmSync(lockedFile, { force: true })
+  } catch {
+    /* 文件锁释放有延迟时忽略，后续 keepData=false 卸载不依赖它 */
+  }
+
   // ---- uninstall: backup + recycle bin ----
   const uninstallWorker = await must('POST', '/api/apps/demo-worker/uninstall', { keepData: true })
   const backup = uninstallWorker.backup

@@ -35,6 +35,11 @@ const SCAN_EXTENSIONS = new Set([
 ])
 const MAX_FILE_BYTES = 512 * 1024
 const MAX_SCAN_FILES = 2000
+// 构建产物抽检：只扫顶层入口，限量限体积，避免被压缩包里的几百个 chunk 拖慢或挤爆扫描额度。
+const PREBUILT_DIRS = ['dist', 'build', 'out']
+const PREBUILT_EXTS = new Set(['.html', '.htm', '.js', '.mjs', '.cjs', '.css', '.json'])
+const MAX_PREBUILT_FILES = 12
+const MAX_PREBUILT_BYTES = 384 * 1024
 
 const RULES = [
   {
@@ -219,6 +224,40 @@ export function scanDirectory(root) {
     if (stat.isFile()) scanOne(root, path.basename(root))
     else if (stat.isDirectory()) walk(root, 0)
   }
+  // 构建产物目录默认不递归扫描；但直接托管 dist 的应用若完全不扫，会拿到一个假绿灯。
+  // 这里只抽检每个产物目录顶层的入口文件（限量限体积），并在摘要里如实标明覆盖范围。
+  const prebuilt = []
+  if (fs.existsSync(root) && fs.statSync(root).isDirectory()) {
+    for (const dirName of PREBUILT_DIRS) {
+      const dir = path.join(root, dirName)
+      if (!fs.existsSync(dir)) continue
+      let entries
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true })
+      } catch {
+        continue
+      }
+      let scanned = 0
+      let skipped = 0
+      for (const entry of entries) {
+        if (scanned >= MAX_PREBUILT_FILES) break
+        if (!entry.isFile() || !PREBUILT_EXTS.has(path.extname(entry.name).toLowerCase())) continue
+        const full = path.join(dir, entry.name)
+        try {
+          if (fs.statSync(full).size > MAX_PREBUILT_BYTES) {
+            skipped += 1
+            continue
+          }
+        } catch {
+          continue
+        }
+        const before = scannedFiles
+        scanOne(full, path.relative(root, full))
+        if (scannedFiles > before) scanned += 1
+      }
+      if (scanned > 0 || skipped > 0) prebuilt.push({ dir: dirName, scanned, skipped })
+    }
+  }
   findings.sort((a, b) => (a.severity === 'red' ? 0 : 1) - (b.severity === 'red' ? 0 : 1))
   const redCount = findings.filter((item) => item.severity === 'red').length
   const level =
@@ -229,6 +268,9 @@ export function scanDirectory(root) {
         : findings.some((item) => item.severity === 'yellow')
           ? 'yellow'
           : 'green'
+  const coverage = prebuilt
+    .map((item) => `${item.dir} 抽检 ${item.scanned} 个顶层入口${item.skipped > 0 ? `（${item.skipped} 个体积超限未扫）` : ''}`)
+    .join('；')
   return {
     level,
     findings: findings.slice(0, 50),
@@ -238,6 +280,8 @@ export function scanDirectory(root) {
     truncated,
     requiresConsent: level === 'red' || level === 'yellow',
     blocked: false,
+    ...(prebuilt.length > 0 ? { prebuilt } : {}),
+    ...(coverage ? { coverage: `构建产物未逐文件扫描：${coverage}` } : {}),
     ...(scannedFiles === 0 ? { reason: '未发现可静态扫描的文本源码，静态初筛覆盖有限' } : {}),
   }
 }
@@ -909,11 +953,17 @@ async function verify(ctx, app, timeoutMs) {
       const scan = await scanSystem({ full: false })
       const pids = matchCageProcesses(scan, ctx.registry.cageDir(id)).all
       const alive = ctx.children.has(id) || pids.length > 0
+      if (alive) return { ok: true, kind: 'portable_exe', pids, reason: null }
+      // 一次性工具（转换器、清理器）跑完就退，退出码 0 同样说明它能正常启动。
+      const runtimeEntry = ctx.runtime.get(id) ?? {}
+      if (runtimeEntry.lastExitCode === 0) {
+        return { ok: true, kind: 'portable_exe', pids: [], exitedCleanly: true, reason: null }
+      }
       return {
-        ok: alive,
+        ok: false,
         kind: 'portable_exe',
         pids,
-        reason: alive ? null : '启动后未发现存活进程',
+        reason: `启动后未发现存活进程（退出码 ${runtimeEntry.lastExitCode ?? '未知'}）`,
       }
     }
     const url = started.url
@@ -992,7 +1042,8 @@ function readLogTail(ctx, id) {
   const readTail = (file, count) => {
     try {
       if (!fs.existsSync(file)) return []
-      return tailLines(fs.readFileSync(file, 'utf8'), count)
+      // 启动日志可能打印环境变量或密钥，写进草稿前必须逐行脱敏。
+      return tailLines(fs.readFileSync(file, 'utf8'), count).map((line) => redactText(line))
     } catch {
       return []
     }
@@ -1127,6 +1178,17 @@ export async function rollback(ctx, id, reason = 'manual', options = {}) {
   }
   let recycled = false
   let recycleError = null
+  let manifestRemoved = false
+  // 先删说明书再回收：即使回收站失败，台账里也不会留下一个起不来的僵尸应用。
+  try {
+    const manifestFile = path.join(cage, 'agenttrace.app.json')
+    if (fs.existsSync(manifestFile)) {
+      fs.rmSync(manifestFile, { force: true })
+      manifestRemoved = true
+    }
+  } catch {
+    manifestRemoved = false
+  }
   if (fs.existsSync(cage)) {
     // 回收站不可用（文件被占用、策略禁用等）时只记录，不让清理异常覆盖真正的安装失败原因。
     try {
@@ -1143,6 +1205,7 @@ export async function rollback(ctx, id, reason = 'manual', options = {}) {
     reason,
     cage,
     recycled,
+    manifestRemoved,
     ...(recycleError ? { recycleError } : {}),
     stoppedPids: stopped,
   }

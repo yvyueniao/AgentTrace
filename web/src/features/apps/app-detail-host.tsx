@@ -15,6 +15,7 @@ export function AppDetailHost({ writable }: { writable: boolean }) {
       title={request?.title ?? '软件详情'}
       preset="inspect"
       size="min(100vw, 620px)"
+      rootClassName="appDetailDrawer"
       destroyOnHidden
       onClose={agentTrace.closeAppDetail}
     >

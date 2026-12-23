@@ -27,7 +27,7 @@ import { useStore } from '../../app/bootstrap/scope'
 import { agentTrace, agentTraceScope, useTrace } from '../../app/bootstrap/agenttrace'
 import { copyText } from '../../lib/clipboard'
 import { ApiError, failureText } from '../../services/agenttrace-api'
-import { createLocalRepository } from '../../services/agenttrace-local'
+import { createLocalRepository, probeLocalBase } from '../../services/agenttrace-local'
 import { actionLabel, daemonStateText, plainText } from '../plain'
 import { DEMO_OPEN_HINT, DEMO_PICK_HINT, dirOpener } from '../open-dir'
 import type {
@@ -388,7 +388,9 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
     setCheck('checking')
     setCheckError(null)
     try {
-      const localRepo = createLocalRepository()
+      const local = await probeLocalBase()
+      if (!local) throw new Error('本机后台服务没有响应，请确认 AgentTrace 守护进程已启动')
+      const localRepo = createLocalRepository(local.base)
       await localRepo.health()
       if (trace.mode !== 'local') await agentTrace.select('local')
       const mcpPage = await localRepo.systemLogs({ category: 'mcp', limit: 1 })
@@ -437,9 +439,11 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
     detectedTargets.length > 0 && detectedTargets.every((item) => item.installed && item.upToDate)
 
   const serviceAlive = !demo || check === 'connected'
-  const step1Done = hasCopied || Boolean(lastMcp)
-  const step2Done = Boolean(lastMcp)
-  const step3Done = serviceAlive && Boolean(lastMcp)
+  // 演示/体验模式里的“最近一次 AI 调用”是沙盒数据，不能拿来宣称已检测到真实 AI 助手。
+  const mcpSeen = trace.mode === 'local' ? lastMcp : null
+  const step1Done = hasCopied || Boolean(mcpSeen)
+  const step2Done = Boolean(mcpSeen)
+  const step3Done = serviceAlive && Boolean(mcpSeen)
 
   return (
     <div className="businessStack">
@@ -712,15 +716,15 @@ export function BusinessSettings({ tab }: { tab: Exclude<SettingsTab, 'appearanc
                 </div>
               </div>
 
-              <div className="mcpStatusCard" data-tone={lastMcp ? 'ok' : 'neutral'}>
+              <div className="mcpStatusCard" data-tone={mcpSeen ? 'ok' : 'neutral'}>
                 <span className="mcpStatusIcon" aria-hidden="true">
                   <Bot size={16} />
                 </span>
                 <div className="mcpStatusBody">
-                  <strong>{lastMcp ? '已检测到 AI 助手' : '还没检测到 AI 助手'}</strong>
+                  <strong>{mcpSeen ? '已检测到 AI 助手' : '还没检测到 AI 助手'}</strong>
                   <span>
-                    {lastMcp
-                      ? `最近活跃：${agoText(lastMcp.at)}（${actionLabel(lastMcp.action)}）`
+                    {mcpSeen
+                      ? `最近活跃：${agoText(mcpSeen.at)}（${actionLabel(mcpSeen.action)}）`
                       : '判断依据是操作记录里最近一次 AI 操作，本机服务在跑不能代替它。'}
                   </span>
                 </div>

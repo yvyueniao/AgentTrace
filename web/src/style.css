@@ -908,6 +908,21 @@
   .ant-drawer .ant-drawer-header {
     background: var(--float-bg);
   }
+  /* 详情抽屉：窄屏时表头固定在顶部，关闭按钮始终压在内容之上，避免被正文遮住点不到。 */
+  .appDetailDrawer .ant-drawer-header {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+  }
+  .appDetailDrawer .ant-drawer-close {
+    position: relative;
+    z-index: 4;
+    pointer-events: auto;
+  }
+  .appDetailDrawer .ant-drawer-body {
+    min-width: 0;
+    overflow-x: clip;
+  }
   .ant-select-dropdown,
   .ant-dropdown .ant-dropdown-menu {
     background: var(--float-bg);

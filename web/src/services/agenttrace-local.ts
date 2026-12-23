@@ -40,6 +40,22 @@ import type {
 
 // 守护进程只监听回环地址，公网部署时这里必然连不通，页面会自动落到演示仓库。
 export const DEFAULT_API_BASE = 'http://127.0.0.1:4399'
+
+// 本机同源托管（例如用 --port 4499 启动后直接打开页面）只连当前 origin，绝不回落到日常 4399，
+// 否则测试实例停掉后页面会静默连上日常实例，容易出现误操作。
+// 只有公网域名或 Vite 开发服务器（5173/4173 等）打开时才去探测默认端口。
+const DEV_SERVER_PORTS = new Set(['5173', '5174', '4173', '4174'])
+export function localBaseCandidates(): string[] {
+  if (typeof window !== 'undefined' && window.location) {
+    const { protocol, hostname, origin, port } = window.location
+    const localHost = hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]' || hostname === '::1'
+    const httpLike = protocol === 'http:' || protocol === 'https:'
+    if (localHost && httpLike && origin && origin !== 'null' && !DEV_SERVER_PORTS.has(port)) {
+      return [origin]
+    }
+  }
+  return [DEFAULT_API_BASE]
+}
 const PROBE_TIMEOUT_MS = 1200
 const EVENT_TYPES: AgentTraceEvent['type'][] = [
   'pending_approval',
@@ -259,4 +275,13 @@ export async function probeLocal(baseUrl = DEFAULT_API_BASE): Promise<Health | n
   } catch {
     return null
   }
+}
+
+// 依次尝试候选地址，返回第一个真实可用的本机后台与它对应的 base。
+export async function probeLocalBase(): Promise<{ base: string; health: Health } | null> {
+  for (const base of localBaseCandidates()) {
+    const health = await probeLocal(base)
+    if (health) return { base, health }
+  }
+  return null
 }

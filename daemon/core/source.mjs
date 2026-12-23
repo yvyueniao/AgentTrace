@@ -70,6 +70,16 @@ export function normalizeSource(source) {
   if (!fs.existsSync(resolved)) {
     throw new AppError('SOURCE_NOT_FOUND', `来源路径不存在：${resolved}`, 404)
   }
+  if (kind === 'local') {
+    const ext = path.extname(resolved).toLowerCase()
+    if (ext === '.zip') {
+      throw new AppError(
+        'SOURCE_KIND_MISMATCH',
+        '这是一个 .zip 压缩包，请把 source 改成 { kind: "zip", path: "..." } 再交给 AgentTrace',
+        400,
+      )
+    }
+  }
   if (kind === 'zip') {
     const ext = path.extname(resolved).toLowerCase()
     if (ext !== '.zip') {

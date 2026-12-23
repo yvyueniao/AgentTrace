@@ -117,8 +117,14 @@ export async function uninstall(ctx, id, { keepData = false, deleteExternalPaths
   if (keepData) {
     backup = backupData(ctx, app, cage)
     steps.push({ step: 'backup', ...backup })
-    if (backup.failures.length > 0 && backup.entries.length === 0) {
-      throw new AppError('BACKUP_FAILED', '数据备份失败，已中止卸载', 500, { failures: backup.failures })
+    // 只要有任何一项备份失败，就不能继续动原笼子：部分成功的备份也可能已丢文件。
+    if (backup.failures.length > 0) {
+      throw new AppError(
+        'BACKUP_FAILED',
+        `有 ${backup.failures.length} 项数据备份失败，已中止卸载并完整保留原笼子与用户数据，请处理后重试`,
+        500,
+        { failures: backup.failures, entries: backup.entries, backupTarget: backup.target, cage },
+      )
     }
   } else {
     steps.push({ step: 'backup', skipped: true })

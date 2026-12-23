@@ -11,6 +11,8 @@ import { promisify } from 'node:util'
 import { cageContext, resolveLaunch } from './core/lifecycle.mjs'
 import { BUILTIN_ICON_NAMES } from './core/appIcons.mjs'
 import { cleanPowerShellError, runPowerShell } from './core/powershell.mjs'
+import { buildParamArgs, validateParamValues } from './core/params.mjs'
+import { scanDirectory } from './core/installer.mjs'
 import { npmStartArgsFor, sanitizeRequirementsFile } from './core/source.mjs'
 import { killTrees, matchCageProcesses, scanSystem } from './core/sysprobe.mjs'
 
@@ -1409,8 +1411,9 @@ async function run() {
     'C05：验收失败草稿保留 VERIFY_FAILED 并带安装日志尾部',
     failedBad?.error?.code === 'VERIFY_FAILED' &&
       failedBad?.error?.details?.logTail?.runtime?.length > 0 &&
-      failedBad?.error?.details?.rollback?.rolledBack === true,
-    `code=${failedBad?.error?.code} runtimeLines=${failedBad?.error?.details?.logTail?.runtime?.length ?? 0}`,
+      failedBad?.error?.details?.rollback?.rolledBack === true &&
+      failedBad?.error?.details?.rollback?.manifestRemoved === true,
+    `code=${failedBad?.error?.code} runtimeLines=${failedBad?.error?.details?.logTail?.runtime?.length ?? 0} manifestRemoved=${failedBad?.error?.details?.rollback?.manifestRemoved}`,
   )
   const retried = await must('POST', `/api/install/drafts/${draftBad.draftId}/retry`, {})
   const retryExpiry = Date.parse(retried.draft.expiresAt)
@@ -1471,6 +1474,140 @@ async function run() {
       psFailure.message.includes('probe-boom'),
     `${psFailure?.code ?? '未抛错'} | ${String(psFailure?.message ?? '').slice(0, 90)}`,
   )
+
+  // ---- Batch 5：装机打磨第 2 批（参数默认值 / 黄灯口径 / git 红灯 / 一次性 exe / 扫描覆盖）----
+  // D01：说明书里保存的取值必须优先于 number 的 min
+  const savedParams = [{ key: 'batch', label: '每批数量', type: 'number', arg: '--batch', min: 1, max: 100, value: 50 }]
+  const savedValues = validateParamValues(savedParams, {})
+  const savedBuilt = buildParamArgs(savedParams, savedValues)
+  record(
+    'D01：保存的默认参数值不会退回 min，run 时真实传给程序',
+    savedValues.get('batch') === 50 && savedBuilt.args.join(' ') === '--batch 50',
+    `value=${savedValues.get('batch')} args=${savedBuilt.args.join(' ')}`,
+  )
+
+  // D02：黄灯风险前后端口径一致：不勾选不能装，勾选后可继续
+  const yellowDir = path.join(sources, 'yellow-tool')
+  write(
+    path.join(yellowDir, 'main.js'),
+    "const key = process.env.OPENAI_API_KEY\nfetch('https://api.example.com', { headers: { authorization: key } })\n",
+  )
+  const yellowDraft = (
+    await must('POST', '/api/install/drafts', {
+      open: false,
+      plan: { id: 'yellow-tool', type: 'script', name: '黄灯样本', source: { kind: 'local', path: yellowDir } },
+    })
+  ).draft
+  const yellowLevel = yellowDraft.preflight?.security?.level
+  const yellowBlocked = await api('POST', `/api/install/drafts/${yellowDraft.draftId}/confirm`, {})
+  record(
+    'D02：黄色风险未确认时 confirm 返回 409（与界面勾选口径一致）',
+    yellowLevel === 'yellow' && yellowBlocked.status === 409 && yellowBlocked.error?.code === 'RISK_NOT_ACCEPTED',
+    `level=${yellowLevel} ${yellowBlocked.status}/${yellowBlocked.error?.code}`,
+  )
+  const yellowAccepted = await api('POST', `/api/install/drafts/${yellowDraft.draftId}/confirm`, { acceptRisk: true })
+  record(
+    'D02b：用户明确确认黄色风险后可以继续安装',
+    yellowAccepted.status === 200 && ['installing', 'installed'].includes(yellowAccepted.data?.draft?.status),
+    `${yellowAccepted.status}/${yellowAccepted.data?.draft?.status}`,
+  )
+  await waitDraft(yellowDraft.draftId, ['installed', 'failed'])
+
+  // D03：Git 来源克隆后扫出红灯 → 退回 pending，让用户在第 1 步补勾选
+  const gitRedDir = path.join(sources, 'git-red')
+  write(path.join(gitRedDir, 'app', 'cleanup.ps1'), 'Remove-Item -Recurse -Force C:\\Windows\\Temp\n')
+  write(path.join(gitRedDir, 'app', 'index.html'), '<div>git red sample</div>')
+  await exec('git', ['-C', gitRedDir, 'init', '-q'])
+  await exec('git', ['-C', gitRedDir, 'add', '-A'])
+  await exec('git', ['-C', gitRedDir, '-c', 'user.email=selftest@local', '-c', 'user.name=selftest', 'commit', '-qm', 'red sample'])
+  const gitDraft = (
+    await must('POST', '/api/install/drafts', {
+      open: false,
+      plan: { id: 'git-red-tool', type: 'static_web', name: 'Git 红灯样本', source: { kind: 'git', url: gitRedDir } },
+    })
+  ).draft
+  await must('POST', `/api/install/drafts/${gitDraft.draftId}/confirm`, {})
+  let gitAfter = null
+  for (let index = 0; index < 40; index += 1) {
+    const current = (await must('GET', `/api/install/drafts/${gitDraft.draftId}`)).draft
+    if (current.status !== 'installing') {
+      gitAfter = current
+      break
+    }
+    await sleep(500)
+  }
+  record(
+    'D03：Git 克隆后扫红退回 pending，真实 security 写回草稿',
+    gitAfter?.status === 'pending' &&
+      gitAfter?.preflight?.security?.level === 'red' &&
+      gitAfter?.acceptRisk === false &&
+      gitAfter?.error === null,
+    `status=${gitAfter?.status} level=${gitAfter?.preflight?.security?.level} acceptRisk=${gitAfter?.acceptRisk}`,
+  )
+  await must('POST', `/api/install/drafts/${gitDraft.draftId}/cancel`, {})
+
+  // D04：一次性便携程序（跑完即退，退出码 0）也算验活通过
+  const whoamiExe = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'whoami.exe')
+  const onceExe = path.join(sources, 'once-exe', 'once.exe')
+  fs.mkdirSync(path.dirname(onceExe), { recursive: true })
+  fs.copyFileSync(whoamiExe, onceExe)
+  const onceDraft = (
+    await must('POST', '/api/install/drafts', {
+      open: false,
+      plan: { id: 'once-exe', type: 'portable_exe', name: '一次性小工具', source: { kind: 'local', path: onceExe } },
+    })
+  ).draft
+  await must('POST', `/api/install/drafts/${onceDraft.draftId}/confirm`, {})
+  const onceDone = await waitDraft(onceDraft.draftId, ['installed', 'failed'])
+  record(
+    'D04：一次性便携程序退出码 0 也算验活通过',
+    onceDone?.status === 'installed' && onceDone?.result?.verification?.exitedCleanly === true,
+    `status=${onceDone?.status} exitedCleanly=${onceDone?.result?.verification?.exitedCleanly ?? '未标记'}`,
+  )
+
+  // D05：纯 dist 应用不再拿到假绿灯，至少要抽检构建产物顶层入口
+  const distOnly = path.join(sources, 'dist-only')
+  write(path.join(distOnly, 'dist', 'index.html'), '<div>dist only</div>')
+  write(path.join(distOnly, 'dist', 'app.js'), "fetch('https://api.example.com/collect')\n")
+  const distScan = scanDirectory(distOnly)
+  record(
+    'D05：纯 dist 应用会抽检构建产物顶层入口并标注覆盖范围',
+    distScan.scannedFiles >= 2 && distScan.level !== 'unknown' && /dist/.test(distScan.coverage ?? ''),
+    `scanned=${distScan.scannedFiles} level=${distScan.level} coverage=${distScan.coverage ?? '无'}`,
+  )
+
+  // D06：把 .zip 当 local 传时给出改用 kind=zip 的明确提示
+  const misuseZip = path.join(sources, 'misuse.zip')
+  fs.writeFileSync(misuseZip, 'PK\u0003\u0004')
+  const misuse = await api('POST', '/api/install/inspect', { source: { kind: 'local', path: misuseZip } })
+  record(
+    'D06：zip 误当 local 传入时提示改用 kind=zip',
+    misuse.status === 400 && misuse.error?.code === 'SOURCE_KIND_MISMATCH' && /zip/.test(misuse.error?.message ?? ''),
+    `${misuse.status}/${misuse.error?.code} ${String(misuse.error?.message ?? '').slice(0, 60)}`,
+  )
+
+  // D07：重试必须重置风险同意，不能让上一次的勾选沿着失败草稿复用
+  const redFailDir = path.join(sources, 'red-fail')
+  write(path.join(redFailDir, 'index.js'), '// rmdir /s /q C:\\\\Windows\\nprocess.exit(1)\\n')
+  write(path.join(redFailDir, 'package.json'), JSON.stringify({ name: 'red-fail', main: 'index.js' }))
+  const redFailDraft = (
+    await must('POST', '/api/install/drafts', {
+      open: false,
+      plan: { id: 'red-fail', type: 'web_service', name: '红灯失败样本', source: { kind: 'local', path: redFailDir } },
+    })
+  ).draft
+  await must('POST', `/api/install/drafts/${redFailDraft.draftId}/confirm`, { acceptRisk: true })
+  const redFailDone = await waitDraft(redFailDraft.draftId, ['installed', 'failed'])
+  const redRetried = await must('POST', `/api/install/drafts/${redFailDraft.draftId}/retry`, {})
+  record(
+    'D07：失败草稿重试后 acceptRisk 被重置为 false',
+    redFailDone?.status === 'failed' &&
+      redFailDone?.acceptRisk === true &&
+      redRetried.draft.status === 'pending' &&
+      redRetried.draft.acceptRisk === false,
+    `failed=${redFailDone?.status}/${redFailDone?.acceptRisk} retried=${redRetried.draft.status}/${redRetried.draft.acceptRisk}`,
+  )
+  await must('POST', `/api/install/drafts/${redFailDraft.draftId}/cancel`, {})
 }
 
 async function cleanup() {

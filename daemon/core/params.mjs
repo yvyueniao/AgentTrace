@@ -28,6 +28,11 @@ function defaultFor(param) {
   return ''
 }
 
+// 说明书里保存过的取值优先于类型默认值，避免用户上次调好的参数在下次启动时被重置。
+function savedOrDefault(param) {
+  return param.value !== undefined && param.value !== null ? param.value : defaultFor(param)
+}
+
 function checkValue(param, value, code = 'INVALID_PARAM_VALUE') {
   if (param.type === 'number') {
     if (typeof value !== 'number' || !Number.isFinite(value) || value < param.min || value > param.max) {
@@ -174,7 +179,8 @@ export function validateParamValues(params, values) {
   const merged = new Map()
   for (const param of params ?? []) {
     if (param.type === 'secret') continue
-    const value = input[param.key] === undefined ? defaultFor(param) : input[param.key]
+    // 调用方没传临时值时要保留说明书里保存的默认取值，而不是退回 min/0。
+    const value = input[param.key] === undefined ? savedOrDefault(param) : input[param.key]
     merged.set(param.key, checkValue(param, value))
   }
   return merged
@@ -188,7 +194,7 @@ export function buildParamArgs(params, values) {
   for (const param of params ?? []) {
     if (param.type === 'secret') continue
     const value = values.get(param.key)
-    const real = value === undefined ? defaultFor(param) : value
+    const real = value === undefined ? savedOrDefault(param) : value
     if (param.envKey) env[param.envKey] = String(real)
     if (param.type === 'switch') {
       if (real === true && param.flag) {

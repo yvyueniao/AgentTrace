@@ -250,6 +250,7 @@ function buildSecurityBuckets(security: InstallDraft['preflight']['security']): 
   if (security.level === 'unknown') notes.push('当前为未解包来源，安装时会自动补扫并在标红时拦截')
   if (security.truncated) notes.push('部分大文件或深层目录超出扫描上限，未全量覆盖')
   if (security.reason) notes.push(plainText(security.reason))
+  if (security.coverage) notes.push(plainText(security.coverage))
   buckets.push({
     key: 'other',
     title: '其他提醒与未扫描范围',
