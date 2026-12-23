@@ -45,9 +45,9 @@
       "openPath": "/"
     },
     "params": [
-      { "key": "outDir", "label": "输出文件夹", "desc": "处理后的论文放到这里", "type": "dir", "arg": "--out" },
+      { "key": "outDir", "label": "输出文件夹", "desc": "处理后的论文放到这里", "type": "path", "arg": "--out" },
       { "key": "batch", "label": "每批处理数量", "desc": "一次最多处理多少篇，电脑慢可调小", "type": "number", "arg": "--batch", "min": 10, "max": 500, "value": 100 },
-      { "key": "dryRun", "label": "只预览不改名", "desc": "开启后先看改名结果，不真正修改文件", "type": "boolean", "flag": "--dry-run", "value": false },
+      { "key": "dryRun", "label": "只预览不改名", "desc": "开启后先看改名结果，不真正修改文件", "type": "switch", "flag": "--dry-run", "value": false },
       { "key": "apiKey", "label": "翻译服务密钥", "desc": "用于自动翻译英文标题，不填也可离线按原名整理", "type": "secret", "envKey": "TRANSLATE_API_KEY" }
     ]
   },
@@ -96,7 +96,7 @@
       "launch": { "command": "python", "args": ["成绩统计.py"], "cwd": "app" }
     },
     "params": [
-      { "key": "format", "label": "导出格式", "desc": "决定汇总表的输出文件类型", "type": "select", "arg": "--format", "options": ["csv", "xlsx"], "value": "xlsx" }
+      { "key": "format", "label": "导出格式", "desc": "决定汇总表的输出文件类型", "type": "select", "arg": "--format", "options": [["csv", "CSV 表格"], ["xlsx", "Excel 表格"]], "value": "xlsx" }
     ]
   },
   "dataDir": { "mode": "default", "support": { "supported": false, "via": "none", "evidence": "单文件脚本默认写 outputs/" } },
@@ -117,7 +117,7 @@
     "shortcut": true
   },
   "dataDir": { "mode": "default", "support": { "supported": false, "via": "none", "evidence": "绿色 exe 未声明外部数据目录参数" } },
-  "icon": { "kind": "builtin", "name": "box", "base": "indigo" }
+  "icon": { "kind": "builtin", "name": "wrench", "base": "indigo" }
 }
 ```
 
@@ -126,12 +126,14 @@
 ## 3. 内置图标与配色底座白名单
 
 - **8 套底座颜色（`base`）**：`blue`、`teal`、`orange`、`purple`、`emerald`、`rose`、`indigo`、`slate`
-- **常用内置图标（`name`）**：`globe`、`terminal`、`notebook`、`box`、`cpu`、`database`、`file-text`、`folder`、`image`、`code`、`wrench`、`sparkles`、`bot`、`bar-chart`、`microscope`、`shield`、`music`、`video`、`camera`、`calculator`、`clock`、`compass`、`layers`、`zap`（共 28 个，不确定时可省略 `icon` 字段使用形态默认图标）。
+- **常用内置图标（`name`）**：`notebook`、`book`、`pen`、`chart`、`sync`、`search`、`translate`、`graduation`、`microscope`、`calculator`、`image`、`sheet`、`terminal`、`globe`、`bot`、`sparkles`、`brain`、`code`、`database`、`file-text`、`folder`、`music`、`video`、`camera`、`clock`、`calendar`、`wrench`、`rocket`（共 28 个，白名单外的名字会被 400 拒绝；不确定时可省略 `icon` 字段使用形态默认图标）。
 - **自定义图标**：只能由用户在图形化向导界面亲自上传 PNG / JPG / SVG / ICO（<= 512KB），AI 不可代传。
 
 ---
 
 ## 4. `params` 面向小白的筛选原则
 
-- **保留**：输出目录（`dir`）、批处理数量/并发度（`number`）、预览开关（`boolean`）、导出格式/命名规则（`select`）、API 密钥（`secret`，只写 `envKey` 绝不写值）。
+- **类型只允许**：`text` / `path` / `number` / `switch` / `select` / `secret`（没有 `dir`、`boolean`）。
+- **`select` 的 `options` 必须是 `[值, 名称]` 二元组数组**，例如 `[["csv", "CSV 表格"], ["xlsx", "Excel 表格"]]`；直接写 `["csv", "xlsx"]` 会被引擎 400 拒绝。
+- **保留**：输出目录（`path`）、批处理数量/并发度（`number`）、预览开关（`switch`）、导出格式/命名规则（`select`）、API 密钥（`secret`，只写 `envKey` 绝不写值）。
 - **过滤**：`--debug`、`--verbose`、`--log-level`、`--host`、`--port`、`--workers`、`--reload` 等工程调试开关不要放进 `params`。

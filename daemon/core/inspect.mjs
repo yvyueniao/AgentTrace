@@ -8,6 +8,7 @@ import {
   COPY_SKIP_DIRS,
   detectPrebuiltStaticDir,
   normalizeSource,
+  npmStartArgsFor,
   readTextSmart,
   resolveContentRoot,
   UNSUPPORTED_ARCHIVE_EXTS,
@@ -295,15 +296,19 @@ function analyzeDirectory(baseRoot, root, issues) {
   let suggestedLaunch = null
   let suggestedStatic = null
 
-  const hasBackendNpmHint =
-    npm.frameworkHints.some((f) => ['express', 'fastify', 'koa'].includes(f)) || Boolean(npm.scripts?.start)
+  const startScript = typeof npm.scripts?.start === 'string' ? npm.scripts.start : ''
+  const hasBackendFramework = npm.frameworkHints.some((f) => ['express', 'fastify', 'koa'].includes(f))
   const hasNodeBackendFile =
     npm.present &&
     [npm.main, 'server.js', 'server.mjs', 'index.js', 'app.js'].some(
       (f) => typeof f === 'string' && fs.existsSync(path.join(root, f)),
     )
+  const hasNodeBackendHint = hasBackendFramework || hasNodeBackendFile
+  // Vite / CRA / Next 等开发服务器不是后端服务：即使 package.json 有 start，也不能抢走静态产物托管。
+  const usesDevServer = /(vite|react-scripts|next\s+(dev|start)|nuxt|astro|svelte-kit|webpack-dev-server|parcel)/i.test(startScript)
+  const startScriptIsService = startScript !== '' && !usesDevServer
 
-  if (prebuiltStatic && !hasBackendNpmHint && !pyHint.type) {
+  if (prebuiltStatic && !hasNodeBackendHint && !pyHint.type) {
     const staticDirRel = appRel(baseRoot, path.join(root, prebuiltStatic.dir))
     suggestedType = 'static_web'
     suggestedStatic = { dir: staticDirRel, index: prebuiltStatic.index }
@@ -317,15 +322,24 @@ function analyzeDirectory(baseRoot, root, issues) {
     suggestedType = 'web_service'
     suggestedLaunch = pyHint.launch
     candidates.push({ type: 'web_service', launch: suggestedLaunch, reason: '检测到 FastAPI/uvicorn 或 Streamlit Web 服务' })
-  } else if (npm.present && (hasBackendNpmHint || hasNodeBackendFile)) {
+  } else if (npm.present && (hasNodeBackendHint || startScriptIsService)) {
     const entry = [npm.main, 'server.js', 'server.mjs', 'index.js', 'index.mjs', 'app.js', 'main.js'].find(
       (name) => typeof name === 'string' && fs.existsSync(path.join(root, name)),
     )
     suggestedType = 'web_service'
     suggestedLaunch = entry
       ? { command: 'node', args: [entry], cwd: cwdRel, env: { PORT: '${PORT}' } }
-      : { command: 'npm', args: ['start'], cwd: cwdRel, env: { PORT: '${PORT}' } }
+      : { command: 'npm', args: npmStartArgsFor(startScript), cwd: cwdRel, env: { PORT: '${PORT}' } }
     candidates.push({ type: 'web_service', launch: suggestedLaunch, reason: '检测到 Node.js 服务入口' })
+  } else if (npm.present && usesDevServer) {
+    suggestedType = 'web_service'
+    suggestedLaunch = { command: 'npm', args: npmStartArgsFor(startScript), cwd: cwdRel, env: { PORT: '${PORT}' } }
+    candidates.push({ type: 'web_service', launch: suggestedLaunch, reason: '检测到前端开发服务器（vite 等）' })
+    issues.push({
+      severity: 'info',
+      code: 'FRONTEND_DEV_SERVER',
+      message: '检测到前端开发服务器（vite / react-scripts 等），将以 npm start 方式托管；若已有 dist 构建产物，改用 static_web 更省内存',
+    })
   } else if (fs.existsSync(path.join(root, 'index.html'))) {
     suggestedType = 'static_web'
     suggestedStatic = { dir: cwdRel, index: 'index.html' }
@@ -338,8 +352,13 @@ function analyzeDirectory(baseRoot, root, issues) {
       entries = []
     }
     const exes = entries.filter((e) => e.name.toLowerCase().endsWith('.exe'))
+    const htmls = entries.filter((e) => /\.html?$/i.test(e.name))
     const scripts = entries.filter((e) => ['.py', '.js', '.mjs', '.cjs', '.ps1'].includes(path.extname(e.name).toLowerCase()))
-    if (exes.length >= 1) {
+    if (htmls.length === 1) {
+      suggestedType = 'static_web'
+      suggestedStatic = { dir: cwdRel, index: htmls[0].name }
+      candidates.push({ type: 'static_web', static: suggestedStatic, reason: `发现单个网页文件 ${htmls[0].name}` })
+    } else if (exes.length >= 1) {
       suggestedType = 'portable_exe'
       suggestedLaunch = { command: appRel(baseRoot, path.join(root, exes[0].name)), args: [], cwd: cwdRel }
       candidates.push({ type: 'portable_exe', launch: suggestedLaunch, reason: `发现可执行文件 ${exes[0].name}` })

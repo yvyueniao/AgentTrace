@@ -208,6 +208,10 @@ export function createLocalRepository(baseUrl = DEFAULT_API_BASE): AgentTraceRep
       const data = await call<{ draft: InstallDraft }>(draft(draftId) + '/icon', { method: 'DELETE' })
       return trackDraft(data.draft)
     },
+    retryInstallDraft: async (draftId) => {
+      const data = await call<{ draft: InstallDraft }>(draft(draftId) + '/retry', { method: 'POST', body: {} })
+      return trackDraft(data.draft)
+    },
     iconUrl: ({ kind, id }) => {
       const key = kind + ':' + id
       if (!customIcons.has(key)) return null

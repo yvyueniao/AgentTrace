@@ -9,7 +9,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { cageContext, resolveLaunch } from './core/lifecycle.mjs'
-import { sanitizeRequirementsFile } from './core/source.mjs'
+import { BUILTIN_ICON_NAMES } from './core/appIcons.mjs'
+import { cleanPowerShellError, runPowerShell } from './core/powershell.mjs'
+import { npmStartArgsFor, sanitizeRequirementsFile } from './core/source.mjs'
 import { killTrees, matchCageProcesses, scanSystem } from './core/sysprobe.mjs'
 
 const DAEMON_DIR = path.dirname(fileURLToPath(import.meta.url))
@@ -1325,6 +1327,149 @@ async function run() {
       resolvedNpm.args.includes('9123') &&
       (process.platform !== 'win32' || (resolvedNpm.program.toLowerCase().endsWith('cmd.exe') && resolvedNpm.args[3] === 'npm')),
     `rewritten=${sanitized.rewritten} prog=${path.basename(resolvedNpm.program)} args=${resolvedNpm.args.join(' ')}`,
+  )
+
+  // ---- Batch 4：装机打磨第 1 批（错误边界 / 失败可见 / 单文件网页 / 文档模板 / 前端工程判定）----
+  // C01：单文件 .html 可直接安装，不再强求 index.html
+  const singleHtml = path.join(sources, '单页小工具.html')
+  write(singleHtml, '<h1>single page ok</h1>')
+  const htmlInspect = await must('POST', '/api/install/inspect', { source: { kind: 'local', path: singleHtml } })
+  const htmlDraft = (
+    await must('POST', '/api/install/drafts', {
+      open: false,
+      plan: { id: 'single-html', type: 'static_web', name: '单文件网页', source: { kind: 'local', path: singleHtml } },
+    })
+  ).draft
+  await must('POST', `/api/install/drafts/${htmlDraft.draftId}/confirm`, {})
+  const htmlDone = await waitDraft(htmlDraft.draftId, ['installed', 'failed'])
+  record(
+    'C01：单文件 .html 直接安装成功（侦察与 finalize 使用同一入口）',
+    htmlInspect.suggestedType === 'static_web' &&
+      htmlInspect.suggestedStatic?.index === '单页小工具.html' &&
+      htmlDone?.status === 'installed' &&
+      htmlDone.result?.app?.static?.index === '单页小工具.html',
+    `inspect=${htmlInspect.suggestedType}/${htmlInspect.suggestedStatic?.index} status=${htmlDone?.status} err=${htmlDone?.error?.code ?? '无'}`,
+  )
+
+  // C02：Skill 参考文档里的 JSON 模板必须真实通过引擎校验，防止文档与引擎再次漂移
+  const templateDoc = path.join(DAEMON_DIR, '..', 'skill', 'agenttrace-install', 'references', 'mcp-and-draft-templates.md')
+  const templateBlocks = [...fs.readFileSync(templateDoc, 'utf8').matchAll(/```json\n([\s\S]*?)```/g)].map((match) =>
+    JSON.parse(match[1]),
+  )
+  const templateSource = path.join(sources, 'doc-template-src')
+  write(path.join(templateSource, 'index.html'), '<div>template source</div>')
+  write(path.join(templateSource, 'main.js'), "console.log('template')\n")
+  const templateFailures = []
+  let templateOk = 0
+  for (const [index, block] of templateBlocks.entries()) {
+    const payload = JSON.parse(JSON.stringify({ open: false, ...block }))
+    payload.plan.id = `doc-tpl-${index + 1}`
+    payload.plan.name = payload.plan.name ?? payload.plan.id
+    payload.plan.source = { kind: 'local', path: templateSource }
+    const created = await api('POST', '/api/install/drafts', payload)
+    if (created.ok) {
+      templateOk += 1
+      await must('POST', `/api/install/drafts/${created.data.draft.draftId}/cancel`, {})
+    } else {
+      templateFailures.push(`#${index + 1} ${created.error?.code}: ${created.error?.message}`)
+    }
+  }
+  record(
+    'C02：Skill 参考文档的 4 套草稿模板全部被引擎接受',
+    templateBlocks.length === 4 && templateOk === 4,
+    templateFailures.join(' | ') || `模板数=${templateBlocks.length} 通过=${templateOk}`,
+  )
+
+  // C03/C04：前端工程不被 npm start 抢走，且 Vite 自动补 --port ${PORT}
+  const viteWithDist = path.join(sources, 'vite-with-dist')
+  write(path.join(viteWithDist, 'dist', 'index.html'), '<div>vite dist</div>')
+  write(path.join(viteWithDist, 'package.json'), JSON.stringify({ name: 'vite-with-dist', scripts: { start: 'vite' } }))
+  const viteDistInspect = await must('POST', '/api/install/inspect', { source: { kind: 'local', path: viteWithDist } })
+  record(
+    'C03：有 dist 且 start 是 vite 时优先建议 static_web',
+    viteDistInspect.suggestedType === 'static_web' &&
+      viteDistInspect.prebuiltStatic?.dir === 'dist' &&
+      /dist$/.test(viteDistInspect.suggestedStatic?.dir ?? ''),
+    `type=${viteDistInspect.suggestedType} prebuilt=${viteDistInspect.prebuiltStatic?.dir} static=${viteDistInspect.suggestedStatic?.dir}`,
+  )
+  const viteDevOnly = path.join(sources, 'vite-dev-only')
+  write(path.join(viteDevOnly, 'index.html'), '<div id="root"></div>')
+  write(path.join(viteDevOnly, 'package.json'), JSON.stringify({ name: 'vite-dev-only', scripts: { start: 'vite' } }))
+  const viteDevInspect = await must('POST', '/api/install/inspect', { source: { kind: 'local', path: viteDevOnly } })
+  record(
+    'C04：无 dist 的 vite 工程按开发服务器托管并自动补 --port ${PORT}',
+    viteDevInspect.suggestedType === 'web_service' &&
+      viteDevInspect.suggestedLaunch?.args?.join(' ') === 'start -- --port ${PORT}' &&
+      npmStartArgsFor('react-scripts start').join(' ') === 'start',
+    `type=${viteDevInspect.suggestedType} args=${viteDevInspect.suggestedLaunch?.args?.join(' ')}`,
+  )
+
+  // C05/C06：失败草稿带日志尾部，且本人可重试、AI 不能代重试
+  record(
+    'C05：验收失败草稿保留 VERIFY_FAILED 并带安装日志尾部',
+    failedBad?.error?.code === 'VERIFY_FAILED' &&
+      failedBad?.error?.details?.logTail?.runtime?.length > 0 &&
+      failedBad?.error?.details?.rollback?.rolledBack === true,
+    `code=${failedBad?.error?.code} runtimeLines=${failedBad?.error?.details?.logTail?.runtime?.length ?? 0}`,
+  )
+  const retried = await must('POST', `/api/install/drafts/${draftBad.draftId}/retry`, {})
+  const retryExpiry = Date.parse(retried.draft.expiresAt)
+  record(
+    'C06：重试把失败草稿重置为 pending 并刷新 30 分钟有效期',
+    retried.draft.status === 'pending' &&
+      retried.draft.error === null &&
+      Number.isFinite(retryExpiry) &&
+      retryExpiry > Date.now(),
+    `status=${retried.draft.status} error=${retried.draft.error === null ? 'null' : 'not-null'}`,
+  )
+  const mcpRetry = await api('POST', `/api/install/drafts/${draftBad.draftId}/retry`, {}, mcpHeaders)
+  record(
+    'C06b：MCP 不能代用户重试失败草稿（403 DRAFT_RETRY_USER_ONLY）',
+    mcpRetry.status === 403 && mcpRetry.error?.code === 'DRAFT_RETRY_USER_ONLY',
+    `${mcpRetry.status}/${mcpRetry.error?.code}`,
+  )
+  await must('POST', `/api/install/drafts/${draftBad.draftId}/cancel`, {})
+
+  // C07：PowerShell 报错清洗，界面不再出现 CLIXML 与 base64 命令原文
+  const cleaned = cleanPowerShellError(
+    '#< CLIXML\n<Objs Version="1.1.0.1"><S S="Error">boom_x000D__x000A_line2</S><S S="Error">tail</S></Objs>',
+  )
+  record(
+    'C07：PowerShell 报错清洗掉 CLIXML 包装并保留真正错误文本',
+    !cleaned.includes('CLIXML') && !cleaned.includes('<Objs') && cleaned.includes('boom') && cleaned.includes('line2'),
+    JSON.stringify(cleaned),
+  )
+
+  // C08：文档里的图标白名单必须与 appIcons 完全一致，防止乱写图标名被 400 拒绝
+  const iconLine = fs
+    .readFileSync(templateDoc, 'utf8')
+    .split(/\r?\n/)
+    .find((line) => line.includes('常用内置图标'))
+  const docIcons = [...String(iconLine ?? '').matchAll(/`([a-z][a-z-]*)`/g)]
+    .map((match) => match[1])
+    .filter((name) => name !== 'name' && name !== 'icon')
+  const missingIcons = BUILTIN_ICON_NAMES.filter((name) => !docIcons.includes(name))
+  const extraIcons = docIcons.filter((name) => !BUILTIN_ICON_NAMES.includes(name))
+  record(
+    'C08：Skill 文档内置图标白名单与引擎一致',
+    docIcons.length === BUILTIN_ICON_NAMES.length && missingIcons.length === 0 && extraIcons.length === 0,
+    `文档=${docIcons.length} 引擎=${BUILTIN_ICON_NAMES.length} 缺=${missingIcons.join(',') || '无'} 多=${extraIcons.join(',') || '无'}`,
+  )
+
+  // C09：PowerShell 真失败时抛出可读错误，绝不把 -EncodedCommand 的 base64 原文透给界面
+  let psFailure = null
+  try {
+    await runPowerShell("throw 'probe-boom'")
+  } catch (error) {
+    psFailure = error
+  }
+  record(
+    'C09：runPowerShell 失败时抛出可读错误且不含 base64 命令',
+    psFailure?.code === 'POWERSHELL_FAILED' &&
+      !psFailure.message.includes('EncodedCommand') &&
+      !psFailure.message.includes('CLIXML') &&
+      psFailure.message.includes('probe-boom'),
+    `${psFailure?.code ?? '未抛错'} | ${String(psFailure?.message ?? '').slice(0, 90)}`,
   )
 }
 

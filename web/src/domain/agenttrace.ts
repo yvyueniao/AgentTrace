@@ -537,6 +537,7 @@ export interface AgentTraceRepository {
   cancelInstallDraft(draftId: string): Promise<InstallDraft>
   uploadDraftIcon(draftId: string, file: File): Promise<InstallDraft>
   clearDraftIcon(draftId: string): Promise<InstallDraft>
+  retryInstallDraft(draftId: string): Promise<InstallDraft>
   // 只有确认存在自定义图标时才给出地址，否则返回 null（不返回会 404 的地址）。
   iconUrl(target: { kind: 'draft' | 'app'; id: string }): string | null
   mcpConfig(): Promise<McpConfig>

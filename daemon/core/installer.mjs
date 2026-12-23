@@ -14,6 +14,7 @@ import {
   COPY_SKIP_DIRS,
   detectPrebuiltStaticDir,
   normalizeSource,
+  npmStartArgsFor,
   readTextSmart,
   resolveContentRoot,
   sanitizeRequirementsFile,
@@ -244,9 +245,10 @@ export function scanDirectory(root) {
 // ---------------------------------------------------------------- environment probe
 
 function parseVersion(text) {
-  const match = /(\d+)\.(\d+)(?:\.(\d+))?/.exec(String(text))
+  // 允许只写主版本号（如 ">=18"），否则 "18" 会被当成解析失败，把所有环境预检挡死。
+  const match = /(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(String(text))
   if (!match) return null
-  return [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)]
+  return [Number(match[1]), Number(match[2] ?? 0), Number(match[3] ?? 0)]
 }
 
 function satisfiesMinimum(version, requirement) {
@@ -677,8 +679,15 @@ export async function installDeps(ctx, input = {}) {
     }
     results.push(entry)
     if (!entry.ok) {
-      const details = { results, exitCode: result.code, tail }
-      if (input.rollbackOnFailure !== false) details.rollback = await rollback(ctx, id, `deps-${plan.kind}-failed`)
+      const logTail = readLogTail(ctx, id)
+      const details = { results, exitCode: result.code, tail, ...(logTail ? { logTail } : {}) }
+      if (input.rollbackOnFailure !== false) {
+        details.rollback = await rollback(ctx, id, `deps-${plan.kind}-failed`).catch((rollbackError) => ({
+          rolledBack: false,
+          reason: 'rollback-error',
+          error: rollbackError?.message ?? '回滚失败',
+        }))
+      }
       throw new AppError('DEPS_INSTALL_FAILED', `${plan.kind} 依赖安装失败（退出码 ${result.code}）`, 422, details)
     }
   }
@@ -701,6 +710,16 @@ function uniqueScriptFile(root, exts) {
   return matches.length === 1 ? matches[0] : null
 }
 
+function listRootFiles(root, exts) {
+  let entries
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  return entries.filter((entry) => entry.isFile() && exts.includes(path.extname(entry.name).toLowerCase())).map((entry) => entry.name)
+}
+
 function detectLaunch(appDir, session) {
   const cage = path.dirname(appDir)
   const root = resolveContentRoot(appDir)
@@ -715,8 +734,18 @@ function detectLaunch(appDir, session) {
     if (prebuilt) {
       return { static: { dir: cageRel(path.join(root, prebuilt.dir)) || 'app', index: prebuilt.index } }
     }
+    const rootIndex = firstExisting(root, ['index.html', 'Index.html', 'INDEX.HTML'])
+    if (rootIndex) {
+      return { static: { dir: cageRel(root) || 'app', index: rootIndex } }
+    }
+    // 单文件网页（例如「我的小工具.html」）或只有一个 html 的目录：把这个文件直接当入口，
+    // 不再强求必须叫 index.html，避免侦察说能装、落地却报 CANNOT_DETECT_ENTRY。
+    const rootHtmls = listRootFiles(root, ['.html', '.htm'])
+    if (rootHtmls.length === 1) {
+      return { static: { dir: cageRel(root) || 'app', index: rootHtmls[0] } }
+    }
     const index = findFile(root, (full, name) => name.toLowerCase() === 'index.html')
-    if (!index) throw new AppError('CANNOT_DETECT_ENTRY', '未找到 index.html，无法作为静态网页托管', 422)
+    if (!index) throw new AppError('CANNOT_DETECT_ENTRY', '未找到可托管的网页入口（index.html 或单个 .html 文件）', 422)
     return { static: { dir: cageRel(path.dirname(index)) || 'app', index: path.basename(index) } }
   }
   if (session.type === 'portable_exe') {
@@ -764,7 +793,8 @@ function detectLaunch(appDir, session) {
     }
     if (pkg.scripts?.start) {
       return {
-        launch: { command: 'cmd.exe', args: ['/d', '/s', '/c', 'npm start'], cwd, env: { PORT: String(session.port) } },
+        // Vite 不读 PORT 环境变量，这里显式补 --port ${PORT}；npm 由 lifecycle 统一包装成 cmd 调用。
+        launch: { command: 'npm', args: npmStartArgsFor(pkg.scripts.start), cwd, env: { PORT: String(session.port) } },
         port: session.port,
         openPath: '/',
       }
@@ -904,6 +934,10 @@ async function verify(ctx, app, timeoutMs) {
         const response = await fetch(url, { signal: AbortSignal.timeout(4000) })
         lastStatus = response.status
         if (response.status < 500) {
+          // 首次响应成功后再看进程是否还活着：避免「起来一下立刻崩」或端口被上一个应用占着时假验收通过。
+          await sleep(900)
+          const crashAfter = crashed()
+          if (crashAfter) return { ok: false, kind: app.type, url, status: response.status, reason: crashAfter }
           return { ok: true, kind: app.type, url, status: response.status, reason: null }
         }
       } catch (error) {
@@ -952,6 +986,22 @@ export function detectLaunchFor(ctx, id) {
   return detectLaunch(appDir, session)
 }
 
+// 安装日志尾部：回滚会把笼子移进回收站，所以必须在回滚前取走，失败页才能给用户看真实原因。
+function readLogTail(ctx, id) {
+  const cage = ctx.registry.cageDir(id)
+  const readTail = (file, count) => {
+    try {
+      if (!fs.existsSync(file)) return []
+      return tailLines(fs.readFileSync(file, 'utf8'), count)
+    } catch {
+      return []
+    }
+  }
+  const runtime = readTail(path.join(cage, 'logs', 'runtime.log'), 30)
+  const install = readTail(path.join(cage, 'logs', 'install.log'), 30)
+  return runtime.length === 0 && install.length === 0 ? null : { runtime, install }
+}
+
 export async function finalize(ctx, input = {}) {
   const id = input.id
   ctx.registry.assertId(id)
@@ -993,8 +1043,19 @@ export async function finalize(ctx, input = {}) {
     })
     const verification = await verify(ctx, app, Number(input.verifyTimeoutMs ?? 30000))
     if (!verification.ok) {
-      const rolled = await rollback(ctx, id, 'verify-failed')
-      throw new AppError('VERIFY_FAILED', `真机验收未通过：${verification.reason}`, 422, { verification, rollback: rolled })
+      const logTail = readLogTail(ctx, id)
+      // 回滚失败绝不能吞掉真正的验收失败原因：只把回滚结果挂在 details 上。
+      const rolled = await rollback(ctx, id, 'verify-failed').catch((rollbackError) => ({
+        rolledBack: false,
+        reason: 'rollback-error',
+        cage,
+        error: rollbackError?.message ?? '回滚失败',
+      }))
+      throw new AppError('VERIFY_FAILED', `真机验收未通过：${verification.reason}`, 422, {
+        verification,
+        ...(logTail ? { logTail } : {}),
+        rollback: rolled,
+      })
     }
     let shortcut = null
     if (input.shortcut === true) shortcut = await lifecycle.createShortcut(ctx, id)
@@ -1016,9 +1077,20 @@ export async function finalize(ctx, input = {}) {
     }
   } catch (error) {
     if (error.code !== 'VERIFY_FAILED') {
-      const rolled = await rollback(ctx, id, 'finalize-error').catch(() => null)
-      if (rolled && !error.details?.rollback) {
-        error.details = { ...(error.details && typeof error.details === 'object' ? error.details : {}), rollback: rolled }
+      const logTail = readLogTail(ctx, id)
+      const existingRollback = error.details && typeof error.details === 'object' ? error.details.rollback : null
+      const rolled = existingRollback
+        ? existingRollback
+        : await rollback(ctx, id, 'finalize-error').catch((rollbackError) => ({
+            rolledBack: false,
+            reason: 'rollback-error',
+            cage,
+            error: rollbackError?.message ?? '回滚失败',
+          }))
+      error.details = {
+        ...(error.details && typeof error.details === 'object' ? error.details : {}),
+        ...(logTail ? { logTail } : {}),
+        rollback: rolled,
       }
     }
     throw error
@@ -1054,11 +1126,26 @@ export async function rollback(ctx, id, reason = 'manual', options = {}) {
     ctx.statics.delete(id)
   }
   let recycled = false
-  if (fs.existsSync(cage)) recycled = await sendToRecycleBin(cage)
+  let recycleError = null
+  if (fs.existsSync(cage)) {
+    // 回收站不可用（文件被占用、策略禁用等）时只记录，不让清理异常覆盖真正的安装失败原因。
+    try {
+      recycled = await sendToRecycleBin(cage)
+    } catch (error) {
+      recycleError = { code: error?.code ?? 'RECYCLE_FAILED', message: error?.message ?? '移入回收站失败' }
+    }
+  }
   ctx.runtime.remove(id)
   ctx.logs.drop(id)
   sessions.delete(id)
-  return { rolledBack: !fs.existsSync(cage), reason, cage, recycled, stoppedPids: stopped }
+  return {
+    rolledBack: !fs.existsSync(cage),
+    reason,
+    cage,
+    recycled,
+    ...(recycleError ? { recycleError } : {}),
+    stoppedPids: stopped,
+  }
 }
 
 export function listSessions() {

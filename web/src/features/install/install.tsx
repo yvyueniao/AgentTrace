@@ -584,6 +584,21 @@ export function InstallPage() {
     }
   }
 
+  // 安装失败后：把草稿重置回待确认并重跑真实预检，用户核对后再自己点确认安装。
+  async function retryInstall() {
+    if (!repository) return
+    setBusy('retry')
+    setError('')
+    try {
+      applyDraft(await repository.retryInstallDraft(draftId))
+      setWizardStep('security')
+    } catch (failure) {
+      setError(failureText(failure, '没能重新开始安装'))
+    } finally {
+      setBusy('')
+    }
+  }
+
   if (!repository || (phase === 'loading' && !draft)) {
     return (
       <div className="installShell">
@@ -687,7 +702,17 @@ export function InstallPage() {
   const currentIcon: InstallDraft['icon'] = draft.icon
   const currentBase: IconBase = currentIcon?.kind === 'builtin' ? currentIcon.base : 'blue'
   const currentName: BuiltinIconName = currentIcon?.kind === 'builtin' ? currentIcon.name : 'notebook'
-  const rollback = (draft.error?.details as { rollback?: unknown } | null | undefined)?.rollback
+  const failureDetails = (draft.error?.details ?? null) as {
+    rollback?: { rolledBack?: boolean; recycleError?: { message?: string } } | null
+    logTail?: { runtime?: string[]; install?: string[] } | null
+    verification?: { reason?: string | null } | null
+  } | null
+  const rollback = failureDetails?.rollback ?? null
+  const rollbackFailed = rollback?.rolledBack === false
+  const failureLogLines = [
+    ...(failureDetails?.logTail?.install ?? []).map((line) => `[install] ${line}`),
+    ...(failureDetails?.logTail?.runtime ?? []).map((line) => `[runtime] ${line}`),
+  ]
   const confirmDisabled = !editable || busy !== '' || !canPassStep1
   const step = stepIndex(draft.progress.phase)
 
@@ -1682,13 +1707,33 @@ export function InstallPage() {
             <PillStatus tone="danger">安装没有成功</PillStatus>
             <p className="installNote">{plainText(draft.error?.message ?? '安装中途出错了')}</p>
             {draft.error?.code && <span className="installMono">错误码：{draft.error.code}</span>}
-            {rollback ? <p className="installNote">已自动回滚，电脑里没有留下半成品。</p> : null}
+            {rollbackFailed ? (
+              <p className="installError">
+                自动回滚没有完成：{rollback?.recycleError?.message ?? '请手动核对安装目录'}。目录：{draft.targets.cage}
+              </p>
+            ) : rollback ? (
+              <p className="installNote">已自动回滚，电脑里没有留下半成品。</p>
+            ) : null}
+            {failureLogLines.length > 0 && (
+              <details className="installLog">
+                <summary>查看安装日志尾部（{failureLogLines.length} 行）</summary>
+                <pre className="installLogPre">{failureLogLines.join('\n')}</pre>
+              </details>
+            )}
             <footer className="installFooter">
               <Pill kind="ghost" onClick={() => void navigate('/apps')}>
                 返回
               </Pill>
-              <Pill kind="outline" onClick={() => void load()}>
+              <Pill kind="outline" disabled={busy !== ''} onClick={() => void load()}>
                 重新读取
+              </Pill>
+              <Pill
+                kind="solid"
+                disabled={busy !== '' || rollbackFailed}
+                loading={busy === 'retry'}
+                onClick={() => void retryInstall()}
+              >
+                重试安装
               </Pill>
             </footer>
           </div>

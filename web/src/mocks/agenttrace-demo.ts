@@ -1044,6 +1044,30 @@ export function createDemoRepository(): AgentTraceRepository {
       })
       return next
     },
+    retryInstallDraft: async (id) => {
+      requireDraft(id)
+      if (draftState.status !== 'failed') {
+        throw new ApiError('DRAFT_NOT_FAILED', '只有安装失败的草稿可以重新尝试', 409)
+      }
+      const at = new Date().toISOString()
+      const next = structuredClone(draftState)
+      next.status = 'pending'
+      next.error = null
+      next.result = null
+      next.progress = { phase: 'idle', message: '已重置为待确认，请核对后重新安装', at }
+      next.expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString()
+      next.updatedAt = at
+      draftState = next
+      append({
+        category: 'system',
+        action: 'install.draft.retry',
+        status: 'ok',
+        actor: 'user',
+        summary: '演示沙盒：已重置失败的装机方案',
+        detail: { draftId: id },
+      })
+      return next
+    },
     uploadDraftIcon: async () => {
       throw new ApiError('DEMO_ONLY', '演示模式不能上传图标', 400)
     },

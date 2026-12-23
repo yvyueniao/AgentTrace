@@ -946,6 +946,27 @@
     font: var(--font-text-meta);
     overflow-wrap: anywhere;
   }
+  .installLog {
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-control);
+    background: var(--paper-sunken);
+    padding: var(--space-2) var(--space-3);
+  }
+  .installLog summary {
+    cursor: pointer;
+    color: var(--ink-2);
+    font: var(--font-text-meta);
+  }
+  .installLogPre {
+    margin: var(--space-2) 0 0;
+    max-height: 240px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: var(--text-meta-size);
+    color: var(--ink-2);
+  }
   .installEmpty {
     display: grid;
     justify-items: center;

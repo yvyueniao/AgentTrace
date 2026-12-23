@@ -156,6 +156,15 @@ export function detectPrebuiltStaticDir(root) {
   return null
 }
 
+// npm start 若指向 Vite 这类不读取 PORT 环境变量的开发服务器，必须显式补 --port ${PORT}。
+export function npmStartArgsFor(scriptText) {
+  const script = typeof scriptText === 'string' ? scriptText : ''
+  if (/\bvite\b/i.test(script) && !/\bbuild\b/i.test(script) && !/--port\b/i.test(script)) {
+    return ['start', '--', '--port', '${PORT}']
+  }
+  return ['start']
+}
+
 // 兼容 Windows PowerShell 默认生成的 UTF-16 LE / UTF-8 BOM 文本（常见于 pip freeze > requirements.txt）。
 export function readTextSmart(filePath) {
   const buf = fs.readFileSync(filePath)

@@ -904,6 +904,63 @@ function cancelDraft(ctx, draftId, actor) {
   return { draft: updated }
 }
 
+// 失败后重试：只把失败草稿重置回待确认，重新跑一次真实预检，绝不代替用户点安装。
+async function retryDraft(ctx, draftId, actor) {
+  const startedAt = Date.now()
+  if (actor === 'mcp') throw new AppError('DRAFT_RETRY_USER_ONLY', '重新尝试安装只能由你本人在界面里操作，AI 不能代确认', 403)
+  const draft = loadDraft(ctx, draftId)
+  if (draft.status === 'expired') throw new AppError('DRAFT_EXPIRED', '这张装机草稿已过期，请让 AI 重新提交', 409)
+  if (draft.status !== 'failed') throw new AppError('DRAFT_NOT_FAILED', '只有安装失败的草稿可以重新尝试', 409)
+  const id = draft.plan.id
+  if (ctx.registry.exists(id) || fs.existsSync(ctx.registry.cageDir(id))) {
+    throw new AppError('APP_EXISTS', `应用 ${id} 已存在或目录已被占用，不能重复安装`, 409)
+  }
+  const result = await preflight(ctx, {
+    type: draft.plan.type,
+    source: draft.plan.source,
+    port: draft.plan.port ?? undefined,
+    requirements: draft.plan.requirements,
+  })
+  if (result.rejected?.code === 'UNSUPPORTED_FORM') throw new AppError('UNSUPPORTED_FORM', result.rejected.message, 400)
+  if (result.ok !== true) {
+    throw new AppError('PREFLIGHT_BLOCKED', `环境预检未通过：${(result.blockers ?? []).join('；') || '存在阻断项'}`, 422, {
+      blockers: result.blockers ?? [],
+      warnings: result.warnings ?? [],
+      environment: result.environment ?? {},
+    })
+  }
+  const preflightSummary = summarizePreflight(result)
+  const plan = { ...draft.plan }
+  if (plan.type === 'web_service') plan.port = preflightSummary.port ?? plan.port
+  const now = new Date()
+  const at = now.toISOString()
+  const updated = {
+    ...draft,
+    status: 'pending',
+    plan,
+    preflight: preflightSummary,
+    dependencyPreview: dependencyPreviewFor(ctx, plan),
+    targets: computeTargets(ctx, plan, draft.dataDir.path),
+    error: null,
+    result: null,
+    progress: { phase: 'idle', message: '已重置为待确认，请核对后重新安装', at },
+    expiresAt: new Date(now.getTime() + DRAFT_TTL_MS).toISOString(),
+    updatedAt: at,
+  }
+  saveDraft(ctx, updated)
+  emitDraft(ctx, 'updated', updated)
+  audit(ctx, {
+    action: 'install.draft.retry',
+    draftId,
+    appId: id,
+    actor,
+    summary: `重新尝试安装：${updated.plan.name}（${id}）`,
+    detail: { status: 'pending' },
+    startedAt,
+  })
+  return { draft: updated }
+}
+
 export function reconcileInterruptedDrafts(ctx) {
   let entries = []
   try {
@@ -1034,6 +1091,9 @@ export function registerInstallDraftRoutes(ctx, route) {
   )
   route('POST', '/api/install/drafts/:draftId/cancel', ({ params, actor }) =>
     withDraftLock(params.draftId, () => cancelDraft(ctx, params.draftId, actor)),
+  )
+  route('POST', '/api/install/drafts/:draftId/retry', ({ params, actor }) =>
+    withDraftLock(params.draftId, () => retryDraft(ctx, params.draftId, actor)),
   )
   route(
     'GET',
