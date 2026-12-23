@@ -794,10 +794,29 @@ async function run() {
   const skillInstalled = await must('POST', '/api/skill/install', {})
   const skillAfter = await must('GET', '/api/skill/status')
   const traeAfter = skillAfter.targets.find((item) => item.id === 'trae-cn')
+  const traeSkillDir = path.dirname(traeAfter?.targetFile ?? '')
+  const expectedRefs = ['scenarios-and-launch.md', 'mcp-and-draft-templates.md', 'troubleshooting.md']
+  const refsExist = expectedRefs.every((name) => fs.existsSync(path.join(traeSkillDir, 'references', name)))
   record(
-    'POST /api/skill/install 一键写入 SKILL.md 并更新为最新状态',
-    skillInstalled.installed.some((item) => item.id === 'trae-cn') && Boolean(traeAfter?.installed && traeAfter?.upToDate),
-    traeAfter?.targetFile ?? '',
+    'POST /api/skill/install 一键写入 SKILL.md 与全部 references/*.md 并更新为最新状态',
+    skillInstalled.installed.some((item) => item.id === 'trae-cn') &&
+      Boolean(traeAfter?.installed && traeAfter?.upToDate) &&
+      refsExist,
+    `${traeAfter?.targetFile ?? ''} refs=${refsExist}`,
+  )
+  fs.rmSync(path.join(traeSkillDir, 'references', 'troubleshooting.md'), { force: true })
+  const skillBroken = await must('GET', '/api/skill/status')
+  const traeBroken = skillBroken.targets.find((item) => item.id === 'trae-cn')
+  await must('POST', '/api/skill/install', { targets: ['trae-cn'] })
+  const skillRepaired = await must('GET', '/api/skill/status')
+  const traeRepaired = skillRepaired.targets.find((item) => item.id === 'trae-cn')
+  record(
+    '删除配套参考文档后 skill/status 准确报非最新，重装后自动补齐',
+    traeBroken?.installed === true &&
+      traeBroken?.upToDate === false &&
+      traeRepaired?.upToDate === true &&
+      fs.existsSync(path.join(traeSkillDir, 'references', 'troubleshooting.md')),
+    `broken=${traeBroken?.upToDate} repaired=${traeRepaired?.upToDate}`,
   )
 
   // ---- launch helpers: real loopback socket, no browser ----

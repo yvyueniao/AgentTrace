@@ -18,7 +18,7 @@ const INCLUDE = [
   'daemon/cli.mjs',
   'daemon/http-server.mjs',
   'mcp/server.mjs',
-  'skill/agenttrace-install/SKILL.md',
+  'skill/agenttrace-install',
   'web/dist',
   'scripts/setup.mjs',
   'scripts/install-node.ps1',
