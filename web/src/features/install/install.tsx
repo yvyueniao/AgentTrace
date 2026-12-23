@@ -421,9 +421,13 @@ export function InstallPage() {
     [buckets, modalBucketKey],
   )
 
+  const inFlightSavesRef = useRef(0)
+  const saveWaitersRef = useRef<Array<() => void>>([])
+
   async function save(patch: InstallDraftPatch, done?: string) {
     if (!repository) return false
     const seq = ++saveSeqRef.current
+    inFlightSavesRef.current += 1
     setBusy('save')
     setError('')
     try {
@@ -436,7 +440,25 @@ export function InstallPage() {
       return false
     } finally {
       setBusy('')
+      inFlightSavesRef.current -= 1
+      if (inFlightSavesRef.current === 0) {
+        const waiters = saveWaitersRef.current.splice(0)
+        waiters.forEach((resolve) => resolve())
+      }
     }
+  }
+
+  // 点「下一步」时先等失焦触发的自动保存落盘：否则保存中的 busy 会把第一次点击吞掉。
+  function waitForSaves() {
+    if (inFlightSavesRef.current === 0) return Promise.resolve()
+    return new Promise<void>((resolve) => {
+      saveWaitersRef.current.push(resolve)
+    })
+  }
+
+  async function goStep(next: typeof wizardStep) {
+    await waitForSaves()
+    setWizardStep(next)
   }
 
   async function commitName() {
@@ -677,6 +699,7 @@ export function InstallPage() {
   }
 
   async function nextFromParams() {
+    await waitForSaves()
     const pendingPatch: Record<string, ParamValue> = {}
     const nextErrors: Record<string, string> = {}
     for (const param of draft?.plan.params ?? []) {
@@ -755,7 +778,7 @@ export function InstallPage() {
                     onClick={() => {
                       if (locked) return
                       if (wizardStep === 'params' && item.key === 'confirm') void nextFromParams()
-                      else setWizardStep(item.key)
+                      else void goStep(item.key)
                     }}
                   >
                     <span className="installStepIdx" aria-hidden="true">
@@ -1012,8 +1035,8 @@ export function InstallPage() {
               <Pill
                 kind="solid"
                 icon={<ArrowRight size={14} />}
-                disabled={!canPassStep1 || busy !== ''}
-                onClick={() => setWizardStep('identity')}
+                disabled={!canPassStep1}
+                onClick={() => void goStep('identity')}
               >
                 没问题，下一步
               </Pill>
@@ -1329,8 +1352,7 @@ export function InstallPage() {
               <Pill
                 kind="solid"
                 icon={<ArrowRight size={14} />}
-                disabled={busy !== ''}
-                onClick={() => setWizardStep(hasParams ? 'params' : 'confirm')}
+                onClick={() => void goStep(hasParams ? 'params' : 'confirm')}
               >
                 下一步
               </Pill>
@@ -1508,7 +1530,6 @@ export function InstallPage() {
               <Pill
                 kind="solid"
                 icon={<ArrowRight size={14} />}
-                disabled={busy !== ''}
                 onClick={() => void nextFromParams()}
               >
                 下一步

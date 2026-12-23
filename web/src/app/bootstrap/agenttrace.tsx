@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { Link } from 'react-router'
+import { Link, useMatch } from 'react-router'
 import { PackagePlus, ShieldAlert, X } from 'lucide-react'
 import { Button, Status } from '../../components/primitives/ui'
 import { createLocalRepository, probeLocalBase } from '../../services/agenttrace-local'
@@ -298,7 +298,10 @@ export function ApprovalBanner() {
 // AI 提交装机方案时的提示条：与审批提示条同款样式，一键直达装机确认向导。
 export function InstallDraftBanner() {
   const { draftNotice } = useTrace()
+  const installMatch = useMatch('/install/:draftId')
   if (!draftNotice) return null
+  // 已经在这张草稿的向导页里，就不再重复提示「去核对」。
+  if (installMatch?.params.draftId === draftNotice.draftId) return null
   return (
     <div className="approvalBanner" role="alert">
       <PackagePlus size={18} aria-hidden />

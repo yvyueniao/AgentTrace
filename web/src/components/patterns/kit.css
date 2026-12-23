@@ -143,6 +143,8 @@
   }
   .atSelect select {
     appearance: none;
+    -webkit-appearance: none;
+    background-image: none;
     field-sizing: content;
     box-sizing: border-box;
     height: 100%;

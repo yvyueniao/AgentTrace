@@ -547,6 +547,23 @@
     font-size: var(--text-body-size);
     padding: var(--space-1) var(--space-3);
   }
+  /* 关联软件名过长时在列内省略，不要压到右侧「结果」列。 */
+  .logAppCell {
+    display: flex;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+  }
+  .logsTableCard .appChip {
+    max-width: 100%;
+    overflow: hidden;
+  }
+  .logsTableCard .appChip > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .logEmptyCell {
     color: var(--ink-3);
   }

@@ -310,6 +310,17 @@ export function AppDetail({
           </div>
         </div>
 
+        {detail.type === 'web_service' && (
+          <div className="cageRow">
+            <span>服务端口</span>
+            <strong>
+              {detail.ports.length > 0
+                ? `${detail.ports[0]}（本机 http://127.0.0.1:${detail.ports[0]}）`
+                : '未分配，启动时自动挑选空闲端口'}
+            </strong>
+          </div>
+        )}
+
         {detail.processes.length > 0 && (
           <div className="cageRow">
             <span>运行中程序</span>

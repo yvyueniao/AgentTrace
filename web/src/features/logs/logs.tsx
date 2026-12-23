@@ -449,11 +449,13 @@ export function LogsPage() {
         minWidth: 120,
         render: (row) =>
           row.appName ? (
-            <AppChip
-              name={row.appName}
-              type={row.appType}
-              onOpen={() => store.openAppDetail(row.appId ?? '', { title: row.appName })}
-            />
+            <span className="logAppCell">
+              <AppChip
+                name={row.appName}
+                type={row.appType}
+                onOpen={() => store.openAppDetail(row.appId ?? '', { title: row.appName })}
+              />
+            </span>
           ) : (
             <span className="logEmptyCell">—</span>
           ),
