@@ -1,31 +1,76 @@
-# AgentTrace — 让 AI 帮你装的软件，双击能用、用完能删
+# AgentTrace — Windows 本地 AI 轻量工具管家
 
-AgentTrace 是一个本机轻量软件托管台：把 AI 帮你做出来或从网上找来的网页工具、静态网页、小脚本和便携软件放进规范目录，提供桌面一键启动、状态监控、一键体检、AI 权限审批与保数据安全卸载。
+> **AI 负责侦察与起草装机方案，人始终掌控确认、运行与数据边界。**
+> 让 AI 帮你写出来或从网上找来的网页工具、静态网页、小脚本和便携软件，放进规范目录、双击能用、状态可见、越界可审、用完能保数据放心卸载。
+
+## 核心入口
+
+- **公网 60 秒在线体验（免安装、免注册，内置 339 款 · 38 层实测规模示例）**：https://37rinzl4mo4ro8aseb7.traesite.cn/#/apps
+- **GitHub Releases 双版本绿色包（`v1.0.0`）**：https://github.com/yvyueniao/AgentTrace/releases/tag/v1.0.0
+- **全赛区 339 款真机实测与 6 款装前安全拦截公开台账（飞书文档）**：https://my.feishu.cn/docx/Mp8odMWcFo5BhZxk6EvcdXtpnJe
+
+---
+
+## 核心能力
+
+1. **AI 只读侦察 + 四步图形化确认向导**：通过 stdio MCP（12 个工具）与标准装机 Skill 接入 AI 助手，旧直装接口对 MCP 一律返回 `403`；AI 仅能只读分析来源并提交草稿，真正动电脑前必须由本人在向导中完成：
+   - **安全体检**：高 / 中 / 低三档大白话风险提醒（静态规则扫描，不作恶意定性）；
+   - **外观与位置**：72 个内置图标、8 套底座与自定义色盘、独立桌面 `.ico` 生成及笼外自定义数据目录；
+   - **常用设置与密钥**：仅由本人在向导内填写必填 API 密钥，直接落盘至笼内 `.env`，绝不回传 AI 或记入日志；
+   - **确定性装笼与验活**：自动建立 `app/ env/ data/ outputs/ logs/` 五子目录隔离环境并启动验活，失败自动展示日志尾部并整包移入回收站回滚。
+2. **卡片一键「打开」+ 下滑自动加载 + 38 层 3D 办公室**：
+   - 卡片视图支持网页类一键「打开」（未启动自动拉起并跳转）、脚本类直达 `outputs/` 产出、便携程序直达目录，配合 `IntersectionObserver` 下滑自动分批加载 24 张卡片；
+   - 3D 办公室每层 9 个工位，随规模自动扩建并支持自适应限高滚动电梯切换，直观映射真实进程、端口与**进程 I/O 写入速率**；支持四维一键体检（写入异常 / 久跑、端口冲突、空间膨胀、久未使用）。
+3. **AI 越界审批 + 失败即中止的保数据卸载**：
+   - AI 发起 `uninstall_app` 必须经过人工审批；标准流程外的额外操作支持「默认拒绝 / 执行前询问 / 允许执行」三档策略，命中系统硬红线直接拦截；
+   - 保数据卸载先备份 `data/` 与 `outputs/`，**只要任意备份项失败立即中止卸载并完整保留原笼子**；笼外自定义数据目录原地保留，软件目录整包移入 Windows 回收站并清理快捷方式。
+4. **一键接入主流 AI 助手**：「设置 → 连接 AI 助手」自动检测本机已装的 **TRAE（国内版/国际版）、Cursor、Claude Code、Claude Desktop、Codex**，自动备份原配置并一键写入 MCP 配置与装机 Skill。
+
+---
+
+## 全赛区真机实测与性能压测
+
+基于 2026-12-22 采集的 **1,948 个去重同届参赛作品快照**，对其中提供可下载附件或公开 GitHub / Gitee 仓库的轻量作品几乎全量完成只读侦察与 Windows 本机实测：
+
+- **真机装通并托管总数**：**`339` 款**（3D 办公室实测满载 **`38` 层**流畅切换）
+  - `static_web`（静态网页）：`321` 款
+  - `web_service`（本地 Web 服务）：`10` 款
+  - `script`（一次性脚本）：`6` 款
+  - `portable_exe`（绿色便携程序）：`2` 款
+- **装前静态体检预警 · 主动拦截实录**：累计 360 次草稿中，人工审阅体检提醒后主动取消未安装 **`6` 款**；完成 **`5` 例**「验活失败 → 定位根因 → 修正入口/构建 → 二次装通」闭环。
+- **百款规模性能优化**：339 款列表接口引入分级 TTL 缓存（运行中 60s / 未运行 5min）+ 后台分片异步刷新，列表响应从 `7.74 s` 降至 **`133 ms`**。
+
+---
 
 ## 小白 10 秒上手
 
-### 方式一：绿色免编译包（推荐普通用户）
-1. 下载并解压 `AgentTrace-win.zip`（无需 `npm install`）。
-2. 双击根目录下的 **`一键安装并启动.cmd`**：
-   - 自动检查 Node.js（没有时会引导用 Windows 自带 `winget` 安装）；
-   - 自动启动后台服务并在桌面生成 **`AgentTrace`** 启动图标；
-   - 自动检测并一键把装机技能装进你的 TRAE / AI 工具；
-   - 自动把 MCP 接入配置复制到剪贴板，并打开管理界面。
-3. 打开 **TRAE → 设置 → MCP**，直接粘贴保存，就可以让 AI 帮你装管科研和学习小工具了。
+### 方式一：下载绿色免编译包（推荐普通用户）
 
-### 方式二：让 TRAE 一句话帮你装好
-把项目目录拉到本地后，直接把下面这句话发给 TRAE：
+前往 [Releases v1.0.0](https://github.com/yvyueniao/AgentTrace/releases/tag/v1.0.0) 选择其一：
+- **离线一体版 `AgentTrace-win-standalone.zip`（36.19 MB，推荐零环境用户）**：内置便携版 Node.js v22.20.0 x64，解压即用、零联网装环境；
+- **轻量自动版 `AgentTrace-win.zip`（0.76 MB）**：适合本机已装 Node.js 20+ 用户（未装时脚本可引导通过 `winget` 安装）。
 
-> 请帮我运行 `node scripts/setup.mjs --yes`，启动 AgentTrace 后台服务、生成桌面快捷方式并安装装机技能，然后把 MCP 配置告诉我。
+解压后双击根目录 **`一键安装并启动.cmd`**：自动启动 `127.0.0.1:4399` 后台服务、生成桌面 **`AgentTrace`** 图标、写入装机 Skill 并打开管理界面（可在 **设置 → 连接 AI 助手** 一键完成 MCP 接入）。
 
-以后你在桌面双击 **AgentTrace** 图标就能打开管理台；如果想再补装技能或重新复制 MCP 配置，进入界面里的 **设置 → 连接 AI 助手** 即可一键完成。
+### 方式二：从源码一键启动
 
-## 开发者常用命令
+```bash
+git clone https://github.com/yvyueniao/AgentTrace.git
+cd AgentTrace
+npm run web:build
+npm run setup
+```
 
-- 构建前端界面：`npm run web:build`
-- 一键安装并启动：`npm run setup`
-- 打 Windows 绿色免编译包：`npm run pack:win`（输出 `release/AgentTrace-win.zip`）
-- 三套 Windows 真机自测：
-  - 核心引擎：`npm run selftest`
-  - 确定性装机：`npm run selftest:install`
-  - AI 协作与审批：`npm run selftest:collab`
+---
+
+## 能力边界与开发自测
+
+- **诚实边界**：聚焦个人 Windows 环境下四类轻量形态（`web_service` / `static_web` / `script` / `portable_exe`）；需要复杂编译（C/C++/Rust/Electron）、重型 AI 运行库或外置数据库的项目会在侦察阶段诚实止损。**静态体检用于装前风险提醒，独立目录与虚拟环境用于隔离依赖，不能替代操作系统内核级安全沙箱或虚拟机**。
+- **常用开发命令**：
+  - 构建前端：`npm run web:build`
+  - 前端校验 / 单测（53 项）：`npm --prefix web run check && npm --prefix web run test`
+  - 打双版本绿色包：`npm run pack:win:all`
+  - 三套 Windows 后端真机自测（合计 221 项，0 进程残留）：
+    - 核心引擎：`npm run selftest`（103 项）
+    - 确定性装机：`npm run selftest:install`（89 项）
+    - AI 协作与审批：`npm run selftest:collab`（29 项）
