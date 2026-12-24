@@ -10,7 +10,6 @@ import {
   FolderOpen,
   Info,
   LayoutGrid,
-  Link2,
   Moon,
   MoreHorizontal,
   Package,
@@ -267,16 +266,40 @@ function AppCard({
         </div>
         <div className="appActions">
           {mainAction}
-          <Pill
-            kind="outline"
-            className="cardBtn"
-            icon={<Link2 size={13} />}
-            title="生成桌面托管快捷方式"
-            disabled={!writable || busy}
-            onClick={() => onMenu('shortcut')}
-          >
-            快捷方式
-          </Pill>
+          {app.type === 'script' ? (
+            <Pill
+              kind="outline"
+              className="cardBtn"
+              icon={<FolderOpen size={13} />}
+              title="打开脚本产出目录"
+              disabled={!writable || busy}
+              onClick={() => onMenu('openOutputs')}
+            >
+              产出
+            </Pill>
+          ) : app.type === 'portable_exe' ? (
+            <Pill
+              kind="outline"
+              className="cardBtn"
+              icon={<FolderOpen size={13} />}
+              title="打开软件所在目录"
+              disabled={!writable || busy}
+              onClick={() => onMenu('openDir')}
+            >
+              目录
+            </Pill>
+          ) : (
+            <Pill
+              kind="outline"
+              className="cardBtn"
+              icon={<ExternalLink size={13} />}
+              title={view.running ? '在新标签页打开网页' : '启动并打开网页'}
+              disabled={!writable || busy}
+              onClick={() => onMenu('openAndLaunch')}
+            >
+              打开
+            </Pill>
+          )}
           <Pill
             kind="outline"
             className="cardBtn cardBtnDanger"
@@ -295,6 +318,7 @@ function AppCard({
 
 // 公网演示模式专属的 60 秒体验导览：默认展开，右侧 × 收起；本机真实模式完全不渲染。
 function DemoGuideBar({
+  totalCount,
   idleApp,
   onInstallTheater,
   onCheckup,
@@ -303,6 +327,7 @@ function DemoGuideBar({
   onOffice,
   onReset,
 }: {
+  totalCount: number
   idleApp: AppSummary | null
   onInstallTheater: () => void
   onCheckup: () => void
@@ -313,9 +338,12 @@ function DemoGuideBar({
 }) {
   const [open, setOpen] = useState(true)
   if (!open) return null
+  const floors = Math.max(1, Math.ceil(totalCount / 9))
   return (
     <div className="demoGuide" role="region" aria-label="60 秒体验导览">
-      <span className="demoGuideTag">公网演示版 · 15 个双层科研与效率示例</span>
+      <span className="demoGuideTag">
+        公网演示版 · {totalCount} 个实测规模示例（{floors} 层 3D 办公室）
+      </span>
       <div className="demoGuideSteps">
         <Pill kind="ghost" onClick={onInstallTheater}>
           ① 体验 AI 装机剧场
@@ -343,6 +371,8 @@ function DemoGuideBar({
   )
 }
 
+const CARD_PAGE_SIZE = 24
+
 // 「我的软件」：顶部一条紧凑总览，卡片依次排开，完整信息点开右侧详情抽屉看。
 export function AppsPage() {
   const { store, can } = useStore(agentTraceScope)
@@ -355,6 +385,7 @@ export function AppsPage() {
   const [message, setMessage] = useState('')
   const [filter, setFilter] = useState<AppsFilter>('all')
   const [sort, setSort] = useState<'disk' | null>(null)
+  const [visibleLimit, setVisibleLimit] = useState(CARD_PAGE_SIZE)
   const [view, setView] = useState<'cards' | 'office'>(() => (params.get('view') === 'office' ? 'office' : 'cards'))
   const [officeError, setOfficeError] = useState('')
   const [busyId, setBusyId] = useState('')
@@ -413,10 +444,14 @@ export function AppsPage() {
     next.delete('uninstall')
     setParams(next, { replace: true })
   }, [linkedId, linkedUninstall, params, setParams, store])
-  // 切换本机/演示模式时先清空，避免短暂显示上一份列表。
+  // 切换本机/演示模式或筛选排序时重置分批展示数量。
   useEffect(() => {
     setApps([])
+    setVisibleLimit(CARD_PAGE_SIZE)
   }, [repository])
+  useEffect(() => {
+    setVisibleLimit(CARD_PAGE_SIZE)
+  }, [filter, sort])
 
   const summary = useMemo(() => summarizeApps(apps), [apps])
   // 导览第三步要一个久未使用的示例；没有就置灰，不编造。
@@ -470,8 +505,62 @@ export function AppsPage() {
     if (key === 'detail') return open(app.id)
     if (key === 'uninstall') return open(app.id, true)
     if (key === 'openUrl' && app.url) return window.open(app.url, '_blank', 'noopener')
-    if (key === 'openDir') return void openDir({ key: 'app', appId: app.id })
-    if (key === 'openOutputs') return void openDir({ key: 'appOutputs', appId: app.id })
+    if (key === 'openDir') {
+      if (demo) {
+        toast('info', `演示模式不访问本地文件夹，已为你打开「${app.name}」详情`)
+        return open(app.id)
+      }
+      return void openDir({ key: 'app', appId: app.id })
+    }
+    if (key === 'openOutputs') {
+      if (demo) {
+        toast('info', `演示模式不访问本地文件夹，已为你打开「${app.name}」详情`)
+        return open(app.id)
+      }
+      return void openDir({ key: 'appOutputs', appId: app.id })
+    }
+    if (key === 'openAndLaunch') {
+      if (!repository) return
+      const st = resolveAppState(app)
+      if (demo) {
+        if (!st.running) {
+          setBusyId(app.id)
+          try {
+            await repository.startApp(app.id)
+          } finally {
+            setBusyId('')
+          }
+          await load(true)
+        }
+        toast('info', `演示模式已模拟打开「${app.name}」；Windows 本机版会直接跳转到托管网页`)
+        return
+      }
+      if (st.running && app.url) {
+        const win = window.open(app.url, '_blank', 'noopener')
+        if (!win) toast('info', `浏览器拦截了弹窗，请前往 ${app.url} 打开`)
+        return
+      }
+      setBusyId(app.id)
+      try {
+        const res = await repository.startApp(app.id)
+        const targetUrl = res.url || app.url
+        if (targetUrl) {
+          const win = window.open(targetUrl, '_blank', 'noopener')
+          toast(
+            win ? 'success' : 'info',
+            win ? `已启动并打开「${app.name}」` : `已启动「${app.name}」，如未弹窗请点击详情打开`,
+          )
+        } else {
+          toast('success', `已启动「${app.name}」`)
+        }
+      } catch (error) {
+        toast('error', plainText(failureText(error)))
+      } finally {
+        setBusyId('')
+      }
+      await load(true)
+      return
+    }
     if (!repository || !writable) return
     try {
       if (key === 'shortcut') {
@@ -550,6 +639,7 @@ export function AppsPage() {
       </PageActions>
       {demo && (
         <DemoGuideBar
+          totalCount={apps.length || 339}
           idleApp={idleApp}
           onInstallTheater={() => navigate('/install/demo-sample')}
           onCheckup={() => navigate('/checkup')}
@@ -560,7 +650,7 @@ export function AppsPage() {
             if (!repository?.resetDemo) return
             void repository.resetDemo().then(async () => {
               await load(true)
-              toast('success', '演示沙盒已恢复初始状态（15 个软件与待确认装机草稿已重置）')
+              toast('success', '演示沙盒已恢复初始状态（339 个软件与待确认装机草稿已重置）')
             })
           }}
         />
@@ -692,22 +782,37 @@ export function AppsPage() {
               }
             />
           ) : (
-            <div className="appGrid">
-              {visible.map((app) => (
-                <AppCard
-                  key={app.id}
-                  app={app}
-                  selected={selectedId === app.id}
-                  busy={busyId === app.id}
-                  writable={writable}
-                  demo={demo}
-                  iconUrl={repository?.iconUrl({ kind: 'app', id: app.id }) ?? null}
-                  onOpen={() => open(app.id)}
-                  onAction={(action) => void act(action, app)}
-                  onMenu={(key) => void menu(key, app)}
-                />
-              ))}
-            </div>
+            <>
+              <div className="appGrid">
+                {visible.slice(0, visibleLimit).map((app) => (
+                  <AppCard
+                    key={app.id}
+                    app={app}
+                    selected={selectedId === app.id}
+                    busy={busyId === app.id}
+                    writable={writable}
+                    demo={demo}
+                    iconUrl={repository?.iconUrl({ kind: 'app', id: app.id }) ?? null}
+                    onOpen={() => open(app.id)}
+                    onAction={(action) => void act(action, app)}
+                    onMenu={(key) => void menu(key, app)}
+                  />
+                ))}
+              </div>
+              {visible.length > visibleLimit && (
+                <div className="appGridMore">
+                  <span>
+                    已显示 {Math.min(visibleLimit, visible.length)} / {visible.length} 个软件
+                  </span>
+                  <Pill kind="outline" onClick={() => setVisibleLimit((n) => n + CARD_PAGE_SIZE)}>
+                    再加载 {Math.min(CARD_PAGE_SIZE, visible.length - visibleLimit)} 个
+                  </Pill>
+                  <Pill kind="ghost" onClick={() => setVisibleLimit(visible.length)}>
+                    展开全部
+                  </Pill>
+                </div>
+              )}
+            </>
           )}
         </>
       )}

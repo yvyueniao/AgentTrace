@@ -307,8 +307,10 @@
     top: 0;
     z-index: 2000;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
     width: 14.5rem;
+    box-sizing: border-box;
     padding: var(--space-3);
     border: 1px solid var(--card-ring);
     border-radius: var(--radius-control);
@@ -320,6 +322,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
+    min-width: 0;
     margin-bottom: var(--space-2);
   }
   .quickHead i {
@@ -330,6 +333,7 @@
   }
   .quickHead strong {
     flex: 1;
+    min-width: 0;
     overflow: hidden;
     color: var(--ink-1);
     font: var(--font-text-control);
@@ -338,6 +342,8 @@
     text-overflow: ellipsis;
   }
   .quickHead span {
+    flex: none;
+    white-space: nowrap;
     color: var(--ink-3);
     font: var(--font-text-meta);
     font-weight: var(--text-control-weight);
@@ -346,6 +352,7 @@
     display: flex;
     justify-content: space-between;
     gap: var(--space-3);
+    min-width: 0;
     padding: var(--space-1) 0;
     color: var(--ink-2);
     font: var(--font-text-meta);

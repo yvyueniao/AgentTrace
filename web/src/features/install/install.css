@@ -1280,8 +1280,10 @@
   }
   .installConfirmFacts > div {
     display: grid;
-    gap: var(--space-1);
-    padding: var(--space-2) var(--space-3);
+    grid-template-columns: 5rem minmax(0, 1fr);
+    align-items: baseline;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
     border-radius: var(--radius-control);
     background: var(--paper-sunken);
   }
@@ -1291,6 +1293,8 @@
   }
   .installConfirmFacts dd {
     margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .installDepsBox {
     display: grid;

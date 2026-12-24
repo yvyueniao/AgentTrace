@@ -1,3 +1,4 @@
+import { DEMO_EXTRA_CATALOG } from './demo-catalog-extra'
 import type {
   AppIconSpec,
   AppStatus,
@@ -858,6 +859,51 @@ export function buildDemoApps(now: number): DemoApp[] {
       icon: { kind: 'builtin', name: 'lightbulb', base: '#f59e0b' },
       customDataDir: null,
     },
+    ...DEMO_EXTRA_CATALOG.map(([id, name, type, description, programKB, dataKB, iconName, iconBase], idx): DemoApp => {
+      const daysAgo = 2 + (idx % 9)
+      const at = stamp(now, 60 * 24 * daysAgo)
+      return {
+        id,
+        name,
+        type,
+        version: '1.0.0',
+        description,
+        cage: DEMO_APPS_DIR + '\\' + id,
+        status: 'stopped',
+        mode: null,
+        errorReason: null,
+        note: type === 'static_web' ? '静态服务由守护进程内置提供，无独立进程' : null,
+        static: type === 'static_web',
+        pids: [],
+        ports: [],
+        port: null,
+        portOwner: null,
+        url: null,
+        memMB: null,
+        establishedExternal: 0,
+        runningSince: null,
+        lastUsedAt: at,
+        lastExitCode: 0,
+        dataPaths: dataKB > 0 ? ['data/'] : [],
+        outputPaths: type === 'script' ? ['outputs/'] : [],
+        externalPaths: [],
+        envKeyNames: [],
+        disk: {
+          programBytes: programKB * 1024,
+          dataBytes: dataKB * 1024,
+          logBytes: Math.round(0.05 * MB),
+        },
+        processes: [],
+        metrics: [],
+        logs: [log(now, 60 * 24 * daysAgo, 'info', '已完成装机与真机验活，等待启动')],
+        shortcut: false,
+        removed: false,
+        createdAt: stamp(now, 60 * 24 * (daysAgo + 5)),
+        updatedAt: at,
+        icon: { kind: 'builtin', name: iconName, base: iconBase },
+        customDataDir: null,
+      }
+    }),
   ]
 }
 

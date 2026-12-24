@@ -26,9 +26,9 @@ const json = (payload, status = 200) => ({
 })
 
 describe('demo repository', () => {
-  it('ships fifteen fictional apps covering every form and state', async () => {
+  it('ships 339 apps covering every form and state', async () => {
     const apps = await createDemoRepository().listApps()
-    expect(apps).toHaveLength(15)
+    expect(apps).toHaveLength(339)
     expect([...new Set(apps.map((app) => app.type))].sort()).toEqual([
       'portable_exe',
       'script',
@@ -119,7 +119,7 @@ describe('demo repository', () => {
       code: 'APPS_DIR_NOT_EMPTY',
     })
     const result = await repository.updateConfig({ appsDir: 'D:\\AgentTraceDemo\\apps', migrate: true })
-    expect(result.migrated).toHaveLength(15)
+    expect(result.migrated).toHaveLength(339)
     expect(result.config.appsDir).toBe('D:\\AgentTraceDemo\\apps')
   })
 })
@@ -132,7 +132,7 @@ describe('overview, params and demo console', () => {
     expect(resolveAppState(dict).kind).toBe('write-alert')
     expect(resolveAppState({ ...dict, writeAlert: false }).kind).toBe('external')
     const summary = summarizeApps(apps)
-    expect(summary.total).toBe(15)
+    expect(summary.total).toBe(339)
     expect(summary.running).toBe(9)
     expect(summary.attention).toBe(2)
     expect(summary.failed).toBe(1)
@@ -188,7 +188,7 @@ describe('overview, params and demo console', () => {
     expect(pending.some((approval) => approval.kind === 'uninstall')).toBe(true)
     await repository.resetDemo()
     expect(await repository.approvals()).toHaveLength(0)
-    expect(await repository.listApps()).toHaveLength(15)
+    expect(await repository.listApps()).toHaveLength(339)
   })
 
   it('pages the ledger and filters several statuses at once', async () => {
