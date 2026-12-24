@@ -1,4 +1,15 @@
-import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  Component,
+  Suspense,
+  lazy,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import {
   AlertTriangle,
@@ -25,7 +36,7 @@ import { Dropdown, Segmented, Skeleton } from '../../components/primitives/ui'
 import { HoverCard } from '../../components/overlays/hint'
 import { EmptyState, InlineError, useToast } from '../../components/overlays/feedback-controls'
 import { Pill } from '../../components/patterns/kit'
-import { PageActions } from '../../layouts/actions'
+import { ContentHost, PageActions } from '../../layouts/actions'
 import { useStore } from '../../app/bootstrap/scope'
 import { agentTrace, agentTraceScope, useTrace } from '../../app/bootstrap/agenttrace'
 import { failureText } from '../../services/agenttrace-api'
@@ -386,6 +397,8 @@ export function AppsPage() {
   const [filter, setFilter] = useState<AppsFilter>('all')
   const [sort, setSort] = useState<'disk' | null>(null)
   const [visibleLimit, setVisibleLimit] = useState(CARD_PAGE_SIZE)
+  const scrollHost = useContext(ContentHost)
+  const loadMoreRef = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<'cards' | 'office'>(() => (params.get('view') === 'office' ? 'office' : 'cards'))
   const [officeError, setOfficeError] = useState('')
   const [busyId, setBusyId] = useState('')
@@ -465,6 +478,22 @@ export function AppsPage() {
     if (sort !== 'disk') return filtered
     return [...filtered].sort((a, b) => b.disk.totalBytes - a.disk.totalBytes)
   }, [apps, filter, sort])
+
+  useEffect(() => {
+    if (view !== 'cards' || visible.length <= visibleLimit) return
+    const target = loadMoreRef.current
+    if (!target || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleLimit((n) => Math.min(visible.length, n + CARD_PAGE_SIZE))
+        }
+      },
+      { root: scrollHost?.current ?? null, rootMargin: '240px 0px' },
+    )
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [view, visible.length, visibleLimit, scrollHost])
 
   function open(id: string, uninstall = false) {
     store.openAppDetail(id, { title: apps.find((app) => app.id === id)?.name, autoUninstall: uninstall })
@@ -800,12 +829,12 @@ export function AppsPage() {
                 ))}
               </div>
               {visible.length > visibleLimit && (
-                <div className="appGridMore">
+                <div className="appGridMore" ref={loadMoreRef}>
                   <span>
-                    已显示 {Math.min(visibleLimit, visible.length)} / {visible.length} 个软件
+                    下滑自动加载更多（已显示 {Math.min(visibleLimit, visible.length)} / {visible.length} 个）
                   </span>
                   <Pill kind="outline" onClick={() => setVisibleLimit((n) => n + CARD_PAGE_SIZE)}>
-                    再加载 {Math.min(CARD_PAGE_SIZE, visible.length - visibleLimit)} 个
+                    立即加载 {Math.min(CARD_PAGE_SIZE, visible.length - visibleLimit)} 个
                   </Pill>
                   <Pill kind="ghost" onClick={() => setVisibleLimit(visible.length)}>
                     展开全部

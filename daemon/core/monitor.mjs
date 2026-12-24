@@ -7,6 +7,10 @@ import { descendants, matchCageProcesses, scanSystem, summarizePids } from './sy
 const MB = 1024 * 1024
 const round1 = (value) => Math.round(value * 10) / 10
 const diskCache = new Map()
+const DISK_TTL_RUNNING_MS = 60 * 1000
+const DISK_TTL_IDLE_MS = 5 * 60 * 1000
+const pendingDiskRefresh = new Map()
+let diskRefreshScheduled = false
 const appendCounters = new Map()
 // listApps 是高频快照调用，不能每次为每个应用读整个 metrics 文件。
 const lastPointCache = new Map()
@@ -16,11 +20,7 @@ export function metricsFile(ctx, app) {
   return path.join(ctx.registry.cageDir(app.id), 'logs', 'metrics.jsonl')
 }
 
-// Three honest buckets. Declared tier 2 paths are moved out of the program bucket so they are never counted twice.
-export function diskUsage(ctx, app, { cache = true } = {}) {
-  const cacheKey = `${ctx.config.appsDir}|${app.id}|${app.dataDir ?? ''}`
-  const cached = diskCache.get(cacheKey)
-  if (cache && cached && Date.now() - cached.at < 30000) return cached.value
+function computeDiskUsage(ctx, app) {
   const cage = ctx.registry.cageDir(app.id)
   const dirs = {
     app: path.join(cage, 'app'),
@@ -70,7 +70,7 @@ export function diskUsage(ctx, app, { cache = true } = {}) {
     const exists = fs.existsSync(app.dataDir)
     customDataDir = { path: app.dataDir, exists, bytes: exists ? pathSize(app.dataDir) : 0 }
   }
-  const value = {
+  return {
     programBytes: sizes.program,
     dataBytes: sizes.data,
     logBytes: sizes.logs,
@@ -79,6 +79,49 @@ export function diskUsage(ctx, app, { cache = true } = {}) {
     externalPaths,
     customDataDir,
   }
+}
+
+function drainDiskRefreshQueue() {
+  diskRefreshScheduled = false
+  const next = pendingDiskRefresh.entries().next()
+  if (next.done) return
+  const [cacheKey, task] = next.value
+  pendingDiskRefresh.delete(cacheKey)
+  try {
+    const value = computeDiskUsage(task.ctx, task.app)
+    diskCache.set(cacheKey, { at: Date.now(), value })
+  } catch {
+    /* 应用可能已被卸载，忽略过期刷新任务 */
+  }
+  if (pendingDiskRefresh.size > 0) {
+    diskRefreshScheduled = true
+    setTimeout(drainDiskRefreshQueue, 15).unref()
+  }
+}
+
+function scheduleDiskRefresh(cacheKey, ctx, app) {
+  if (!pendingDiskRefresh.has(cacheKey)) {
+    pendingDiskRefresh.set(cacheKey, { ctx, app })
+  }
+  if (!diskRefreshScheduled) {
+    diskRefreshScheduled = true
+    setTimeout(drainDiskRefreshQueue, 15).unref()
+  }
+}
+
+// Three honest buckets. Declared tier 2 paths are moved out of the program bucket so they are never counted twice.
+export function diskUsage(ctx, app, { cache = true, running = true, staleWhileRevalidate = false } = {}) {
+  const cacheKey = `${ctx.config.appsDir}|${app.id}|${app.dataDir ?? ''}`
+  const ttl = running ? DISK_TTL_RUNNING_MS : DISK_TTL_IDLE_MS
+  const cached = diskCache.get(cacheKey)
+  if (cache && cached) {
+    if (Date.now() - cached.at < ttl) return cached.value
+    if (staleWhileRevalidate) {
+      scheduleDiskRefresh(cacheKey, ctx, app)
+      return cached.value
+    }
+  }
+  const value = computeDiskUsage(ctx, app)
   diskCache.set(cacheKey, { at: Date.now(), value })
   return value
 }
@@ -181,11 +224,15 @@ function latestPoint(ctx, app) {
   return point
 }
 
-export function describeApp(ctx, scan, app) {
+export function describeApp(ctx, scan, app, options = {}) {
   const info = inspectApp(ctx, scan, app)
   const point = latestPoint(ctx, app)
   const writeMBpm = typeof point?.writeMBpm === 'number' ? point.writeMBpm : null
-  const disk = diskUsage(ctx, app)
+  const disk = diskUsage(ctx, app, {
+    cache: options.diskCache ?? true,
+    running: info.running,
+    staleWhileRevalidate: options.staleWhileRevalidate ?? false,
+  })
   return {
     ...info,
     writeMBpm,
@@ -214,7 +261,7 @@ const SNAPSHOT_MAX_AGE_MS = 10000
 
 export async function listApps(ctx, { fresh = false } = {}) {
   const scan = await scanSystem(fresh ? { maxAgeMs: 0, full: true } : { maxAgeMs: SNAPSHOT_MAX_AGE_MS, full: false })
-  return ctx.registry.list().map((app) => describeApp(ctx, scan, app))
+  return ctx.registry.list().map((app) => describeApp(ctx, scan, app, { staleWhileRevalidate: true }))
 }
 
 export function readMetrics(ctx, app, { hours } = {}) {
@@ -242,7 +289,7 @@ export function readMetrics(ctx, app, { hours } = {}) {
 export async function detailApp(ctx, id, { hours, fresh = false } = {}) {
   const app = ctx.registry.get(id)
   const scan = await scanSystem(fresh ? { maxAgeMs: 0, full: true } : { maxAgeMs: SNAPSHOT_MAX_AGE_MS, full: false })
-  const info = describeApp(ctx, scan, app)
+  const info = describeApp(ctx, scan, app, { diskCache: !fresh })
   const processes = info.pids
     .map((pid) => scan.byPid.get(pid))
     .filter(Boolean)
