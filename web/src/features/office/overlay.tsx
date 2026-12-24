@@ -1,6 +1,6 @@
 import dayjs from 'dayjs'
 import { AlertTriangle, Building2, ExternalLink, Moon, Play, ShieldAlert, Square } from 'lucide-react'
-import type { RefObject } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import { Pill } from '../../components/patterns/kit'
 import { formatBytes, typeLabel } from '../apps/format'
 import { FLOOR_CAPACITY } from './layout'
@@ -70,6 +70,12 @@ export function OfficeOverlay({
   const hovered = hoverId ? (apps.find((app) => app.id === hoverId) ?? null) : null
   const hoveredState = hovered ? (states.get(hovered.id) ?? resolveAppState(hovered)) : null
   const currentFloorApps = floors[floor - 1] ?? []
+  const elevListRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const active = elevListRef.current?.querySelector<HTMLButtonElement>("button[aria-pressed='true']")
+    active?.scrollIntoView({ block: 'nearest' })
+  }, [floor, floors.length])
   const floorList = floors
     .map((list, idx) => {
       const floorNum = idx + 1
@@ -127,27 +133,34 @@ export function OfficeOverlay({
       <div className="officeElevator" role="group" aria-label="楼层电梯">
         <span className="elevHeader">
           <Building2 size={12} aria-hidden="true" />
-          楼层
+          {floors.length > 1 ? `${floors.length} 层` : '楼层'}
         </span>
-        {floorList.map((item) => (
-          <button
-            key={item.floorNum}
-            type="button"
-            className="elevBtn"
-            aria-pressed={floor === item.floorNum}
-            onClick={() => onFloor(item.floorNum)}
-          >
-            <strong>{item.floorNum}F</strong>
-            <span>{item.count > 0 ? `${item.count}/${FLOOR_CAPACITY}` : '预留'}</span>
-            {(item.hasError || item.hasWarn) && (
-              <i
-                className="elevDot"
-                data-tone={item.hasError ? 'error' : 'warning'}
-                aria-label={item.hasError ? '该层有报错软件' : '该层有写入提醒'}
-              />
-            )}
-          </button>
-        ))}
+        <div
+          className="elevList"
+          ref={elevListRef}
+          onWheel={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {floorList.map((item) => (
+            <button
+              key={item.floorNum}
+              type="button"
+              className="elevBtn"
+              aria-pressed={floor === item.floorNum}
+              onClick={() => onFloor(item.floorNum)}
+            >
+              <strong>{item.floorNum}F</strong>
+              <span>{item.count > 0 ? `${item.count}/${FLOOR_CAPACITY}` : '预留'}</span>
+              {(item.hasError || item.hasWarn) && (
+                <i
+                  className="elevDot"
+                  data-tone={item.hasError ? 'error' : 'warning'}
+                  aria-label={item.hasError ? '该层有报错软件' : '该层有写入提醒'}
+                />
+              )}
+            </button>
+          ))}
+        </div>
       </div>
 
       {currentFloorApps.length === 0 && floor > 1 && (

@@ -365,7 +365,7 @@
     flex: 1;
   }
 
-  /* 右侧竖排电梯楼层切换条 */
+  /* 右侧竖排电梯楼层切换条：高度随舞台自适应限高，超出部分内部滑动 */
   .officeElevator {
     position: absolute;
     right: 0.875rem;
@@ -374,6 +374,8 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
+    max-height: calc(100% - 8.5rem);
+    overflow: hidden;
     padding: var(--space-2);
     border-radius: var(--radius-card);
     background: color-mix(in srgb, var(--glass-ink) 84%, transparent);
@@ -381,6 +383,7 @@
     pointer-events: auto;
   }
   .elevHeader {
+    flex: none;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -389,7 +392,31 @@
     color: color-mix(in srgb, var(--glass-fg) 70%, transparent);
     font: var(--font-text-meta);
   }
+  .elevList {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    padding-right: var(--space-1);
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--glass-fg) 35%, transparent) transparent;
+  }
+  .elevList::-webkit-scrollbar {
+    width: 0.25rem;
+  }
+  .elevList::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .elevList::-webkit-scrollbar-thumb {
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--glass-fg) 35%, transparent);
+  }
   .elevBtn {
+    flex: none;
     position: relative;
     display: flex;
     align-items: center;
@@ -423,8 +450,8 @@
   }
   .elevDot {
     position: absolute;
-    right: -0.15rem;
-    top: -0.15rem;
+    right: 0.15rem;
+    top: 0.15rem;
     width: 0.45rem;
     height: 0.45rem;
     border-radius: var(--radius-pill);
